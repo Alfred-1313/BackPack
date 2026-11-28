@@ -121,6 +121,9 @@ func Run(configPath string, ctx context.Context) {
 			if errors.Is(err, pengutunnel.ErrLicenseRejected) {
 				os.Exit(pengutunnel.LicenseExitCode)
 			}
+			if errors.Is(err, pengutunnel.ErrLicenseCooldown) {
+				os.Exit(pengutunnel.LicenseCooldownExitCode)
+			}
 			os.Exit(1)
 		}
 		return

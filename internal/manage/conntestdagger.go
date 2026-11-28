@@ -77,9 +77,10 @@ func (s *ConnTestIran) daggerSkip(mode string) string {
 }
 
 type ctHelperProcess struct {
-	dir, label, secret string
-	engine             *ctEngine
-	licenseExitCode    int
+	dir, label, secret      string
+	engine                  *ctEngine
+	licenseExitCode         int
+	licenseCooldownExitCode int
 }
 
 func (p *ctHelperProcess) startupFailure() (bool, string) {
@@ -88,8 +89,14 @@ func (p *ctHelperProcess) startupFailure() (bool, string) {
 		return false, ""
 	}
 	var status *exec.ExitError
-	if p.licenseExitCode != 0 && errors.As(p.engine.waitErr, &status) && status.ExitCode() == p.licenseExitCode {
-		return true, p.label + " license rejected"
+	if errors.As(p.engine.waitErr, &status) {
+		code := status.ExitCode()
+		switch {
+		case p.licenseExitCode != 0 && code == p.licenseExitCode:
+			return true, p.label + " license rejected"
+		case p.licenseCooldownExitCode != 0 && code == p.licenseCooldownExitCode:
+			return true, p.label + " license checks are temporarily rate-limited"
+		}
 	}
 	if detail == "" {
 		return true, p.label + " exited before carrying traffic"
