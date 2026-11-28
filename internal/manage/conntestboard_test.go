@@ -126,6 +126,29 @@ func TestConnTestBoardKeepsEveryRowVisible(t *testing.T) {
 	}
 }
 
+func TestConnTestBoardFitsShortTerminalsWithoutLosingGroups(t *testing.T) {
+	board := &ctBoard{title: "1.2.3.4"}
+	for _, kind := range ctTestKinds {
+		for range 8 {
+			board.rows = append(board.rows, ConnTestResult{Kind: kind, Transport: "tcp", Status: ctTesting, Total: 60})
+		}
+	}
+	window := ctBoardWindow(board.lines(), 12, 52)
+	if len(window) >= 12 {
+		t.Fatalf("board does not fit: %d lines", len(window))
+	}
+	for _, kind := range ctTestKinds {
+		if !strings.Contains(strings.Join(window, "\n"), strings.ToUpper(kind)+"\n"+ctKind(kind)) {
+			t.Errorf("missing %s in %q", kind, window)
+		}
+	}
+	for _, line := range window {
+		if utf8.RuneCountInString(line) >= 52 {
+			t.Errorf("line may wrap: %q", line)
+		}
+	}
+}
+
 func TestConnTestManagedNamesKeepColumnsAligned(t *testing.T) {
 	rows := []ConnTestResult{}
 	for _, tr := range []string{"tcp", "naive", "xhttp", "reality"} {

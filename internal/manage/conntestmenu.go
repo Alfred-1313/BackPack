@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -62,12 +63,49 @@ func connTestContext() (context.Context, context.CancelFunc) {
 
 func connTestIranMenu() {
 	root := os.Geteuid() == 0
+	kinds := []string{"all", "reverse", "direct", "spoof"}
+	choices := []tui.Option{{Title: "All"}, {Title: "Reverse only"}, {Title: "Direct only"}, {Title: "Spoof only"}}
+	if !root {
+		kinds, choices = kinds[1:2], choices[1:2]
+		tui.Warn("Run as root to include Direct, Spoof, and PCK.")
+	}
+	pick := tui.ChooseOpt("Tests to run", choices)
+	if pick < 0 {
+		return
+	}
+	scope := kinds[pick]
+	var direct []string
+	if root && (scope == "all" || scope == "direct") {
+		var ok bool
+		direct, ok = ctChooseDirectTransports()
+		if !ok {
+			return
+		}
+	}
+	measurement := "latency"
+	if scope != "spoof" {
+		switch tui.ChooseOpt("Measurement", []tui.Option{
+			{Title: "Ping and bandwidth", Desc: "round trip, loss, download and upload"},
+			{Title: "Ping only", Desc: "round trip and loss"},
+		}) {
+		case 0:
+			measurement = "bandwidth"
+		case 1:
+		default:
+			return
+		}
+	}
+	options, err := ConnTestSelection(scope, measurement, direct, root)
+	if err != nil {
+		tui.Error(err.Error())
+		return
+	}
 	hosts := ctChooseHosts()
 	if len(hosts) == 0 {
 		return
 	}
 	presets := []string{PresetBalance, PresetTurbo, PresetAggressive}
-	pick := tui.ChooseOpt("Preset", []tui.Option{
+	pick = tui.ChooseOpt("Preset", []tui.Option{
 		{Title: "Balance", Desc: "least memory"},
 		{Title: "Turbo", Desc: "default"},
 		{Title: "Aggressive", Desc: "fast links"},
@@ -75,27 +113,15 @@ func connTestIranMenu() {
 	if pick < 0 {
 		return
 	}
-	preset := presets[pick]
 	tui.StopIfInputGone()
-
-	// Every transport is tested; what needs root is left out only without it.
-	// IP spoofing is checked as the IP Spoofing Tester checks it, both ways,
-	// from the one forged source.
-	// The sni carrier announces its default domain; nothing is asked.
-	direct, spoof := root, ConnTestSpoofSource
-	if !root {
-		tui.Warn("Not Root — Direct, PCK And IP Spoofing Are Left Out.")
-	}
 
 	ctx, stop := connTestContext()
 	defer stop()
-	daggerLicense := strings.TrimSpace(os.Getenv("BACKPACK_DAGGER_TEST_PSK"))
+	options.Context, options.Preset = ctx, presets[pick]
+	options.DaggerLicense = strings.TrimSpace(os.Getenv("BACKPACK_DAGGER_TEST_PSK"))
 	_ = os.Unsetenv("BACKPACK_DAGGER_TEST_PSK")
 	ctMenuStage(os.Stdout, "1", "Preparing test tunnels", "Checking listeners, helpers and REALITY cover compatibility.")
-	suite, link, err := StartConnTestSuite(ConnTestOptions{
-		Context: ctx, Direct: direct, ExtraTransports: true, Preset: preset, SpoofSrc: spoof,
-		DaggerLicense: daggerLicense,
-	}, hosts)
+	suite, link, err := StartConnTestSuite(options, hosts)
 	if err != nil {
 		tui.Error(err.Error())
 		tui.PressEnter()
@@ -125,6 +151,36 @@ func connTestIranMenu() {
 	suite.Close()
 	tui.PressEnter()
 
+}
+
+func ctChooseDirectTransports() ([]string, bool) {
+	options := ConnTestDirectOptions()
+	tui.Info("Direct protocols")
+	for i, option := range options {
+		fmt.Printf("  %2d) %s\n", i+1, option.Name)
+	}
+	for {
+		answer, ok := tui.PromptOrEnd("Protocol numbers (e.g. 1,5). Enter for all, 0 to go back: ")
+		if !ok || answer == "0" {
+			return nil, false
+		}
+		if answer == "" {
+			return nil, true
+		}
+		nums := strings.Fields(strings.ReplaceAll(answer, ",", " "))
+		selected := make([]string, 0, len(nums))
+		for _, raw := range nums {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 || n > len(options) {
+				break
+			}
+			selected = append(selected, options[n-1].ID)
+		}
+		if len(selected) > 0 && len(selected) == len(nums) {
+			return selected, true
+		}
+		tui.Error("Enter one or more protocol numbers from the list.")
+	}
 }
 
 // RunConnTestKharejTUI runs the kharej side and prints the verdict.

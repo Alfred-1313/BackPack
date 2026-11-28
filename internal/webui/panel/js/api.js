@@ -298,8 +298,12 @@ export const setChannel   = beta =>
 /* The Iran side of a test: start it, read how it is going, stop it. The kharej
    side is the one line the state carries in `command`. */
 export const connTest = () => get('/api/conntest');
-export const connTestStart = ({ host = '', preset = '', path = 'manual', ipv4 = '', ipv6 = '', daggerLicense = '' } = {}) =>
-  post('/api/conntest', new URLSearchParams({ action: 'start', host, preset, path, ipv4, ipv6, daggerLicense }));
+export const connTestStart = ({ host = '', preset = '', path = 'manual', ipv4 = '', ipv6 = '', daggerLicense = '',
+  scope = 'all', measurement = 'bandwidth', direct = [] } = {}) => {
+  const form = new URLSearchParams({ action: 'start', host, preset, path, ipv4, ipv6, daggerLicense, scope, measurement });
+  direct.forEach(id => form.append('direct', id));
+  return post('/api/conntest', form);
+};
 export const connTestStop = () => post('/api/conntest', new URLSearchParams({ action: 'stop' }));
 
 /* ---- CLI: 3 Manage → Auto Refresh, Proxy, File Locations ------- */

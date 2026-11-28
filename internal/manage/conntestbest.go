@@ -179,6 +179,8 @@ func ctComputeBest(results []ConnTestResult, cases []*connTestCase, pmtu int, lo
 			best = i
 		case r.Status == cur.Status && r.Status == ctOK && r.Mbps > cur.Mbps:
 			best = i
+		case r.Status == cur.Status && r.Status == ctOK && cases[i].latencyOnly && r.RTTms < cur.RTTms:
+			best = i
 		case r.Status == cur.Status && r.Status != ctOK && r.OK > cur.OK:
 			best = i
 		}
@@ -315,7 +317,11 @@ func ConnTestBestTable(b ConnTestBest) string {
 	link := fmt.Sprintf("%dms ±%dms, %.1f%% loss", b.RTTms, b.JitterMs, b.LossPct)
 	if b.Transport != "" {
 		kind, tr, _ := strings.Cut(b.Transport, " ")
-		row("Transport", ctKind(kind)+" "+ctName(tr), fmt.Sprintf("%.1f Mbps, %s", b.Mbps, link))
+		measured := link
+		if b.Mbps > 0 {
+			measured = fmt.Sprintf("%.1f Mbps, %s", b.Mbps, link)
+		}
+		row("Transport", ctKind(kind)+" "+ctName(tr), measured)
 		if b.UploadMbps > 0 {
 			row("Download", fmt.Sprintf("%.1f Mbps", b.Mbps), "sustained, verified receiver bytes")
 			row("Upload", fmt.Sprintf("%.1f Mbps", b.UploadMbps), "sustained, verified receiver bytes")

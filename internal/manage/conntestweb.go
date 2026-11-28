@@ -26,6 +26,38 @@ func ConnTestRunTime() time.Duration {
 		time.Duration(len(ctExtraCases()))*ctExtraTime()
 }
 
+func ConnTestEstimate(o ConnTestOptions) time.Duration {
+	if o.scope == "spoof" {
+		return time.Duration(connTestSoak)*time.Second + 30*time.Second
+	}
+	count := 0
+	for _, tr := range connTestReverse {
+		if o.selected("reverse", tr) && tr != "udp" && tr != "udp-padder" {
+			count++
+		}
+	}
+	for _, tr := range connTestDirect {
+		if o.Direct && o.selected("direct", tr) {
+			count++
+		}
+	}
+	estimate := connTestConnectWait + time.Duration(connTestSoak)*time.Second + 80*time.Second
+	extraTime := ctExtraTime()
+	if o.LatencyOnly {
+		extraTime -= ConnTestSpeedTime(1)
+	} else {
+		estimate += ConnTestSpeedTime(count)
+	}
+	if o.ExtraTransports {
+		for _, c := range append(ctExtraCases(), ctDaggerCases()...) {
+			if o.selected(c.kind, c.tr) {
+				estimate += extraTime
+			}
+		}
+	}
+	return estimate
+}
+
 // ConnTestSpeedTime estimates the serial speed phase for healthy tunnels:
 // both directions at every connection count, then both once more in the
 // second pass.

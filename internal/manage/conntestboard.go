@@ -316,13 +316,11 @@ type ctBoard struct {
 	title string
 	tty   bool
 
-	mu         sync.Mutex
-	rows       []ConnTestResult
-	shown      []string
-	inPlace    bool
-	snapshotAt time.Time
-	stop       chan struct{}
-	done       chan struct{}
+	mu    sync.Mutex
+	rows  []ConnTestResult
+	shown []string
+	stop  chan struct{}
+	done  chan struct{}
 }
 
 // newCTBoard starts a board under title. On a terminal it redraws changed
@@ -341,7 +339,7 @@ func ctIsTerminal(w io.Writer) bool {
 		return false
 	}
 	st, err := f.Stat()
-	return err == nil && st.Mode()&os.ModeCharDevice != 0
+	return err == nil && st.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb"
 }
 
 // setAll replaces every row, for the kharej, which is sent them together.
@@ -387,66 +385,72 @@ func (b *ctBoard) lines() []string {
 	return append(out, ctRule())
 }
 
-func ctBoardFits(out io.Writer, lines []string) bool {
-	f, ok := out.(*os.File)
-	if !ok {
-		return true
+func ctBoardWindow(lines []string, height, width int) []string {
+	if height < 2 || width < 2 {
+		return nil
 	}
-	size, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
-	if err != nil || size.Row == 0 || size.Col == 0 {
-		return false
+	if len(lines) >= height {
+		var groups [][]string
+		for _, line := range lines[3 : len(lines)-1] {
+			if slices.Contains(ctTestKinds[:], strings.ToLower(line)) {
+				groups = append(groups, []string{line})
+			} else if len(groups) > 0 {
+				groups[len(groups)-1] = append(groups[len(groups)-1], line)
+			}
+		}
+		shown := append([]string(nil), lines[:min(3, height-2)]...)
+		if budget := height - len(shown) - len(groups) - 2; budget > 0 && len(groups) > 0 {
+			counts := make([]int, len(groups))
+			for i := 0; budget > 0; i++ {
+				group := i % len(groups)
+				if counts[group] < len(groups[group])-1 {
+					counts[group]++
+					budget--
+				}
+			}
+			for i, group := range groups {
+				shown = append(shown, group[:counts[i]+1]...)
+			}
+		}
+		lines = append(shown, "Full results below when the test ends")
 	}
-	if len(lines) >= int(size.Row) {
-		return false
-	}
-	for _, line := range lines {
-		if len([]rune(line)) > int(size.Col) {
-			return false
+	for i, line := range lines {
+		if r := []rune(line); len(r) >= width {
+			lines[i] = string(r[:width-2]) + "…"
 		}
 	}
-	return true
+	return lines
 }
 
-// Use complete snapshots if some rows have scrolled outside the screen.
-// Moving the cursor up in that case would overwrite unrelated rows.
+// The terminal's alternate screen keeps live changes out of its scrollback.
 func (b *ctBoard) draw() {
 	lines := b.lines()
+	if f, ok := b.out.(*os.File); ok {
+		size, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
+		if err != nil || len(lines) == 0 {
+			return
+		}
+		lines = ctBoardWindow(lines, int(size.Row), int(size.Col))
+	}
 	if len(lines) == 0 {
 		return
 	}
-	fits := ctBoardFits(b.out, lines)
-	if !fits {
-		b.inPlace = false
-		if slices.Equal(lines, b.shown) || time.Since(b.snapshotAt) < 5*time.Second {
-			return
-		}
-		b.snapshotAt = time.Now()
-		b.shown = lines
-		_, _ = io.WriteString(b.out, strings.Join(lines, "\n")+"\n")
-		return
-	}
 	var w strings.Builder
-	if !b.inPlace || len(b.shown) != len(lines) {
-		// First draw, or the row count changed: the region is written out.
-		if n := len(b.shown); b.inPlace && n > 0 {
-			fmt.Fprintf(&w, "\033[%dF\033[J", n)
-		}
-		for _, l := range lines {
-			w.WriteString(l + "\n")
-		}
+	if len(b.shown) == 0 {
+		w.WriteString("\033[?1049h\033[?25l")
+	}
+	if len(b.shown) != len(lines) {
+		w.WriteString("\033[H\033[J")
+		w.WriteString(strings.Join(lines, "\n"))
 	} else {
-		// The cursor sits under the region; each changed line is reached from
-		// there, rewritten, and left.
 		for i, l := range lines {
 			if l == b.shown[i] {
 				continue
 			}
-			up := len(lines) - i
-			fmt.Fprintf(&w, "\033[%dF\033[2K%s\033[%dE", up, l, up)
+			fmt.Fprintf(&w, "\033[%d;1H\033[2K%s", i+1, l)
 		}
 	}
 	b.shown = lines
-	b.inPlace = true
 	if w.Len() > 0 {
 		_, _ = io.WriteString(b.out, w.String())
 	}
@@ -455,20 +459,25 @@ func (b *ctBoard) draw() {
 // finish stops the live drawing and sets the verdict out in its place, and
 // the recommendation under it.
 func (b *ctBoard) finish(results []ConnTestResult, best ConnTestBest) {
-	close(b.stop)
-	<-b.done
+	b.stopDrawing()
 	var w strings.Builder
-	if b.tty && b.inPlace && ctBoardFits(b.out, b.shown) && len(b.shown) > 0 {
-		fmt.Fprintf(&w, "\033[%dF\033[J", len(b.shown))
-	}
 	w.WriteString("CONNECTION TEST — " + b.title + "\n" + ctRule() + "\n\n")
 	w.WriteString(ConnTestTable(results))
 	w.WriteString("\n" + ConnTestBestTable(best))
 	_, _ = io.WriteString(b.out, w.String())
 }
 
-// abandon stops the live drawing and leaves what is on the screen.
 func (b *ctBoard) abandon() {
+	b.stopDrawing()
+	if lines := b.lines(); len(lines) > 0 {
+		_, _ = io.WriteString(b.out, strings.Join(lines, "\n")+"\n")
+	}
+}
+
+func (b *ctBoard) stopDrawing() {
 	close(b.stop)
 	<-b.done
+	if len(b.shown) > 0 {
+		_, _ = io.WriteString(b.out, "\033[?25h\033[?1049l")
+	}
 }

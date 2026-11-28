@@ -162,6 +162,7 @@ type ConnTestLink struct {
 	ParallelExtra bool `json:"xp,omitempty"`
 	ParallelSetup bool `json:"xs,omitempty"`
 	WatchStop     bool `json:"ws,omitempty"`
+	LatencyOnly   bool `json:"lo,omitempty"`
 	// The spoofing check: the forged source, and the UDP port each side's
 	// receiver counts probes on. Empty SpoofSrc is no check.
 	SpoofSrc string `json:"ss,omitempty"`
@@ -427,7 +428,8 @@ type connTestCase struct {
 	localStarted, peerStarted bool
 	kind, tr                  string
 	name                      string
-	udp                       bool   // the forwarded traffic is UDP (the udp transport)
+	udp                       bool // the forwarded traffic is UDP (the udp transport)
+	latencyOnly               bool
 	entry                     int    // reverse: where on this server the tunnel's users arrive
 	peerIP                    string // direct: the kharej's tunnel address, where its echo listens
 	l3                        l3Spec // direct: this side's spec, finished once the kharej's address is known
@@ -458,16 +460,19 @@ type ConnTestIran struct {
 // ConnTestOptions are what the Iran operator answers.
 type ConnTestOptions struct {
 	// A suite reserves ports across paths while child listeners are starting.
-	ports     map[int]bool
-	Context   context.Context // optional cancellation, including startup
-	Host      string          // this server's address, as the kharej dials it
-	SNIDomain string          // what the sni carrier announces
+	ports            map[int]bool
+	scope            string
+	directTransports []string
+	Context          context.Context // optional cancellation, including startup
+	Host             string          // this server's address, as the kharej dials it
+	SNIDomain        string          // what the sni carrier announces
 	// RealityTarget is an explicit reachable TLS 1.3/H2 hostname:port used
 	// for the REALITY cover handshake. Empty selects a verified endpoint automatically.
 	RealityTarget string
 	// Direct includes the direct tunnels. They need root on both servers.
 	Direct          bool
 	ExtraTransports bool // include transports started through helper programs
+	LatencyOnly     bool // measure stability and round trip without transferring bulk data
 	// The DaggerConnect PSK stays local until sent through the encrypted test channel.
 	DaggerLicense string
 	DaggerIPv4    string // license endpoint for DC6 when measuring an IPv6 path
@@ -540,7 +545,7 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 		ID: id, Host: host, Tok: ctNewSecret(), Preset: preset,
 		TCP: ctPickPort(used, false), UDP: ctPickPort(used, false), L3: ctPickPort(used, false),
 		Until:       time.Now().Add(connTestJoinWait + ConnTestRunTime() + connTestSlack).Unix(),
-		DirectPorts: true, WatchStop: true,
+		DirectPorts: true, WatchStop: true, LatencyOnly: o.LatencyOnly,
 	}
 	s.link.Coord = ctPickPort(used, true)
 	if s.link.TCP == 0 || s.link.UDP == 0 || s.link.L3 == 0 || s.link.Coord == 0 {
@@ -551,6 +556,9 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 	}
 
 	for _, tr := range connTestReverse {
+		if !o.selected("reverse", tr) {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return fail(err)
 		}
@@ -613,6 +621,9 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			sni = "www.speedtest.net"
 		}
 		for i, tr := range connTestDirect {
+			if !o.selected("direct", tr) {
+				continue
+			}
 			if err := ctx.Err(); err != nil {
 				return fail(err)
 			}
@@ -715,6 +726,9 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 		useExtraChannel := false
 		cases := append(ctExtraCases(), ctDaggerCases()...)
 		for _, c := range cases {
+			if !o.selected(c.kind, c.tr) {
+				continue
+			}
 			if !s.root {
 				c.skip = "needs root on both servers"
 			} else if _, _, ok := ctEasyTierMode(c.tr); ok {
@@ -758,6 +772,7 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 		}
 	}
 	for _, c := range s.cases {
+		c.latencyOnly = o.LatencyOnly
 		if c.skip == "" && c.kind != "spoof" && !c.extra {
 			s.link.Cases = append(s.link.Cases, c.link)
 		}
@@ -1344,10 +1359,12 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 
 	// The kharej's path-MTU measurement, which it has usually sent long before.
 	pmtu := 0
-	select {
-	case pmtu = <-s.coord.pmtu:
-	case <-time.After(15 * time.Second):
-	case <-ctx.Done():
+	if !s.link.LatencyOnly {
+		select {
+		case pmtu = <-s.coord.pmtu:
+		case <-time.After(15 * time.Second):
+		case <-ctx.Done():
+		}
 	}
 	s.best = ctComputeBest(results, s.cases, pmtu, s.dir)
 	s.best.Host, s.best.Family = s.link.Host, ctFamily(s.link.Host)
@@ -1767,6 +1784,7 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 		r.OK++
 		took := time.Since(t0)
 		rtt += took
+		r.RTTms = int((rtt / time.Duration(r.OK)).Milliseconds())
 		c.rtts = append(c.rtts, took)
 		say("")
 	}
@@ -1776,15 +1794,11 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 	if conn != nil {
 		conn.Close()
 	}
-	if r.OK > 0 {
-		r.RTTms = int((rtt / time.Duration(r.OK)).Milliseconds())
-	}
-
 	switch {
 	case ctx.Err() != nil:
 		r.Status, r.Detail = ctStopped, "stopped before the test completed"
 	case r.OK == connTestSoak && r.Tried == connTestSoak:
-		if c.udp {
+		if c.udp || c.latencyOnly {
 			r.Status = ctOK
 		} else {
 			r.Phase, r.Detail = "speed-queued", "stability passed; waiting for speed test"
@@ -2760,12 +2774,16 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 		}
 		go ctKharejSpoof(ctx, link, root)
 	}
-	go ctKharejPMTU(ctx, link)
-	fmt.Fprintln(out, "Iran is measuring payload delivery and stability before measuring speeds.")
+	if link.LatencyOnly {
+		fmt.Fprintln(out, "Iran is checking connectivity and round-trip time.")
+	} else {
+		go ctKharejPMTU(ctx, link)
+		fmt.Fprintln(out, "Iran is measuring payload delivery and stability before measuring speeds.")
+	}
 
 	// The verdict, and the rows as they fill until it comes.
 	for {
-		ctSleep(ctx, 2*time.Second)
+		ctSleep(ctx, time.Second)
 		for _, e := range engines {
 			// Kept for the verdict rather than printed: a line written here
 			// would land in the middle of the live table.

@@ -52,6 +52,28 @@ const stepOf = st => (st === 'done' ? 3 : st === 'running' || st === 'stopping' 
 
 let preset = 'turbo';
 let pathMode = '';
+let scope = 'all';
+let measurement = 'bandwidth';
+let selectedDirect = null;
+
+const includesDirect = root => root && (scope === 'all' || scope === 'direct');
+
+function directChoices(options) {
+  if (!options.length) return '';
+  const selected = selectedDirect === null ? options.length : options.filter(o => selectedDirect.has(o.id)).length;
+  return `<details class="ct-direct-choice" id="ctDirectProtocols" ${scope === 'direct' ? 'open' : ''}>
+    <summary>Direct protocols <small id="ctDirectCount">${selected} / ${options.length} selected</small></summary>
+    <div class="ct-direct-actions">
+      <button type="button" class="tl-btn" data-direct-choice="all">Select all</button>
+      <button type="button" class="tl-btn" data-direct-choice="none">Clear</button>
+    </div>
+    <div class="ct-protocols">${options.map(o => {
+      const { name, source } = transportDisplay(o.id, o.name);
+      return `<label><input type="checkbox" name="direct" value="${esc(o.id)}" ${selectedDirect === null || selectedDirect.has(o.id) ? 'checked' : ''}>
+        <span>${esc(name)} ${transportKey(source)}</span></label>`;
+    }).join('')}</div>
+  </details>`;
+}
 
 function stepper(st) {
   const at = stepOf(st);
@@ -105,13 +127,21 @@ function startPane(v) {
   const addressField = (family, items) => `<label class="tl-f ct-field"><span>${family} address</span>
     <input id="ct${family}" type="text" list="ct${family}Options" value="${esc(items[0]?.host || '')}" placeholder="${family} IP or hostname" autocomplete="off" spellcheck="false">
     <datalist id="ct${family}Options">${items.map(a => `<option value="${esc(a.host)}">${esc(a.interface || '')}</option>`).join('')}</datalist></label>`;
+  if (!v.root && (scope === 'direct' || scope === 'spoof')) scope = 'reverse';
   return `<div class="ct-l-in fade">
     <span class="ct-kick">New test</span>
-    <div class="tl-lede"><b>Every transport, tried for real between this server and one kharej.</b>
-      <span>Reverse, Direct and Spoof stability checks start together. Each transport is measured as soon as its tunnel is ready. Speed testing follows the stability checks.
-        Download and upload are measured with four connections and again with sixteen, one tunnel at a time;
-        the max is the best second the tunnel carried. The test tunnels run on free ports and are
-        removed when it ends — nothing is left behind on either server.</span></div>
+    <div class="tl-f ct-field"><span id="ctScopeLabel">Tests to run</span>
+      <div class="tl-seg ct-scope" role="group" aria-labelledby="ctScopeLabel">${[['all','All'],['reverse','Reverse'],['direct','Direct'],['spoof','Spoof']].map(([id, name]) =>
+        `<button type="button" data-scope="${id}" class="${id === scope ? 'on' : ''}" aria-pressed="${id === scope}" ${!v.root && ['direct','spoof'].includes(id) ? 'disabled' : ''}>${name}</button>`).join('')}</div>
+    </div>
+    <div id="ctDirectChoice" ${includesDirect(v.root) ? '' : 'hidden'}>${directChoices(v.directOptions || [])}</div>
+    <div class="tl-f ct-field" id="ctMeasurementField" ${scope === 'spoof' ? 'hidden' : ''}>
+      <span id="ctMeasurementLabel">Measurement</span>
+      <div class="tl-seg" role="group" aria-labelledby="ctMeasurementLabel">${[['latency','Ping only'],['bandwidth','Ping + bandwidth']].map(([id, name]) =>
+        `<button type="button" data-measurement="${id}" class="${id === measurement ? 'on' : ''}" aria-pressed="${id === measurement}">${name}</button>`).join('')}</div>
+      <small>Ping measures round-trip time and packet loss. Bandwidth adds download and upload.</small>
+    </div>
+    <p class="tl-meta" id="ctSpoofNote" ${scope === 'spoof' ? '' : 'hidden'}>Spoof checks probe delivery in both directions over IPv4.</p>
     <div class="tl-f ct-field"><span>IP paths to test</span>
       <div class="tl-seg" id="ctPathMode">${[['both','Both, sequentially'],['ipv4','IPv4'],['ipv6','IPv6'],['manual','One address']].map(([value,label]) =>
         `<button type="button" data-path="${value}" class="${pathMode === value ? 'on' : ''}" aria-pressed="${pathMode === value}">${label}</button>`).join('')}</div></div>
@@ -124,12 +154,12 @@ function startPane(v) {
       <div class="tl-seg" id="ctPreset">${PRESETS.map(p =>
         `<button type="button" data-p="${p.v}" class="${p.v === preset ? 'on' : ''}">
            ${p.label}<small>${p.note}</small></button>`).join('')}</div></div>
-    <label class="tl-f ct-field"><span>DaggerConnect license PSK (optional)</span>
+    <label class="tl-f ct-field" id="ctDaggerField" ${scope === 'spoof' ? 'hidden' : ''}><span>DaggerConnect license PSK (optional)</span>
       <input id="ctDaggerLicense" type="password" maxlength="4096" autocomplete="off" spellcheck="false"
         aria-describedby="ctDaggerLicenseHint">
       <small id="ctDaggerLicenseHint">Used for the transports that run the official Dagger core, including the Quantum Gaming profile.</small>
     </label>
-    ${v.root ? '' : `<div class="tl-note wr">The panel is not running as root, so the direct tunnels, PCK and the IP-spoofing check are left out.</div>`}
+    ${v.root ? '' : `<div class="tl-note wr">Run as root to include Direct, Spoof, and PCK.</div>`}
     <span class="sp"></span>
     <button class="tl-btn solid ct-go" id="ctStart">${ICON.play}Start the test</button>
   </div>`;
@@ -204,6 +234,13 @@ function bestPane(v) {
     <div class="ct-foot"><span class="tl-meta">Tested with <b>${esc(title(v.preset))}</b>${finished ? ` · ${finished}` : ''}</span>
       ${v.suiteActive ? '<span class="tl-meta">Other IP path in progress</span>' : `<button class="tl-btn solid" id="ctNew">${ICON.again}Test again</button>`}</div>`;
   if (!b || !b.tr) {
+    if (v.scope === 'spoof') {
+      const passed = (v.rows || []).filter(row => row.kind === 'spoof' && row.status === 'ok').length;
+      return `<div class="ct-l-in ct-best none">
+        <span class="ct-kick">Verdict</span>
+        <div class="tl-lede"><b>Spoof checks complete</b><span>${passed} of 2 directions received every probe. See the path results for each direction.</span></div>
+        ${foot}</div>`;
+    }
     return `<div class="ct-l-in ct-best none">
       <span class="ct-kick er">Verdict</span>
       <div class="tl-lede"><b>Nothing held on this path.</b>
@@ -237,8 +274,8 @@ function bestPane(v) {
       ${cell('Heartbeat', b.hb, 's')}
       ${b.fd ? cell('FEC', `${b.fd}+${b.fp}`) : ''}
     </div>
-    <div class="tl-note">Build it from <b>Tunnels → Add tunnel</b>. The suggested preset is the one this path's
-      speed and round trip call for; the test itself ran on ${esc(title(v.preset))}.</div>
+    <div class="tl-note">${v.measurement === 'latency' ? 'Recommended by stability and round trip.' : 'Recommended by stability and measured speed.'}
+      Build it from <b>Tunnels → Add tunnel</b>.</div>
     ${foot}</div>`;
 }
 
@@ -423,13 +460,13 @@ export function connTestView(ctx) {
   };
 
   const paintLeft = (v, st) => {
-    const sig = JSON.stringify([fresh, st, v.command, v.error, v.kharej, v.best, v.host, v.suiteActive, st === 'idle' || fresh ? v.root : 0]);
+    const sig = JSON.stringify([fresh, st, v.command, v.error, v.kharej, v.best, v.host, v.suiteActive, st === 'idle' || fresh ? [v.root, v.directOptions] : 0]);
     if (sig === leftSig) {
       if (st === 'running') { const s = $('#ctSettled', left); if (s) s.textContent = settled(v); }
       return;
     }
     leftSig = sig;
-    const keep = ['ctHost','ctIPv4','ctIPv6'].map(id => [id, $('#' + id, left)?.value]);
+    const keep = ['ctHost','ctIPv4','ctIPv6','ctDaggerLicense'].map(id => [id, $('#' + id, left)?.value]);
     let html;
     if (fresh || st === 'idle') html = startPane(v);
     else if (st === 'starting' || st === 'waiting') html = waitPane(v);
@@ -510,7 +547,8 @@ export function connTestView(ctx) {
       let grp = list.querySelector(`.ct-group[data-k="${g.k}"]`);
       if (!items.length) { grp?.remove(); return; }
       if (st !== 'running' && st !== 'stopping') {
-        items = items.slice().sort((a, b) => (order[a.status] - order[b.status]) || ((b.mbps || 0) - (a.mbps || 0)));
+        items = items.slice().sort((a, b) => (order[a.status] - order[b.status]) || (v.measurement === 'latency'
+          ? (a.rtt ?? 0) - (b.rtt ?? 0) : (b.mbps || 0) - (a.mbps || 0)));
       }
       if (!grp) {
         grp = document.createElement('div');
@@ -552,7 +590,7 @@ export function connTestView(ctx) {
     if (ps !== pathsSig) {
       pathsSig = ps;
       $('#ctPaths',view).innerHTML = fresh || !paths.length ? '' : `<div class="tl-seg">${paths.map((p,i) =>
-        `<button type="button" data-route="${i}" class="${i === at ? 'on' : ''}" aria-pressed="${i === at}"><b>${esc(p.family)} · ${esc(p.host)}</b><small>${esc(p.state)}${p.best?.tr ? ` · ${esc(p.best.name || p.best.tr)} · ${(p.best.mb || 0).toFixed(2)} ↓ / ${(p.best.upload_mb || 0).toFixed(2)} ↑ Mb/s · ${p.best.rt || 0} ms` : ''}</small></button>`).join('')}</div>
+        `<button type="button" data-route="${i}" class="${i === at ? 'on' : ''}" aria-pressed="${i === at}"><b>${esc(p.family)} · ${esc(p.host)}</b><small>${esc(p.state)}${p.best?.tr ? ` · ${esc(p.best.name || p.best.tr)} · ${p.best.rt || 0} ms${p.best.mb ? ` · ${p.best.mb.toFixed(2)} ↓ / ${(p.best.upload_mb || 0).toFixed(2)} ↑ Mb/s` : ''}` : ''}</small></button>`).join('')}</div>
         ${STOPPABLE.includes(st) ? '<button type="button" class="tl-btn" id="ctStopPaths">Stop all IP paths</button>' : ''}
         ${v.best?.tr ? `<p class="tl-meta">Recommended: ${esc(v.best.family)} · ${esc(v.best.host)} · ${esc(v.best.name || v.best.tr)}</p>` : ''}`;
     }
@@ -576,13 +614,46 @@ export function connTestView(ctx) {
     clearTimeout(timer);
     if (!alive) return;
     timer = setTimeout(async () => { if (!document.hidden) await load(); schedule(); },
-      ACTIVE.includes(last?.state) ? 2000 : 8000);
+      ACTIVE.includes(last?.state) ? 1000 : 8000);
   };
+
+  const directInputs = () => Array.from(view.querySelectorAll('#ctDirectChoice input[name="direct"]'));
+  const saveDirectSelection = () => {
+    const inputs = directInputs();
+    const checked = inputs.filter(input => input.checked);
+    selectedDirect = checked.length === inputs.length ? null : new Set(checked.map(input => input.value));
+    const count = $('#ctDirectCount', view);
+    if (count) count.textContent = `${checked.length} / ${inputs.length} selected`;
+  };
+  view.addEventListener('change', event => {
+    if (event.target.matches('#ctDirectChoice input[name="direct"]')) saveDirectSelection();
+  });
 
   view.addEventListener('click', async ev => {
     const b = ev.target.closest('button');
     if (!b || !view.contains(b)) return;
     if (b.dataset.route !== undefined) { selectedPath = Number(b.dataset.route); paint(last); return; }
+    if (b.dataset.scope || b.dataset.measurement) {
+      b.parentElement.querySelectorAll('button').forEach(x => {
+        x.classList.toggle('on', x === b);
+        x.setAttribute('aria-pressed', String(x === b));
+      });
+      if (b.dataset.measurement) {
+        measurement = b.dataset.measurement;
+      } else {
+        scope = b.dataset.scope;
+        $('#ctDirectChoice', view).hidden = !includesDirect(last?.root);
+        if (scope === 'direct' && $('#ctDirectProtocols', view)) $('#ctDirectProtocols', view).open = true;
+        $('#ctMeasurementField', view).hidden = $('#ctDaggerField', view).hidden = scope === 'spoof';
+        $('#ctSpoofNote', view).hidden = scope !== 'spoof';
+      }
+      return;
+    }
+    if (b.dataset.directChoice) {
+      directInputs().forEach(input => { input.checked = b.dataset.directChoice === 'all'; });
+      saveDirectSelection();
+      return;
+    }
     if (b.dataset.path) {
       pathMode = b.dataset.path;
       b.parentElement.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
@@ -608,7 +679,14 @@ export function connTestView(ctx) {
       const host = $('#ctHost', view)?.value.trim();
       const ipv4 = $('#ctIPv4',view)?.value.trim() || '';
       const ipv6 = $('#ctIPv6',view)?.value.trim() || '';
-      const daggerLicense = $('#ctDaggerLicense',view)?.value.trim() || '';
+      const daggerLicense = scope === 'spoof' ? '' : $('#ctDaggerLicense',view)?.value.trim() || '';
+      const direct = includesDirect(last?.root) && selectedDirect !== null ? [...selectedDirect] : [];
+      if (includesDirect(last?.root) && selectedDirect?.size === 0) {
+        $('#ctDirectProtocols', view).open = true;
+        directInputs()[0]?.focus();
+        toast('Select at least one direct protocol.', true);
+        return;
+      }
       if ((pathMode === 'manual' && !host) || (['ipv4','both'].includes(pathMode) && !ipv4) || (['ipv6','both'].includes(pathMode) && !ipv6)) {
         toast('Enter an address for each selected IP path.',true); return;
       }
@@ -616,7 +694,8 @@ export function connTestView(ctx) {
       b.innerHTML = `${ICON.play}Starting…`;
       try {
         fresh = false; selectedPath = -1;
-        paint(await api.connTestStart({ host, preset, path: pathMode, ipv4, ipv6, daggerLicense }));
+        paint(await api.connTestStart({ host, preset, path: pathMode, ipv4, ipv6, daggerLicense,
+          scope, measurement: scope === 'spoof' ? 'latency' : measurement, direct }));
         schedule();
       } catch (e) { oops(e); b.disabled = false; b.innerHTML = `${ICON.play}Start the test`; }
       return;

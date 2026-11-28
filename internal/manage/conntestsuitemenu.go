@@ -144,7 +144,10 @@ func ctSuiteSummary(out io.Writer, paths []ConnTestPath) {
 			fmt.Fprintf(out, " · %s", p.Error)
 		}
 		if p.Best.Transport != "" {
-			fmt.Fprintf(out, " · %s · down %.2f / up %.2f Mb/s · %d ms", p.Best.Transport, p.Best.Mbps, p.Best.UploadMbps, p.Best.RTTms)
+			fmt.Fprintf(out, " · %s · %d ms", p.Best.Transport, p.Best.RTTms)
+			if p.Best.Mbps > 0 {
+				fmt.Fprintf(out, " · down %.2f / up %.2f Mb/s", p.Best.Mbps, p.Best.UploadMbps)
+			}
 		}
 		fmt.Fprintln(out)
 	}

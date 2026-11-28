@@ -520,4 +520,19 @@ body[data-t="light"] .panel .tm-body{background:#fbfbfb}
 .panel #ctPathMode{display:flex;flex-wrap:wrap}
 .panel #ctPathMode button{flex:1 1 95px}
 .panel .ct-field[hidden],.panel #ctV4Field[hidden],.panel #ctV6Field[hidden]{display:none}
+.panel #ctDirectChoice:empty{display:none}
+.panel .ct-scope{flex-wrap:wrap}
+.panel .ct-scope button{flex:1 1 75px}
+.panel .ct-scope button:disabled{cursor:default;opacity:.5}
+.panel .ct-direct-choice{border:1px solid var(--ln);border-radius:12px;padding:10px 12px}
+.panel .ct-direct-choice > summary{font:inherit;font-size:12px;font-weight:600;color:var(--tx2);cursor:pointer}
+.panel .ct-direct-choice > summary small{font-size:11px;font-weight:400;color:var(--dim);margin-inline-start:6px}
+.panel .ct-direct-actions{display:flex;gap:6px;margin-top:10px}
+.panel .ct-direct-actions button{padding:5px 9px;font-size:11px}
+.panel .ct-protocols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:4px 8px;
+  max-height:min(18rem,55dvh);overflow:auto;margin-top:8px;padding:2px}
+.panel .ct-protocols label{display:flex;align-items:center;gap:6px;padding:6px;border-radius:8px;
+  color:var(--tx2);font-size:12px;cursor:pointer;overflow-wrap:anywhere}
+.panel .ct-protocols label:hover,.panel .ct-protocols label:focus-within{background:var(--sunk)}
+.panel .ct-protocols input{flex:none;accent-color:var(--tx)}
 .panel .ct-bc b{overflow-wrap:anywhere}

@@ -70,23 +70,26 @@ type conntestPath struct {
 }
 
 type conntestView struct {
-	Addresses []manage.ConnTestAddress `json:"addresses"`
-	Paths     []conntestPath           `json:"paths,omitempty"`
-	State     string                   `json:"state"`
-	Host      string                   `json:"host,omitempty"`
-	Preset    string                   `json:"preset,omitempty"`
-	Link      string                   `json:"link,omitempty"`
-	Command   string                   `json:"command,omitempty"`
-	Install   string                   `json:"install,omitempty"`
-	Kharej    string                   `json:"kharej,omitempty"`
-	Error     string                   `json:"error,omitempty"`
-	Started   int64                    `json:"started,omitempty"`
-	Deadline  int64                    `json:"deadline,omitempty"` // unix: when waiting gives up
-	Ran       int64                    `json:"ran,omitempty"`      // unix: when the kharej joined and the test began
-	Ends      int64                    `json:"ends,omitempty"`     // unix: about when the running test is judged
-	Finished  int64                    `json:"finished,omitempty"`
-	Rows      []conntestRow            `json:"rows,omitempty"`
-	Best      *manage.ConnTestBest     `json:"best,omitempty"`
+	Addresses     []manage.ConnTestAddress   `json:"addresses"`
+	DirectOptions []manage.ConnTestTransport `json:"directOptions,omitempty"`
+	Paths         []conntestPath             `json:"paths,omitempty"`
+	State         string                     `json:"state"`
+	Host          string                     `json:"host,omitempty"`
+	Preset        string                     `json:"preset,omitempty"`
+	Scope         string                     `json:"scope,omitempty"`
+	Measurement   string                     `json:"measurement,omitempty"`
+	Link          string                     `json:"link,omitempty"`
+	Command       string                     `json:"command,omitempty"`
+	Install       string                     `json:"install,omitempty"`
+	Kharej        string                     `json:"kharej,omitempty"`
+	Error         string                     `json:"error,omitempty"`
+	Started       int64                      `json:"started,omitempty"`
+	Deadline      int64                      `json:"deadline,omitempty"` // unix: when waiting gives up
+	Ran           int64                      `json:"ran,omitempty"`      // unix: when the kharej joined and the test began
+	Ends          int64                      `json:"ends,omitempty"`     // unix: about when the running test is judged
+	Finished      int64                      `json:"finished,omitempty"`
+	Rows          []conntestRow              `json:"rows,omitempty"`
+	Best          *manage.ConnTestBest       `json:"best,omitempty"`
 	// What the form starts from.
 	DefaultHost string `json:"defaultHost,omitempty"`
 	Root        bool   `json:"root"`
@@ -178,7 +181,7 @@ func rowOf(r manage.ConnTestResult) conntestRow {
 
 // start begins a test in the background and returns once the test tunnels are
 // up and the link exists, or they could not be started.
-func (c *conntestRunner) start(parent context.Context, hosts []string, preset, daggerLicense string) error {
+func (c *conntestRunner) start(parent context.Context, hosts []string, scope string, options manage.ConnTestOptions) error {
 	ctx, cancel := context.WithCancel(parent)
 	c.mu.Lock()
 	if conntestBusy(c.v.State) {
@@ -187,12 +190,14 @@ func (c *conntestRunner) start(parent context.Context, hosts []string, preset, d
 		return fmt.Errorf("a connection test is already running — stop it first")
 	}
 	c.cancel = cancel
-	c.v = conntestView{State: ctStarting, Host: hosts[0], Preset: preset, Started: time.Now().Unix()}
+	measurement := "bandwidth"
+	if options.LatencyOnly {
+		measurement = "latency"
+	}
+	c.v = conntestView{State: ctStarting, Host: hosts[0], Preset: options.Preset, Scope: scope, Measurement: measurement, Started: time.Now().Unix()}
 	c.mu.Unlock()
-	suite, link, err := manage.StartConnTestSuite(manage.ConnTestOptions{
-		Context: ctx, Preset: preset, Direct: os.Geteuid() == 0, ExtraTransports: true, SpoofSrc: manage.ConnTestSpoofSource,
-		DaggerLicense: daggerLicense,
-	}, hosts)
+	options.Context = ctx
+	suite, link, err := manage.StartConnTestSuite(options, hosts)
 	if err != nil {
 		stopped := c.finish(ctx, err.Error(), nil)
 		cancel()
@@ -210,6 +215,7 @@ func (c *conntestRunner) start(parent context.Context, hosts []string, preset, d
 		v.Install = manage.InstallCommand(link)
 		v.Deadline = time.Now().Add(manage.ConnTestJoinWait()).Unix()
 	})
+	estimate := manage.ConnTestEstimate(options)
 	go func() {
 		defer cancel()
 		paths := suite.Run(ctx, func(paths []manage.ConnTestPath) {
@@ -237,9 +243,11 @@ func (c *conntestRunner) start(parent context.Context, hosts []string, preset, d
 					}
 					v.State = ctRunning
 					v.Ran = p.Started
-					v.Ends = time.Unix(p.Started, 0).Add(manage.ConnTestRunTime()).Unix()
-					if left := manage.ConnTestTimeLeft(paths[active].Rows); left > 0 {
-						v.Ends = time.Now().Add(left + 15*time.Second).Unix()
+					v.Ends = time.Unix(p.Started, 0).Add(estimate).Unix()
+					if !options.LatencyOnly {
+						if left := manage.ConnTestTimeLeft(paths[active].Rows); left > 0 {
+							v.Ends = time.Now().Add(left + 15*time.Second).Unix()
+						}
 					}
 				} else if v.State != ctStopping {
 					v.State = ctWaiting
@@ -271,6 +279,9 @@ func (s *server) handleConnTest(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		v := s.conntest.view()
 		v.Addresses = manage.ConnTestAddresses()
+		if v.Root && !conntestBusy(v.State) {
+			v.DirectOptions = manage.ConnTestDirectOptions()
+		}
 		if len(v.Addresses) > 0 {
 			v.DefaultHost = v.Addresses[0].Host
 		}
@@ -284,6 +295,12 @@ func (s *server) handleConnTest(w http.ResponseWriter, r *http.Request) {
 		case "start":
 			if s.conntest.busy() {
 				http.Error(w, "a connection test is already running — stop it first", http.StatusConflict)
+				return
+			}
+			scope := r.PostForm.Get("scope")
+			options, err := manage.ConnTestSelection(scope, r.PostForm.Get("measurement"), r.PostForm["direct"], os.Geteuid() == 0)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
 			host := strings.TrimSpace(r.FormValue("host"))
@@ -305,7 +322,8 @@ func (s *server) handleConnTest(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "invalid DaggerConnect license PSK", http.StatusBadRequest)
 				return
 			}
-			if err := s.conntest.start(ctx, hosts, preset, license); err != nil {
+			options.Preset, options.DaggerLicense = preset, license
+			if err := s.conntest.start(ctx, hosts, scope, options); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
