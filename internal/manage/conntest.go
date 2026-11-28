@@ -161,6 +161,7 @@ type ConnTestLink struct {
 	DirectPorts   bool `json:"dp,omitempty"`
 	ParallelExtra bool `json:"xp,omitempty"`
 	ParallelSetup bool `json:"xs,omitempty"`
+	ExtraFailures bool `json:"xf,omitempty"` // report a helper that exits after peer setup
 	WatchStop     bool `json:"ws,omitempty"`
 	LatencyOnly   bool `json:"lo,omitempty"`
 	// The spoofing check: the forged source, and the UDP port each side's
@@ -787,7 +788,7 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 				return fail(err)
 			}
 			s.link.pairKey = base64.RawURLEncoding.EncodeToString(key[:])
-			s.link.ParallelExtra, s.link.ParallelSetup = true, true
+			s.link.ParallelExtra, s.link.ParallelSetup, s.link.ExtraFailures = true, true, true
 			aead, err := ctExtraCipher(s.link.pairKey)
 			if err != nil {
 				return fail(err)
@@ -1994,10 +1995,11 @@ func ctQuiet(body string) string {
 
 // ctEngine is one engine process under test.
 type ctEngine struct {
-	name string
-	cmd  *exec.Cmd
-	log  string
-	done chan struct{}
+	name    string
+	cmd     *exec.Cmd
+	log     string
+	done    chan struct{}
+	waitErr error
 }
 
 const ctEngineLogLimit = 512 << 10
@@ -2062,7 +2064,7 @@ func startCTEngine(dir, name, body string, extraEnv ...string) (*ctEngine, error
 	}
 	e := &ctEngine{name: name, cmd: cmd, log: logPath, done: make(chan struct{})}
 	go func() {
-		_ = cmd.Wait()
+		e.waitErr = cmd.Wait()
 		lifetime.Close()
 		f.Close()
 		close(e.done)

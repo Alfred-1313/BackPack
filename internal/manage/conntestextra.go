@@ -198,10 +198,11 @@ type ctExtraWorker struct {
 }
 
 type ctExtraInstance struct {
-	dir        string
-	mode, name string
-	echo       *ctEchoes
-	helper     *ctHelperProcess
+	dir         string
+	mode, name  string
+	echo        *ctEchoes
+	helper      *ctHelperProcess
+	failureSent bool
 }
 
 func (w *ctExtraWorker) close(ctx context.Context, name string) error {
@@ -421,6 +422,23 @@ func ctExtraWork(ctx context.Context, link ConnTestLink, worker int, ports *ctEx
 	var sequence uint64
 	var reply string
 	for ctx.Err() == nil {
+		if link.ExtraFailures {
+			for _, instance := range w.instances {
+				if instance.helper == nil || instance.helper.engine == nil || instance.failureSent {
+					continue
+				}
+				if failed, detail := instance.helper.startupFailure(); failed {
+					value, err := ctExtraSeal(key, "failure", ctExtraFailure{instance.name, ctExtraError(errors.New(detail))})
+					if err != nil {
+						continue
+					}
+					report, cancel := context.WithTimeout(ctx, 2*time.Second)
+					ack, _ := ctAskContext(report, link.Host, link.Coord, "extra-failure "+link.Tok+" "+value)
+					cancel()
+					instance.failureSent = ack == "ok"
+				}
+			}
+		}
 		job, err := ctExtraReadJob(ctx, link, key, worker)
 		if errors.Is(err, errConnTestStopped) {
 			return
@@ -584,6 +602,7 @@ func (s *ConnTestIran) prepareExtra(ctx context.Context, c *connTestCase, report
 		return row, false
 	}
 	c.name = ctExtraName()
+	c.peerFailure = func() string { return s.coord.extra.helperFailure(c.name) }
 	row.Phase, row.Detail = ctPhaseTransportSetup, "preparing temporary tunnel"
 	report(row)
 	if err := s.setupExtra(ctx, c, strings.TrimPrefix(c.tr, ctOmniPrefix)); err != nil {

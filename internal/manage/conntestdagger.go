@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -78,12 +79,17 @@ func (s *ConnTestIran) daggerSkip(mode string) string {
 type ctHelperProcess struct {
 	dir, label, secret string
 	engine             *ctEngine
+	licenseExitCode    int
 }
 
 func (p *ctHelperProcess) startupFailure() (bool, string) {
 	exited, detail := p.engine.exited()
 	if !exited {
 		return false, ""
+	}
+	var status *exec.ExitError
+	if p.licenseExitCode != 0 && errors.As(p.engine.waitErr, &status) && status.ExitCode() == p.licenseExitCode {
+		return true, p.label + " license rejected"
 	}
 	if detail == "" {
 		return true, p.label + " exited before carrying traffic"

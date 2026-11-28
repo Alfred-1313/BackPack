@@ -35,6 +35,11 @@ type ctExtraReply struct {
 	Error string `json:"e,omitempty"`
 }
 
+type ctExtraFailure struct {
+	Name   string `json:"n"`
+	Detail string `json:"e"`
+}
+
 func ctExtraCipher(key string) (cipher.AEAD, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(key)
 	if err != nil || len(raw) != ctPairKeySize {
@@ -82,6 +87,7 @@ type ctExtraControl struct {
 	workers  int
 	sequence uint64
 	jobs     [ctExtraSetupWorkers]ctExtraPending
+	failures map[string]string // one entry per remote helper requested by Iran
 }
 
 type ctExtraPending struct {
@@ -145,6 +151,24 @@ func (c *ctExtraControl) answer(command, value string) string {
 				return "ok"
 			}
 		}
+	case "extra-failure":
+		var f ctExtraFailure
+		if len(value) > 320 || ctExtraOpen(c.key, "failure", value, &f) != nil || f.Detail == "" {
+			return ""
+		}
+		if _, expected := c.failures[f.Name]; expected {
+			c.failures[f.Name] = ctExtraError(errors.New(f.Detail))
+			return "ok"
+		}
+	}
+	return ""
+}
+
+func (c *ctExtraControl) helperFailure(name string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if detail := c.failures[name]; detail != "" {
+		return "Kharej: " + detail
 	}
 	return ""
 }
@@ -183,6 +207,12 @@ func (c *ctExtraControl) exchange(ctx context.Context, worker int, job ctExtraJo
 		return ctExtraReply{}, err
 	}
 	replies := make(chan ctExtraReply, 1)
+	if job.Action == "join" && ctExtraTestName.MatchString(job.Name) {
+		if c.failures == nil {
+			c.failures = make(map[string]string)
+		}
+		c.failures[job.Name] = ""
+	}
 	c.jobs[worker] = ctExtraPending{id: job.ID, body: body, reply: replies}
 	c.mu.Unlock()
 	defer func() {

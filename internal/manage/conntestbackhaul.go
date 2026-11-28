@@ -96,6 +96,9 @@ func (p *ctHelperProcess) startBackhaul(ctx context.Context, name string, c conf
 		return err
 	}
 	p.label, p.secret = "BackPack", c.Token
+	if !c.Native {
+		p.label, p.licenseExitCode = "Backhaul Premium", backhaulpremium.LicenseExitCode
+	}
 	var err error
 	p.engine, err = startCTEngine(p.dir, name, doc.String(), "TMPDIR="+p.dir)
 	return err

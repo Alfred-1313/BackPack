@@ -5,10 +5,57 @@ import (
 	"encoding/base64"
 	"io"
 	"net"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestConnectionTestReportsLateHelperLicenseFailure(t *testing.T) {
+	key, err := ctExtraCipher(base64.RawURLEncoding.EncodeToString(make([]byte, ctPairKeySize)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "bpct001122334455"
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ctrl := &ctExtraControl{key: key}
+	exited := make(chan struct{})
+	close(exited)
+	process := &ctHelperProcess{
+		label: "Backhaul Premium", licenseExitCode: 78,
+		engine: &ctEngine{done: exited, waitErr: exec.Command("sh", "-c", "exit 78").Run()},
+	}
+	failed, detail := process.startupFailure()
+	if !failed || detail != "Backhaul Premium license rejected" {
+		t.Fatalf("late helper exit: %v, %q", failed, detail)
+	}
+	value, err := ctExtraSeal(key, "failure", ctExtraFailure{Name: name, Detail: detail})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctrl.answer("extra-failure", value) != "" {
+		t.Fatal("accepted a report for a helper without a matching join")
+	}
+	pending := make(chan error, 1)
+	go func() {
+		_, err := ctrl.exchange(ctx, 0, ctExtraJob{Action: "join", Name: name})
+		pending <- err
+	}()
+	for ctrl.answer("extra-job", "0") == "wait" && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	if ctrl.answer("extra-failure", "invalid") != "" || ctrl.answer("extra-failure", value) != "ok" {
+		t.Fatal("authenticated report was not accepted exclusively")
+	}
+	c := &connTestCase{kind: "direct", tr: ctBackhaulIPX, peerFailure: func() string { return ctrl.helperFailure(name) }}
+	r := ctProbe(ctx, c, 0, nil)
+	if r.Failure != ctFailureSetup || r.Detail != "Kharej: Backhaul Premium license rejected" {
+		t.Fatalf("expected a setup failure before the first probe, got %+v", r)
+	}
+	cancel()
+	<-pending
+}
 
 func TestPairedConnectionTestLinkKeepsKeyOutOfCoordinatorConfig(t *testing.T) {
 	key := base64.RawURLEncoding.EncodeToString(make([]byte, ctPairKeySize))

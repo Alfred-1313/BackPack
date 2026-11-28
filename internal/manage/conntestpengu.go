@@ -53,6 +53,7 @@ func (p *ctHelperProcess) startPengu(ctx context.Context, name string, cfg confi
 		return err
 	}
 	p.label, p.secret = pengutunnel.Label, cfg.Key
+	p.licenseExitCode = pengutunnel.LicenseExitCode
 	var err error
 	p.engine, err = startCTEngine(p.dir, name, body.String(), "TMPDIR="+p.dir)
 	return err
