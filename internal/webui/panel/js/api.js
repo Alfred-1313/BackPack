@@ -299,8 +299,9 @@ export const setChannel   = beta =>
    side is the one line the state carries in `command`. */
 export const connTest = () => get('/api/conntest');
 export const connTestStart = ({ host = '', preset = '', path = 'manual', ipv4 = '', ipv6 = '', daggerLicense = '',
-  scope = 'all', measurement = 'bandwidth', direct = [] } = {}) => {
+  scope = 'all', measurement = 'bandwidth', reverse = [], direct = [] } = {}) => {
   const form = new URLSearchParams({ action: 'start', host, preset, path, ipv4, ipv6, daggerLicense, scope, measurement });
+  reverse.forEach(id => form.append('reverse', id));
   direct.forEach(id => form.append('direct', id));
   return post('/api/conntest', form);
 };

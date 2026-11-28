@@ -10,28 +10,43 @@ type ConnTestTransport struct {
 	Name string `json:"name"`
 }
 
-// ConnTestDirectOptions uses the same carrier IDs as the actual test cases.
-func ConnTestDirectOptions() []ConnTestTransport {
-	options := make([]ConnTestTransport, 0, len(connTestDirect))
+// ConnTestTransportOptions uses the same carrier IDs as the actual test cases.
+func ConnTestTransportOptions(kind string) []ConnTestTransport {
+	var native []string
+	switch kind {
+	case "reverse":
+		native = connTestReverse
+	case "direct":
+		native = connTestDirect
+	default:
+		return nil
+	}
+	options := make([]ConnTestTransport, 0, len(native))
 	add := func(id string) {
 		if !slices.ContainsFunc(options, func(o ConnTestTransport) bool { return o.ID == id }) {
 			options = append(options, ConnTestTransport{ID: id, Name: ctName(id)})
 		}
 	}
-	for _, id := range connTestDirect {
+	for _, id := range native {
 		add(id)
 	}
 	for _, c := range append(ctExtraCases(), ctDaggerCases()...) {
-		if c.kind == "direct" {
+		if c.kind == kind {
 			add(c.tr)
 		}
 	}
 	return options
 }
 
+// ConnTestProtocols limits each included direction. An empty list tests it in full.
+type ConnTestProtocols struct {
+	Reverse []string
+	Direct  []string
+}
+
 // ConnTestSelection translates the operator's choices into engine options.
 // Empty scope and measurement preserve the full test for existing callers.
-func ConnTestSelection(scope, measurement string, direct []string, root bool) (ConnTestOptions, error) {
+func ConnTestSelection(scope, measurement string, protocols ConnTestProtocols, root bool) (ConnTestOptions, error) {
 	o := ConnTestOptions{scope: scope, ExtraTransports: true}
 	switch scope {
 	case "", "all":
@@ -58,34 +73,46 @@ func ConnTestSelection(scope, measurement string, direct []string, root bool) (C
 	if root && (o.scope == "all" || o.scope == "spoof") {
 		o.SpoofSrc = ConnTestSpoofSource
 	}
-	if len(direct) == 0 {
-		return o, nil
+	var err error
+	o.protocols.Reverse, err = ctSelectedProtocols("reverse", protocols.Reverse, o.selected("reverse", ""))
+	if err != nil {
+		return o, err
 	}
-	if !o.Direct {
-		return o, fmt.Errorf("direct transports can only be selected when Direct is included")
+	o.protocols.Direct, err = ctSelectedProtocols("direct", protocols.Direct, o.Direct)
+	return o, err
+}
+
+func ctSelectedProtocols(kind string, ids []string, included bool) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
 	}
-	options := ConnTestDirectOptions()
-	if len(direct) > len(options) {
-		return o, fmt.Errorf("too many direct transports")
+	if !included {
+		return nil, fmt.Errorf("%s transports can only be selected when that direction is included", kind)
 	}
-	for _, id := range direct {
+	options := ConnTestTransportOptions(kind)
+	if len(ids) > len(options) {
+		return nil, fmt.Errorf("too many %s transports", kind)
+	}
+	selected := make([]string, 0, len(ids))
+	for _, id := range ids {
 		if !slices.ContainsFunc(options, func(o ConnTestTransport) bool { return o.ID == id }) {
-			return o, fmt.Errorf("unknown direct transport %q", id)
+			return nil, fmt.Errorf("unknown %s transport %q", kind, id)
 		}
-		if !slices.Contains(o.directTransports, id) {
-			o.directTransports = append(o.directTransports, id)
+		if !slices.Contains(selected, id) {
+			selected = append(selected, id)
 		}
 	}
-	return o, nil
+	return selected, nil
 }
 
 func (o ConnTestOptions) selected(kind, id string) bool {
 	switch kind {
 	case "reverse":
-		return o.scope == "" || o.scope == "all" || o.scope == "reverse"
+		return (o.scope == "" || o.scope == "all" || o.scope == "reverse") &&
+			(len(o.protocols.Reverse) == 0 || slices.Contains(o.protocols.Reverse, id))
 	case "direct":
 		return (o.scope == "" || o.Direct) &&
-			(len(o.directTransports) == 0 || slices.Contains(o.directTransports, id))
+			(len(o.protocols.Direct) == 0 || slices.Contains(o.protocols.Direct, id))
 	default:
 		return o.scope == "" || o.scope == "all" || o.scope == "spoof"
 	}

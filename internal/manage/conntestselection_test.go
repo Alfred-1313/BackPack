@@ -44,7 +44,7 @@ func TestConnTestFirstEchoDeadlineAndPeerSetupFailure(t *testing.T) {
 }
 
 func TestConnTestSelectionCreatesOnlyRequestedDirectCases(t *testing.T) {
-	o, err := ConnTestSelection("direct", "latency", []string{"gre", "omni-udp"}, true)
+	o, err := ConnTestSelection("direct", "latency", ConnTestProtocols{Direct: []string{"gre", "omni-udp"}}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +69,33 @@ func TestConnTestSelectionCreatesOnlyRequestedDirectCases(t *testing.T) {
 	}
 }
 
+func TestConnTestSelectionCreatesOnlyRequestedReverseCases(t *testing.T) {
+	previous := connTestBinary
+	connTestBinary = func() (string, error) { return "/bin/true", nil }
+	defer func() { connTestBinary = previous }()
+
+	o, err := ConnTestSelection("reverse", "latency", ConnTestProtocols{Reverse: []string{"tcp", "dagger-quantum"}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Host = "127.0.0.1"
+	s, _, err := StartConnTestIran(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var got []string
+	for _, c := range s.cases {
+		if c.kind != "reverse" || !c.latencyOnly {
+			t.Fatalf("unexpected case: %s %s (%v)", c.kind, c.tr, c.latencyOnly)
+		}
+		got = append(got, c.tr)
+	}
+	if !slices.Equal(got, []string{"tcp", "dagger-quantum"}) || len(s.link.Cases) != 1 || s.link.Cases[0].Tr != "tcp" {
+		t.Fatalf("unexpected reverse selection: %v, %d paired native cases", got, len(s.link.Cases))
+	}
+}
+
 func TestConnTestSelectionFiltersGroupsAndRejectsInvalidDirectChoices(t *testing.T) {
 	for _, test := range []struct {
 		scope              string
@@ -81,17 +108,32 @@ func TestConnTestSelectionFiltersGroupsAndRejectsInvalidDirectChoices(t *testing
 		{"direct", true, false, true, false},
 		{"spoof", true, false, false, true},
 	} {
-		o, err := ConnTestSelection(test.scope, "bandwidth", nil, test.root)
+		o, err := ConnTestSelection(test.scope, "bandwidth", ConnTestProtocols{}, test.root)
 		if err != nil || o.selected("reverse", "tcp") != test.rev ||
 			o.selected("direct", "gre") != test.direct || (o.SpoofSrc != "") != test.spoof {
 			t.Errorf("%s with root=%t: %+v, %v", test.scope, test.root, o, err)
 		}
 	}
-	if _, err := ConnTestSelection("reverse", "latency", []string{"gre"}, true); err == nil {
+	if _, err := ConnTestSelection("reverse", "latency", ConnTestProtocols{Direct: []string{"gre"}}, true); err == nil {
 		t.Error("accepted a Direct selection for Reverse")
 	}
-	if _, err := ConnTestSelection("direct", "latency", []string{"unknown"}, true); err == nil {
+	if _, err := ConnTestSelection("direct", "latency", ConnTestProtocols{Direct: []string{"unknown"}}, true); err == nil {
 		t.Error("accepted an unknown protocol")
+	}
+}
+
+func TestConnTestSelectionChecksReverseChoicesIndependently(t *testing.T) {
+	protocols := ConnTestProtocols{Reverse: []string{"tcp", "pck"}, Direct: []string{"gre"}}
+	o, err := ConnTestSelection("all", "latency", protocols, true)
+	if err != nil || !o.selected("reverse", "tcp") || !o.selected("reverse", "pck") || o.selected("reverse", "ws") ||
+		!o.selected("direct", "gre") || o.selected("direct", "pck") {
+		t.Fatalf("direction filters are not independent: %+v, %v", o.protocols, err)
+	}
+	if _, err := ConnTestSelection("direct", "latency", ConnTestProtocols{Reverse: []string{"tcp"}}, true); err == nil {
+		t.Error("accepted a Reverse selection for Direct")
+	}
+	if _, err := ConnTestSelection("reverse", "latency", ConnTestProtocols{Reverse: []string{"gre"}}, true); err == nil {
+		t.Error("accepted GRE as a Reverse protocol")
 	}
 }
 

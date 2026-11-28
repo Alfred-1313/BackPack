@@ -480,12 +480,12 @@ type ConnTestIran struct {
 // ConnTestOptions are what the Iran operator answers.
 type ConnTestOptions struct {
 	// A suite reserves ports across paths while child listeners are starting.
-	ports            map[int]bool
-	scope            string
-	directTransports []string
-	Context          context.Context // optional cancellation, including startup
-	Host             string          // this server's address, as the kharej dials it
-	SNIDomain        string          // what the sni carrier announces
+	ports     map[int]bool
+	scope     string
+	protocols ConnTestProtocols
+	Context   context.Context // optional cancellation, including startup
+	Host      string          // this server's address, as the kharej dials it
+	SNIDomain string          // what the sni carrier announces
 	// RealityTarget is an explicit reachable TLS 1.3/H2 hostname:port used
 	// for the REALITY cover handshake. Empty selects a verified endpoint automatically.
 	RealityTarget string

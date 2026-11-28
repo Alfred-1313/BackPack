@@ -74,10 +74,17 @@ func connTestIranMenu() {
 		return
 	}
 	scope := kinds[pick]
-	var direct []string
+	var protocols ConnTestProtocols
+	if scope == "all" || scope == "reverse" {
+		var ok bool
+		protocols.Reverse, ok = ctChooseTransports("Reverse", ConnTestTransportOptions("reverse"))
+		if !ok {
+			return
+		}
+	}
 	if root && (scope == "all" || scope == "direct") {
 		var ok bool
-		direct, ok = ctChooseDirectTransports()
+		protocols.Direct, ok = ctChooseTransports("Direct", ConnTestTransportOptions("direct"))
 		if !ok {
 			return
 		}
@@ -95,7 +102,7 @@ func connTestIranMenu() {
 			return
 		}
 	}
-	options, err := ConnTestSelection(scope, measurement, direct, root)
+	options, err := ConnTestSelection(scope, measurement, protocols, root)
 	if err != nil {
 		tui.Error(err.Error())
 		return
@@ -153,9 +160,8 @@ func connTestIranMenu() {
 
 }
 
-func ctChooseDirectTransports() ([]string, bool) {
-	options := ConnTestDirectOptions()
-	tui.Info("Direct protocols")
+func ctChooseTransports(direction string, options []ConnTestTransport) ([]string, bool) {
+	tui.Info(direction + " protocols")
 	for i, option := range options {
 		fmt.Printf("  %2d) %s\n", i+1, option.Name)
 	}

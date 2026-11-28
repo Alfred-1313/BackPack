@@ -54,22 +54,24 @@ let preset = 'turbo';
 let pathMode = '';
 let scope = 'all';
 let measurement = 'bandwidth';
-let selectedDirect = null;
+const selectedProtocols = { reverse: null, direct: null };
+const protocolKinds = Object.keys(selectedProtocols);
+const protocolLabel = kind => KINDS.find(item => item.k === kind).label;
+const includesProtocols = (kind, root) => (scope === 'all' || scope === kind) && (kind === 'reverse' || root);
 
-const includesDirect = root => root && (scope === 'all' || scope === 'direct');
-
-function directChoices(options) {
+function protocolChoices(kind, options) {
   if (!options.length) return '';
-  const selected = selectedDirect === null ? options.length : options.filter(o => selectedDirect.has(o.id)).length;
-  return `<details class="ct-direct-choice" id="ctDirectProtocols" ${scope === 'direct' ? 'open' : ''}>
-    <summary>Direct protocols <small id="ctDirectCount">${selected} / ${options.length} selected</small></summary>
-    <div class="ct-direct-actions">
-      <button type="button" class="tl-btn" data-direct-choice="all">Select all</button>
-      <button type="button" class="tl-btn" data-direct-choice="none">Clear</button>
+  const selection = selectedProtocols[kind];
+  const selected = selection === null ? options.length : options.filter(o => selection.has(o.id)).length;
+  return `<details class="ct-protocol-choice" data-kind="${kind}" ${scope === kind ? 'open' : ''}>
+    <summary>${protocolLabel(kind)} protocols <small>${selected} / ${options.length} selected</small></summary>
+    <div class="ct-protocol-actions">
+      <button type="button" class="tl-btn" data-protocol-choice="all">Select all</button>
+      <button type="button" class="tl-btn" data-protocol-choice="none">Clear</button>
     </div>
     <div class="ct-protocols">${options.map(o => {
       const { name, source } = transportDisplay(o.id, o.name);
-      return `<label><input type="checkbox" name="direct" value="${esc(o.id)}" ${selectedDirect === null || selectedDirect.has(o.id) ? 'checked' : ''}>
+      return `<label><input type="checkbox" name="${kind}" value="${esc(o.id)}" ${selection === null || selection.has(o.id) ? 'checked' : ''}>
         <span>${esc(name)} ${transportKey(source)}</span></label>`;
     }).join('')}</div>
   </details>`;
@@ -134,7 +136,7 @@ function startPane(v) {
       <div class="tl-seg ct-scope" role="group" aria-labelledby="ctScopeLabel">${[['all','All'],['reverse','Reverse'],['direct','Direct'],['spoof','Spoof']].map(([id, name]) =>
         `<button type="button" data-scope="${id}" class="${id === scope ? 'on' : ''}" aria-pressed="${id === scope}" ${!v.root && ['direct','spoof'].includes(id) ? 'disabled' : ''}>${name}</button>`).join('')}</div>
     </div>
-    <div id="ctDirectChoice" ${includesDirect(v.root) ? '' : 'hidden'}>${directChoices(v.directOptions || [])}</div>
+    ${protocolKinds.map(kind => `<div id="ct-${kind}-choice" class="ct-protocol-group" ${includesProtocols(kind, v.root) ? '' : 'hidden'}>${protocolChoices(kind, v[kind + 'Options'] || [])}</div>`).join('')}
     <div class="tl-f ct-field" id="ctMeasurementField" ${scope === 'spoof' ? 'hidden' : ''}>
       <span id="ctMeasurementLabel">Measurement</span>
       <div class="tl-seg" role="group" aria-labelledby="ctMeasurementLabel">${[['latency','Ping only'],['bandwidth','Ping + bandwidth']].map(([id, name]) =>
@@ -462,7 +464,7 @@ export function connTestView(ctx) {
   };
 
   const paintLeft = (v, st) => {
-    const sig = JSON.stringify([fresh, st, v.command, v.error, v.kharej, v.best, v.host, v.suiteActive, st === 'idle' || fresh ? [v.root, v.directOptions] : 0]);
+    const sig = JSON.stringify([fresh, st, v.command, v.error, v.kharej, v.best, v.host, v.suiteActive, st === 'idle' || fresh ? [v.root, v.reverseOptions, v.directOptions] : 0]);
     if (sig === leftSig) {
       if (st === 'running') { const s = $('#ctSettled', left); if (s) s.textContent = settled(v); }
       return;
@@ -620,16 +622,16 @@ export function connTestView(ctx) {
       ACTIVE.includes(last?.state) ? 1000 : 8000);
   };
 
-  const directInputs = () => Array.from(view.querySelectorAll('#ctDirectChoice input[name="direct"]'));
-  const saveDirectSelection = () => {
-    const inputs = directInputs();
+  const protocolGroup = kind => $(`#ct-${kind}-choice`, view);
+  const protocolInputs = group => [...group.querySelectorAll('.ct-protocols input')];
+  const saveProtocolSelection = group => {
+    const inputs = protocolInputs(group);
     const checked = inputs.filter(input => input.checked);
-    selectedDirect = checked.length === inputs.length ? null : new Set(checked.map(input => input.value));
-    const count = $('#ctDirectCount', view);
-    if (count) count.textContent = `${checked.length} / ${inputs.length} selected`;
+    selectedProtocols[group.dataset.kind] = checked.length === inputs.length ? null : new Set(checked.map(input => input.value));
+    group.querySelector('summary small').textContent = `${checked.length} / ${inputs.length} selected`;
   };
   view.addEventListener('change', event => {
-    if (event.target.matches('#ctDirectChoice input[name="direct"]')) saveDirectSelection();
+    if (event.target.matches('.ct-protocols input')) saveProtocolSelection(event.target.closest('.ct-protocol-choice'));
   });
 
   view.addEventListener('click', async ev => {
@@ -645,16 +647,21 @@ export function connTestView(ctx) {
         measurement = b.dataset.measurement;
       } else {
         scope = b.dataset.scope;
-        $('#ctDirectChoice', view).hidden = !includesDirect(last?.root);
-        if (scope === 'direct' && $('#ctDirectProtocols', view)) $('#ctDirectProtocols', view).open = true;
+        for (const kind of protocolKinds) {
+          const group = protocolGroup(kind);
+          group.hidden = !includesProtocols(kind, last?.root);
+          const choices = group.querySelector('details');
+          if (scope === kind && choices) choices.open = true;
+        }
         $('#ctMeasurementField', view).hidden = $('#ctDaggerField', view).hidden = scope === 'spoof';
         $('#ctSpoofNote', view).hidden = scope !== 'spoof';
       }
       return;
     }
-    if (b.dataset.directChoice) {
-      directInputs().forEach(input => { input.checked = b.dataset.directChoice === 'all'; });
-      saveDirectSelection();
+    if (b.dataset.protocolChoice) {
+      const group = b.closest('.ct-protocol-choice');
+      protocolInputs(group).forEach(input => { input.checked = b.dataset.protocolChoice === 'all'; });
+      saveProtocolSelection(group);
       return;
     }
     if (b.dataset.path) {
@@ -683,12 +690,18 @@ export function connTestView(ctx) {
       const ipv4 = $('#ctIPv4',view)?.value.trim() || '';
       const ipv6 = $('#ctIPv6',view)?.value.trim() || '';
       const daggerLicense = scope === 'spoof' ? '' : $('#ctDaggerLicense',view)?.value.trim() || '';
-      const direct = includesDirect(last?.root) && selectedDirect !== null ? [...selectedDirect] : [];
-      if (includesDirect(last?.root) && selectedDirect?.size === 0) {
-        $('#ctDirectProtocols', view).open = true;
-        directInputs()[0]?.focus();
-        toast('Select at least one direct protocol.', true);
-        return;
+      const protocols = {};
+      for (const kind of protocolKinds) {
+        const group = protocolGroup(kind).querySelector('details');
+        const selection = selectedProtocols[kind];
+        if (!group || !includesProtocols(kind, last?.root) || selection === null) continue;
+        if (selection.size === 0) {
+          group.open = true;
+          protocolInputs(group)[0]?.focus();
+          toast(`Select at least one ${kind} protocol.`, true);
+          return;
+        }
+        protocols[kind] = [...selection];
       }
       if ((pathMode === 'manual' && !host) || (['ipv4','both'].includes(pathMode) && !ipv4) || (['ipv6','both'].includes(pathMode) && !ipv6)) {
         toast('Enter an address for each selected IP path.',true); return;
@@ -698,7 +711,7 @@ export function connTestView(ctx) {
       try {
         fresh = false; selectedPath = -1;
         paint(await api.connTestStart({ host, preset, path: pathMode, ipv4, ipv6, daggerLicense,
-          scope, measurement: scope === 'spoof' ? 'latency' : measurement, direct }));
+          scope, measurement: scope === 'spoof' ? 'latency' : measurement, ...protocols }));
         schedule();
       } catch (e) { oops(e); b.disabled = false; b.innerHTML = `${ICON.play}Start the test`; }
       return;
