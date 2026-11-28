@@ -81,7 +81,6 @@ export const restartAll = () =>
 export const tunnelSettings = name =>
   get('/api/tunnel/settings?name=' + encodeURIComponent(name));
 export const tunnelEdit  = payload => post('/api/tunnel/edit', payload);
-export const transportProbe = form => post('/api/conntest/transport', form);
 export const omniOptions = () => get('/api/omni');
 export const daggerOptions = () => get('/api/dagger');
 export const daggerCreate = body => post('/api/dagger', body);
