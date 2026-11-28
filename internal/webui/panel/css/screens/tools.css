@@ -520,7 +520,10 @@ body[data-t="light"] .panel .tm-body{background:#fbfbfb}
 .panel #ctPathMode{display:flex;flex-wrap:wrap}
 .panel #ctPathMode button{flex:1 1 95px}
 .panel .ct-field[hidden],.panel #ctV4Field[hidden],.panel #ctV6Field[hidden]{display:none}
-.panel .ct-protocol-group:empty{display:none}
+.panel .ct-protocol-groups{display:grid;gap:10px;align-items:start}
+.panel .ct-protocol-groups[data-scope=all]{grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))}
+.panel .ct-protocol-groups[hidden],.panel .ct-protocol-group:empty{display:none}
+.panel .ct-protocol-group{min-width:0}
 .panel .ct-scope{flex-wrap:wrap}
 .panel .ct-scope button{flex:1 1 75px}
 .panel .ct-scope button:disabled{cursor:default;opacity:.5}

@@ -63,7 +63,7 @@ function protocolChoices(kind, options) {
   if (!options.length) return '';
   const selection = selectedProtocols[kind];
   const selected = selection === null ? options.length : options.filter(o => selection.has(o.id)).length;
-  return `<details class="ct-protocol-choice" data-kind="${kind}" ${scope === kind ? 'open' : ''}>
+  return `<details class="ct-protocol-choice" data-kind="${kind}" ${scope === 'all' || scope === kind ? 'open' : ''}>
     <summary>${protocolLabel(kind)} protocols <small>${selected} / ${options.length} selected</small></summary>
     <div class="ct-protocol-actions">
       <button type="button" class="tl-btn" data-protocol-choice="all">Select all</button>
@@ -136,7 +136,9 @@ function startPane(v) {
       <div class="tl-seg ct-scope" role="group" aria-labelledby="ctScopeLabel">${[['all','All'],['reverse','Reverse'],['direct','Direct'],['spoof','Spoof']].map(([id, name]) =>
         `<button type="button" data-scope="${id}" class="${id === scope ? 'on' : ''}" aria-pressed="${id === scope}" ${!v.root && ['direct','spoof'].includes(id) ? 'disabled' : ''}>${name}</button>`).join('')}</div>
     </div>
-    ${protocolKinds.map(kind => `<div id="ct-${kind}-choice" class="ct-protocol-group" ${includesProtocols(kind, v.root) ? '' : 'hidden'}>${protocolChoices(kind, v[kind + 'Options'] || [])}</div>`).join('')}
+    <div id="ctProtocolGroups" class="ct-protocol-groups" data-scope="${scope}" ${scope === 'spoof' ? 'hidden' : ''}>
+      ${protocolKinds.map(kind => `<div id="ct-${kind}-choice" class="ct-protocol-group" ${includesProtocols(kind, v.root) ? '' : 'hidden'}>${protocolChoices(kind, v[kind + 'Options'] || [])}</div>`).join('')}
+    </div>
     <div class="tl-f ct-field" id="ctMeasurementField" ${scope === 'spoof' ? 'hidden' : ''}>
       <span id="ctMeasurementLabel">Measurement</span>
       <div class="tl-seg" role="group" aria-labelledby="ctMeasurementLabel">${[['latency','Ping only'],['bandwidth','Ping + bandwidth']].map(([id, name]) =>
@@ -647,11 +649,14 @@ export function connTestView(ctx) {
         measurement = b.dataset.measurement;
       } else {
         scope = b.dataset.scope;
+        const groups = $('#ctProtocolGroups', view);
+        groups.dataset.scope = scope;
+        groups.hidden = scope === 'spoof';
         for (const kind of protocolKinds) {
           const group = protocolGroup(kind);
           group.hidden = !includesProtocols(kind, last?.root);
           const choices = group.querySelector('details');
-          if (scope === kind && choices) choices.open = true;
+          if (!group.hidden && choices) choices.open = true;
         }
         $('#ctMeasurementField', view).hidden = $('#ctDaggerField', view).hidden = scope === 'spoof';
         $('#ctSpoofNote', view).hidden = scope !== 'spoof';
