@@ -3,8 +3,10 @@ package manage
 import (
 	"testing"
 
+	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/nativebackhaul"
 	"github.com/backpack/backpack/internal/omni"
+	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 )
 
@@ -24,6 +26,9 @@ func TestConnectionTestCoversEveryPanelTransport(t *testing.T) {
 		add("direct", transport)
 	}
 	for _, c := range ctExtraCases() {
+		add(c.kind, c.tr)
+	}
+	for _, c := range ctDaggerCases() {
 		add(c.kind, c.tr)
 	}
 
@@ -48,6 +53,31 @@ func TestConnectionTestCoversEveryPanelTransport(t *testing.T) {
 	for _, option := range omni.Options() {
 		assertTest(option["direction"], ctOmniPrefix+option["value"])
 	}
+	for _, option := range DaggerOptions() {
+		if option.Value == "tun" {
+			for _, profile := range []string{"tcp", "udp", "icmp", "gre", "ipip", "bip"} {
+				assertTest(option.Direction, ctDaggerTUNPrefix+profile)
+			}
+			continue
+		}
+		assertTest(option.Direction, ctDaggerPrefix+option.Value)
+	}
+	for _, mode := range pengutunnel.Options() {
+		assertTest("direct", pengutunnel.Prefix+"direct-"+mode.ID)
+		if !mode.IPX {
+			assertTest("reverse", pengutunnel.Prefix+"reverse-"+mode.ID)
+		}
+	}
+	for _, protocol := range []string{"tcp", "udp", "ws", "wss"} {
+		assertTest("reverse", ctEasyTierPrefix+"reverse-"+protocol)
+		if protocol == "tcp" {
+			assertTest("direct", l3.CarrierEasyTier)
+		} else {
+			assertTest("direct", ctEasyTierPrefix+"direct-"+protocol)
+		}
+	}
+	assertTest(matrix.Direct, matrix.DirectID)
+	assertTest(matrix.Reverse, matrix.ReverseID)
 	assertTest("direct", ctGostDirect)
 	assertTest("direct", "gost-direct-v2")
 }

@@ -43,6 +43,7 @@ type conntestRow struct {
 	Tr         string  `json:"tr"`
 	Name       string  `json:"name"`
 	Status     string  `json:"status"`
+	Failure    string  `json:"failure,omitempty"`
 	Detail     string  `json:"detail,omitempty"`
 	OK         int     `json:"ok"`
 	Tried      int     `json:"tried"`
@@ -172,7 +173,7 @@ func (c *conntestRunner) finish(ctx context.Context, failure string, best *manag
 func rowOf(r manage.ConnTestResult) conntestRow {
 	return conntestRow{
 		Kind: r.Kind, Tr: r.Transport, Name: manage.ConnTestName(r.Transport),
-		Status: r.Status, Detail: r.Detail, OK: r.OK, Tried: r.Tried, Total: r.Total,
+		Status: r.Status, Failure: r.Failure, Detail: r.Detail, OK: r.OK, Tried: r.Tried, Total: r.Total,
 		RTTms: r.RTTms, Mbps: r.Mbps, Connect: r.Connect,
 		UploadMbps: r.UploadMbps, Phase: r.Phase,
 		PeakMbps: r.PeakMbps, UploadPeakMbps: r.UploadPeakMbps,

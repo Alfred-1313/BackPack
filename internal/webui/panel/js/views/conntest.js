@@ -308,6 +308,7 @@ const rowPhase = {
 };
 
 const statusWord = st => ({ ok: 'Held', unstable: 'Unstable', down: 'Down', skipped: 'Skipped', stopped: 'Stopped', testing: 'Testing' }[st] || st);
+const failureWord = { timeout: 'Timeout', setup: 'Setup failed' };
 const keyOf = r => `${r.kind}:${r.tr}`;
 
 function rowHTML() {
@@ -334,7 +335,8 @@ function fillRow(n, r) {
   const waiting = ['stage-queued', 'transport-queued', 'transport-initial', 'transport-verified',
     'transport-retry', 'transport-setup', 'transport-connect'].includes(r.phase);
   const share = Math.max(0, Math.min(1, done / total));
-  n.className = `ct-row ${waiting ? "queued" : tone(r.status)}${r.uploadMbps ? ' has-speed' : ''}`;
+  const failed = !r.phase && failureWord[r.failure];
+  n.className = `ct-row ${waiting ? 'queued' : failed ? 'er' : tone(r.status)}${r.uploadMbps ? ' has-speed' : ''}`;
   const nb = n.querySelector('.nm b');
   const { name, source } = transportDisplay(r.tr, r.name);
   nb.textContent = name;
@@ -355,7 +357,7 @@ function fillRow(n, r) {
     r.mbps ? `<span>↓ ${rate(r.mbps, r.peakMbps)}</span>` : '',
     r.uploadMbps ? `<span>↑ ${rate(r.uploadMbps, r.uploadPeakMbps)}</span>` : '',
   ].join('');
-  n.querySelector('.st').textContent = rowPhase[r.phase] || statusWord(r.status);
+  n.querySelector('.st').textContent = rowPhase[r.phase] || failed || statusWord(r.status);
 }
 
 function emptyRight(st) {
@@ -518,14 +520,15 @@ export function connTestView(ctx) {
       headSig = head;
     }
 
-    // foot: the selected path's down and skipped totals
-    const hidden = final ? count('down') + count('skipped') : 0;
-    rFoot.hidden = !hidden;
-    if (hidden) {
-      rFoot.innerHTML = `<span class="tl-pill er"><i></i>${count('down')} down</span>
-        ${count('skipped') ? `<span class="tl-pill"><i></i>${count('skipped')} skipped</span>` : ''}
-        <span class="tl-meta">see the rows for failure and unsupported-carrier details</span>`;
-    }
+    const failures = final ? [
+      [all.filter(r => r.failure === 'timeout').length, 'timeout', 'er'],
+      [all.filter(r => r.failure === 'setup').length, 'setup failed', 'er'],
+      [all.filter(r => r.status === 'down' && !r.failure).length, 'down', 'er'],
+      [all.filter(r => r.status === 'skipped' && !r.failure).length, 'skipped', ''],
+    ].filter(([total]) => total > 0) : [];
+    rFoot.hidden = failures.length === 0;
+    rFoot.innerHTML = failures.map(([total, label, style]) =>
+      `<span class="tl-pill ${style}"><i></i>${total} ${label}</span>`).join('');
 
     if (!showRows) return;
     if (final && !shown.length) {

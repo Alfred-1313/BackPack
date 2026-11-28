@@ -500,7 +500,7 @@ func TestConnTestCoordinatorCancellationAndManagedSkip(t *testing.T) {
 	if c.answer("skip wrong naive", "127.0.0.1") != "" || c.answer("carrier wrong naive", "127.0.0.1") != "" {
 		t.Fatal("managed commands accepted the wrong token")
 	}
-	if c.answer("skip secret naive", "127.0.0.1") != "ok" || !c.skipped["naive"] {
+	if c.answer("skip secret naive", "127.0.0.1") != "ok" || c.skipped["naive"] == "" {
 		t.Fatal("managed unavailability was not recorded")
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")

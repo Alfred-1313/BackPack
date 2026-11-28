@@ -590,6 +590,8 @@ func (s *ConnTestIran) prepareExtra(ctx context.Context, c *connTestCase, report
 		row.Status, row.Detail, row.Phase = ctSkipped, "Could not prepare tunnel: "+ctExtraError(err), ""
 		if ctx.Err() != nil {
 			row.Status, row.Detail = ctStopped, "stopped during tunnel setup"
+		} else {
+			row.Failure = ctFailureSetup
 		}
 		report(row)
 		return row, false

@@ -2,11 +2,46 @@ package manage
 
 import (
 	"context"
+	"encoding/base64"
 	"net"
 	"slices"
 	"testing"
 	"time"
 )
+
+func TestConnTestFirstEchoDeadlineAndPeerSetupFailure(t *testing.T) {
+	// Accept connections in the kernel but never reply to their payloads.
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	previous := connTestConnectWait
+	connTestConnectWait = 55 * time.Millisecond
+	defer func() { connTestConnectWait = previous }()
+
+	c := &connTestCase{kind: "reverse", tr: "tcp", entry: l.Addr().(*net.TCPAddr).Port}
+	start := time.Now()
+	r := ctProbe(context.Background(), c, 0, nil)
+	if r.Status != ctDown || r.Failure != ctFailureTimeout || r.OK != 0 || ctStatusLabel(r) != "Timeout" {
+		t.Fatalf("expected a verified-echo timeout, got %+v", r)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("first echo read overran its deadline: %v", elapsed)
+	}
+
+	coord := &ctCoordinator{tok: "secret"}
+	encoded := base64.RawURLEncoding.EncodeToString([]byte("the listener could not bind"))
+	if reply := coord.answer("skip secret reverse/tcp:"+encoded, "127.0.0.1"); reply != "ok" {
+		t.Fatalf("setup failure rejected: %q", reply)
+	}
+	c.peerFailure = func() string { return coord.failureLocked(c.kind, c.tr) }
+	r = ctProbe(context.Background(), c, 0, nil)
+	if r.Status != ctSkipped || r.Failure != ctFailureSetup || r.Detail != "Kharej: the listener could not bind" ||
+		ctStatusLabel(r) != "Setup failed" || coord.failureLocked("reverse", "ws") != "" {
+		t.Fatalf("expected a setup failure isolated to TCP, got %+v", r)
+	}
+}
 
 func TestConnTestSelectionCreatesOnlyRequestedDirectCases(t *testing.T) {
 	o, err := ConnTestSelection("direct", "latency", []string{"gre", "omni-udp"}, true)

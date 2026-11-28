@@ -109,7 +109,7 @@ func TestConnectionTestLocalFailureDoesNotSkipTheOtherDirection(t *testing.T) {
 	if got := c.answer("skip secret direct/pck", "192.0.2.1"); got != "ok" {
 		t.Fatal(got)
 	}
-	if !c.skipped["direct/pck"] || c.skipped["reverse/pck"] || c.skipped["pck"] {
+	if c.skipped["direct/pck"] == "" || c.skipped["reverse/pck"] != "" || c.skipped["pck"] != "" {
 		t.Fatal(c.skipped)
 	}
 	if got := c.answer("skip secret naive", "192.0.2.1"); got != "ok" {

@@ -364,6 +364,7 @@ type ConnTestResult struct {
 	Kind       string  `json:"k"` // "reverse" or "direct"
 	Transport  string  `json:"t"`
 	Status     string  `json:"s"` // ok, unstable, down, skipped
+	Failure    string  `json:"failure,omitempty"`
 	Detail     string  `json:"d,omitempty"`
 	Connect    float64 `json:"c,omitempty"` // seconds to the first echo
 	OK         int     `json:"o"`           // echoes that came back
@@ -398,6 +399,11 @@ const (
 )
 
 const ctPhaseStageQueued = "stage-queued"
+
+const (
+	ctFailureTimeout = "timeout"
+	ctFailureSetup   = "setup"
+)
 
 var ctTestKinds = [...]string{"reverse", "direct", "spoof"}
 
@@ -435,8 +441,22 @@ type connTestCase struct {
 	l3                        l3Spec // direct: this side's spec, finished once the kharej's address is known
 	link                      ShareLink
 	skip                      string
+	setupFailed               bool
+	peerFailure               func() string
 	httpsProbe                string          // frozen from the authenticated coordinator before measurements start
 	rtts                      []time.Duration // every echo's round trip, for the recommendation
+}
+
+func (c *connTestCase) failSetup(err error) {
+	c.skip, c.setupFailed = ctExtraError(err), true
+}
+
+func (c *connTestCase) skippedResult(r ConnTestResult) ConnTestResult {
+	r.Status, r.Detail, r.Phase = ctSkipped, c.skip, ""
+	if c.setupFailed {
+		r.Failure = ctFailureSetup
+	}
+	return r
 }
 
 // ConnTestIran is a test the Iran side is running.
@@ -563,32 +583,30 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			return fail(err)
 		}
 		c := &connTestCase{kind: "reverse", tr: tr, name: "ct-" + id + "-" + tr, udp: tr == "udp" || tr == "udp-padder"}
+		s.cases = append(s.cases, c)
 		if managedTransport(tr) {
 			s.startManagedCase(c, used, o)
-			s.cases = append(s.cases, c)
 			continue
 		}
 		if ctFamily(host) == "IPv6" && tr == "pck" {
 			c.skip = "PCK uses raw IPv4 packets; IPv6 is not supported"
-			s.cases = append(s.cases, c)
 			continue
 		}
 		if connTestNeedsRoot(tr) && !s.root {
 			c.skip = "needs root on both servers"
-			s.cases = append(s.cases, c)
 			continue
 		}
 		if tr == "udp-padder" {
 			if err := udppadder.Available(ctx); err != nil {
 				c.skip = err.Error()
-				s.cases = append(s.cases, c)
 				continue
 			}
 		}
 		port := ctPickPort(used, true)
 		c.entry = ctPickPort(used, true)
 		if port == 0 || c.entry == 0 {
-			return fail(fmt.Errorf("no free ports for the %s test", tr))
+			c.failSetup(errors.New("no free tunnel and forwarding ports on Iran"))
+			continue
 		}
 		target := s.link.TCP
 		if c.udp {
@@ -603,16 +621,17 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 		ApplyPreset(&spec, preset)
 		raw := pendingReverseLink(spec, host, linkExtras{})
 		if c.link, err = DecodeShareLink(raw); err != nil {
-			return fail(fmt.Errorf("building the %s test link: %w", tr, err))
+			c.failSetup(fmt.Errorf("could not build the paired setup link: %w", err))
+			continue
 		}
 		c.link.Name = c.name
 		e, err := startCTEngine(dir, c.name, ctQuiet(spec.Render()))
 		if err != nil {
-			return fail(err)
+			c.failSetup(err)
+			continue
 		}
 		s.engines = append(s.engines, e)
 		c.engine = e
-		s.cases = append(s.cases, c)
 	}
 
 	if o.Direct {
@@ -629,35 +648,41 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			}
 			carrier := ctDirectCarrier(tr)
 			c := &connTestCase{kind: "direct", tr: tr, name: fmt.Sprintf("ct-%s-d%s", id, strings.ReplaceAll(tr, "+", ""))}
+			s.cases = append(s.cases, c)
 			if c.skip = ctDirectPrerequisite(carrier, host); c.skip != "" {
-				s.cases = append(s.cases, c)
 				continue
 			}
 			if !s.root {
 				c.skip = "needs root on both servers"
-				s.cases = append(s.cases, c)
 				continue
 			}
 			if carrier == l3.CarrierWaterWall {
 				if c.skip = ctWaterWallCore(ctx, true); c.skip != "" {
-					s.cases = append(s.cases, c)
 					continue
 				}
 			}
 			if l3.PortlessLinkCarrier(carrier) {
 				if err := s.startPortlessCase(c, i, carrier, host, preset); err != nil {
-					return fail(err)
+					c.failSetup(err)
 				}
-				s.cases = append(s.cases, c)
+				continue
+			}
+			outerPort := ctPickPort(used, true)
+			if outerPort == 0 {
+				c.failSetup(errors.New("no free test listener port"))
 				continue
 			}
 			block := ctFreeL3Block(i)
+			if block == "" {
+				c.failSetup(errors.New("no free private subnet for the test"))
+				continue
+			}
 			c.peerIP = block + "2"
 			c.l3 = l3Spec{
 				Name: c.name, Side: sideIran, Carrier: carrier, Encap: "gre",
 				// The kharej's address is not known until it joins; the link
 				// carries only the port.
-				Addr:  net.JoinHostPort("0.0.0.0", strconv.Itoa(ctPickPort(used, true))),
+				Addr:  net.JoinHostPort("0.0.0.0", strconv.Itoa(outerPort)),
 				Token: ctCaseToken(s.link.Tok, "direct", tr), Iface: fmt.Sprintf("bpt%d", i),
 				LocalIP: block + "1/30", PeerIP: block + "2",
 				// The wizard's defaults, the path MTU measured included: a
@@ -689,16 +714,17 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 				// a port to it instead, like any real PCK tunnel does, and the
 				// probes dial that.
 				if c.entry = ctPickPort(used, false); c.entry == 0 {
-					return fail(fmt.Errorf("no free ports for the %s test", carrier))
+					c.failSetup(errors.New("no free PCK forwarding port on Iran"))
+					continue
 				}
 				c.l3.Ports = []string{fmt.Sprintf("127.0.0.1:%d=127.0.0.1:%d", c.entry, s.link.L3)}
 			}
 			raw := pendingShareLink(c.l3, linkExtras{})
 			if c.link, err = DecodeShareLink(raw); err != nil {
-				return fail(fmt.Errorf("building the %s test link: %w", carrier, err))
+				c.failSetup(fmt.Errorf("could not build the paired setup link: %w", err))
+				continue
 			}
 			c.link.Name, c.link.Tr = c.name, tr
-			s.cases = append(s.cases, c)
 		}
 	}
 	// IP spoofing, checked the way Manage → IP Spoofing Tester checks it: a
@@ -1007,7 +1033,7 @@ func (s *ConnTestIran) startManagedCase(c *connTestCase, used map[int]bool, o Co
 			s.realityLog = filepath.Join(s.dir, "reality-cover.log")
 			output, openErr := os.OpenFile(s.realityLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 			if openErr != nil {
-				c.skip = "creating REALITY probe diagnostics: " + openErr.Error()
+				c.failSetup(fmt.Errorf("creating REALITY probe diagnostics: %w", openErr))
 				return
 			}
 			defer output.Close()
@@ -1034,7 +1060,7 @@ func (s *ConnTestIran) startManagedCase(c *connTestCase, used map[int]bool, o Co
 	port, targetPort := ctPickPort(used, false), ctPickPort(used, false)
 	c.entry = ctPickPort(used, false)
 	if port == 0 || targetPort == 0 || c.entry == 0 {
-		c.skip = "no free ports for the managed test"
+		c.failSetup(errors.New("no free ports for the managed test"))
 		return
 	}
 	token := ctCaseToken(s.link.Tok, c.kind, c.tr)
@@ -1046,7 +1072,7 @@ func (s *ConnTestIran) startManagedCase(c *connTestCase, used map[int]bool, o Co
 	// are exchanged only through the authenticated test coordinator.
 	c.link, err = DecodeShareLink(pendingReverseLink(spec, s.link.Host, linkExtras{}))
 	if err != nil {
-		c.skip = err.Error()
+		c.failSetup(err)
 		return
 	}
 	c.link.Tr, c.link.Port, c.link.Name = c.tr, strconv.Itoa(port), c.name
@@ -1056,7 +1082,7 @@ func (s *ConnTestIran) startManagedCase(c *connTestCase, used map[int]bool, o Co
 	if c.tr != "reality" {
 		cert, key, settings.CA, err = ctCertificate(s.dir, c.name, s.link.Host)
 		if err != nil {
-			c.skip = "creating the test certificate: " + err.Error()
+			c.failSetup(fmt.Errorf("creating the test certificate: %w", err))
 			return
 		}
 	}
@@ -1078,7 +1104,7 @@ func (s *ConnTestIran) startManagedCase(c *connTestCase, used map[int]bool, o Co
 		var private string
 		private, settings.PublicKey, err = managedRealityKey("")
 		if err != nil {
-			c.skip = err.Error()
+			c.failSetup(err)
 			return
 		}
 		settings.ServerName, settings.ShortID = coverHost, token[:16]
@@ -1087,12 +1113,12 @@ func (s *ConnTestIran) startManagedCase(c *connTestCase, used map[int]bool, o Co
 			Target: coverTarget}
 	}
 	if err := validateManagedSpec(spec); err != nil {
-		c.skip = "invalid helper settings: " + err.Error()
+		c.failSetup(fmt.Errorf("invalid helper settings: %w", err))
 		return
 	}
 	engine, err := startCTEngine(s.dir, c.name, ctQuiet(spec.Render()))
 	if err != nil {
-		c.skip = "could not start here: " + err.Error()
+		c.failSetup(fmt.Errorf("could not start on Iran: %w", err))
 		return
 	}
 	s.engines = append(s.engines, engine)
@@ -1198,7 +1224,7 @@ func (s *ConnTestIran) startDirectTestEngines(ctx context.Context, kharej string
 			}
 		}
 		if err != nil {
-			c.skip = "could not start here: " + err.Error()
+			c.failSetup(fmt.Errorf("could not start on Iran: %w", err))
 		}
 	}
 }
@@ -1216,11 +1242,15 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 		if c.kind == "spoof" && c.skip == "" && !s.coord.stagedSpoof {
 			c.skip = "update Kharej to run the staged spoofing check"
 		}
-		if c.skip == "" && s.coord.skipped[c.tr] {
-			c.skip = "managed helper could not start on kharej; see its local diagnostic"
-		}
-		if c.skip == "" && s.coord.skipped[c.kind+"/"+c.tr] {
-			c.skip = "test could not start on Kharej; see its local diagnostic"
+		if c.skip == "" && !c.extra && c.kind != "spoof" {
+			if detail := s.coord.failureLocked(c.kind, c.tr); detail != "" {
+				c.failSetup(errors.New(detail))
+			}
+			c.peerFailure = func() string {
+				s.coord.mu.Lock()
+				defer s.coord.mu.Unlock()
+				return s.coord.failureLocked(c.kind, c.tr)
+			}
 		}
 	}
 	s.coord.mu.Unlock()
@@ -1244,7 +1274,7 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 		results[i] = ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: connTestSoak}
 		results[i] = ctHTTPSResult(results[i], c)
 		if c.skip != "" {
-			results[i].Status, results[i].Detail = ctSkipped, c.skip
+			results[i] = c.skippedResult(results[i])
 		} else if c.extra {
 			results[i].Phase, results[i].Detail = ctPhaseTransportQueued, "waiting for temporary tunnel setup"
 		} else if c.kind == "reverse" {
@@ -1389,8 +1419,7 @@ func (s *ConnTestIran) runStability(ctx context.Context, kharej string, workers 
 			r.Status, r.Phase, r.Detail = ctStopped, "", "stopped before testing"
 			report(i, r)
 		case c.skip != "":
-			r.Status, r.Phase, r.Detail = ctSkipped, "", c.skip
-			report(i, r)
+			report(i, c.skippedResult(r))
 		case c.extra:
 			helpers = append(helpers, i)
 		case c.kind == "spoof":
@@ -1680,14 +1709,19 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 			report(r)
 		}
 	}
-	dial := func() (net.Conn, error) {
-		return ctDial(ctx, c, l3Echo)
-	}
-
 	r.Phase, r.Detail = ctPhaseTransportConnect, "waiting for the first verified echo"
 	say("")
 	// Up: the first echo that comes back.
 	start := time.Now()
+	wait := connectWaitFor(c)
+	deadline := start.Add(wait)
+	connectCtx, cancelConnect := context.WithDeadline(ctx, deadline)
+	defer cancelConnect()
+	setupFailed := func(detail string) ConnTestResult {
+		r.Status, r.Phase, r.Detail, r.Failure = ctSkipped, "", detail, ctFailureSetup
+		say("")
+		return r
+	}
 	var conn net.Conn
 	for conn == nil {
 		if ctx.Err() != nil {
@@ -1697,34 +1731,36 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 		}
 		if c.helper != nil {
 			if exited, detail := c.helper.startupFailure(); exited {
-				r.Status, r.Phase, r.Detail = ctSkipped, "", detail
-				say("")
-				return r
+				return setupFailed(detail)
 			}
 		}
 		if c.engine != nil {
 			if exited, detail := c.engine.exited(); exited {
-				r.Status, r.Phase, r.Detail = ctSkipped, "", "test engine exited before carrying traffic"
+				message := "test engine exited before carrying traffic"
 				if detail != "" {
-					r.Detail += ": " + ctExtraError(errors.New(detail))
+					message += ": " + ctExtraError(errors.New(detail))
 				}
-				say("")
-				return r
+				return setupFailed(message)
 			}
 		}
-		if time.Since(start) > connectWaitFor(c) {
-			r.Status, r.Phase, r.Detail = ctDown, "", fmt.Sprintf("never carried traffic in %s", connectWaitFor(c))
-			if c.tr == "spoof" {
-				r.Detail += " — the forged source was dropped: by the provider on the way out, " +
-					"or by a strict rp_filter on the kharej"
+		if c.peerFailure != nil {
+			if detail := c.peerFailure(); detail != "" {
+				return setupFailed(detail)
 			}
-			r.Detail += ctNeedsV2Note(c.kind, c.tr)
+		}
+		if connectCtx.Err() != nil {
+			r.Status, r.Phase, r.Failure = ctDown, "", ctFailureTimeout
+			r.Detail = fmt.Sprintf("no verified reply within %s", wait) + ctNeedsV2Note(c.kind, c.tr)
 			say("never came up")
 			return r
 		}
-		if cn, err := dial(); err == nil {
+		if cn, err := ctDial(connectCtx, c, l3Echo); err == nil {
 			stopClose := context.AfterFunc(ctx, func() { cn.Close() })
-			echoErr := ctEcho(cn, c.udp)
+			echoDeadline := time.Now().Add(ctEchoWait)
+			if deadline.Before(echoDeadline) {
+				echoDeadline = deadline
+			}
+			echoErr := ctEchoBefore(cn, c.udp, echoDeadline)
 			stopClose()
 			if echoErr == nil {
 				conn = cn
@@ -1732,8 +1768,9 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 			}
 			cn.Close()
 		}
-		ctSleep(ctx, time.Second)
+		ctSleep(connectCtx, time.Second)
 	}
+	cancelConnect()
 	r.Connect = time.Since(start).Seconds()
 	r.Phase, r.Detail = "", ""
 	say(fmt.Sprintf("up after %.0fs", r.Connect))
@@ -1943,7 +1980,7 @@ func ctFreeL3Block(i int) string {
 		}
 		skip--
 	}
-	return fmt.Sprintf("10.10.%d.", 250-i)
+	return ""
 }
 
 // ctQuiet turns off the kernel tuning in a reverse config: it is for a
@@ -2107,7 +2144,7 @@ type ctCoordinator struct {
 	config      string            // the answer to "config"; see ctConfig
 	carriers    map[string]string // public helper settings, fetched one small packet at a time
 	httpsProbes map[string]string // bounded preflight codes; frozen when Kharej joins
-	skipped     map[string]bool   // managed cases unavailable on kharej
+	skipped     map[string]string // setup errors reported by Kharej
 	directPorts map[string]string // direct listener ports selected on Kharej
 	live        func() []ConnTestResult
 	joined      chan struct{}
@@ -2282,12 +2319,26 @@ func (c *ctCoordinator) answer(line, from string) string {
 		c.directPorts[tr] = port
 		return "ok"
 	}
-	if f[0] == "skip" && len(f) == 3 && ctSkippableCase(f[2]) {
+	if f[0] == "skip" && len(f) == 3 {
+		key, encoded, _ := strings.Cut(f[2], ":")
+		if !ctSkippableCase(key) {
+			return ""
+		}
+		detail := "test could not start on Kharej; see its local diagnostic"
+		if encoded != "" {
+			raw, err := base64.RawURLEncoding.DecodeString(encoded)
+			if err != nil || len(raw) > 125 {
+				return ""
+			}
+			if message := ctExtraError(errors.New(string(raw))); message != "" {
+				detail = "Kharej: " + message
+			}
+		}
 		c.mu.Lock()
 		if c.skipped == nil {
-			c.skipped = make(map[string]bool)
+			c.skipped = make(map[string]string)
 		}
-		c.skipped[f[2]] = true
+		c.skipped[key] = detail
 		c.mu.Unlock()
 		return "ok"
 	}
@@ -2430,6 +2481,27 @@ func ctSkippableCase(value string) bool {
 		}
 	}
 	return false
+}
+
+func (c *ctCoordinator) failureLocked(kind, transport string) string {
+	if detail := c.skipped[kind+"/"+transport]; detail != "" {
+		return detail
+	}
+	if kind == "reverse" {
+		return c.skipped[transport] // Older peers reported managed helpers by transport only.
+	}
+	return ""
+}
+
+func ctReportPeerSetupFailure(ctx context.Context, link ConnTestLink, key, detail string) {
+	if !ctSkippableCase(key) {
+		return
+	}
+	command := "skip " + link.Tok + " " + key
+	encoded := base64.RawURLEncoding.EncodeToString([]byte(ctExtraError(errors.New(detail))))
+	if reply, _ := ctAskContext(ctx, link.Host, link.Coord, command+":"+encoded); reply != "ok" {
+		_, _ = ctAskContext(ctx, link.Host, link.Coord, command)
+	}
 }
 
 // Check both protocols on the receiving machine. Iran's random port can be
@@ -2703,6 +2775,12 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 				continue
 			}
 			spec.Name, spec.Iface = name, fmt.Sprintf("bpt%d", i)
+			if spec.Carrier != l3.CarrierPck {
+				if owner := l3BlockOwner(spec.LocalIP); owner != "" {
+					local[c.Kind+"/"+c.Tr] = fmt.Sprintf("private test subnet overlaps tunnel %s", owner)
+					continue
+				}
+			}
 			if ctFamily(link.Host) == "IPv6" && !l3.PortlessLinkCarrier(spec.Carrier) {
 				spec.Addr = net.JoinHostPort("::", addrPort(spec.Addr))
 			}
@@ -2733,10 +2811,8 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 	// Setup failures belong in skipped rows on both machines. Older Iran
 	// versions understand only the managed-helper skip command.
 	if link.DirectPorts {
-		for key := range local {
-			if ctSkippableCase(key) {
-				_, _ = ctAskContext(ctx, link.Host, link.Coord, "skip "+link.Tok+" "+key)
-			}
+		for key, detail := range local {
+			ctReportPeerSetupFailure(ctx, link, key, detail)
 		}
 	}
 
@@ -2788,7 +2864,11 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 			// Kept for the verdict rather than printed: a line written here
 			// would land in the middle of the live table.
 			if gone, why := e.exited(); gone && local[caseOf[e.name]] == "" {
-				local[caseOf[e.name]] = "the engine here stopped: " + why
+				key := caseOf[e.name]
+				local[key] = "the test engine stopped: " + why
+				if link.DirectPorts {
+					ctReportPeerSetupFailure(ctx, link, key, local[key])
+				}
 			}
 		}
 		reply, err := ctAskContext(ctx, link.Host, link.Coord, "result "+link.Tok)
@@ -2814,8 +2894,8 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 				return nil, ConnTestBest{}, fmt.Errorf("the verdict arrived damaged — read it on the Iran server")
 			}
 			for i, r := range v.Results {
-				if why := local[r.Kind+"/"+r.Transport]; why != "" && r.Status != ctOK {
-					v.Results[i].Detail = strings.TrimPrefix(v.Results[i].Detail+"; kharej: "+why, "; ")
+				if why := local[r.Kind+"/"+r.Transport]; why != "" && r.Status != ctOK && !strings.HasPrefix(r.Detail, "Kharej: ") {
+					v.Results[i].Detail = strings.TrimPrefix(v.Results[i].Detail+"; kharej: "+ctExtraError(errors.New(why)), "; ")
 				}
 			}
 			return v.Results, v.Best, nil

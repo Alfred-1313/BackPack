@@ -39,6 +39,9 @@ func (s *ConnTestIran) startPortlessCase(c *connTestCase, i int, carrier, host, 
 		carrier = l3.CarrierIP6GRE
 	}
 	block := ctFreeL3Block(i)
+	if block == "" {
+		return fmt.Errorf("no free private subnet for the %s test", ctName(carrier))
+	}
 	c.peerIP = block + "2"
 	c.l3 = l3Spec{
 		Name: c.name, Side: sideIran, Carrier: carrier, Encap: "gre",

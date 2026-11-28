@@ -14,6 +14,7 @@ import (
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
+	"github.com/backpack/backpack/internal/tui"
 	"golang.org/x/sys/unix"
 )
 
@@ -160,6 +161,12 @@ func ctStatusLabel(r ConnTestResult) string {
 		return "Testing"
 	case ctPhaseTransportCleanup:
 		return "Cleaning up"
+	}
+	switch r.Failure {
+	case ctFailureTimeout:
+		return "Timeout"
+	case ctFailureSetup:
+		return "Setup failed"
 	}
 	if r.Status == ctOK {
 		return "OK"
@@ -435,6 +442,9 @@ func (b *ctBoard) draw() {
 	if len(lines) == 0 {
 		return
 	}
+	for i, line := range lines {
+		lines[i] = ctColorFailure(line)
+	}
 	var w strings.Builder
 	if len(b.shown) == 0 {
 		w.WriteString("\033[?1049h\033[?25l")
@@ -462,9 +472,20 @@ func (b *ctBoard) finish(results []ConnTestResult, best ConnTestBest) {
 	b.stopDrawing()
 	var w strings.Builder
 	w.WriteString("CONNECTION TEST — " + b.title + "\n" + ctRule() + "\n\n")
-	w.WriteString(ConnTestTable(results))
+	table := ConnTestTable(results)
+	if b.tty {
+		table = ctColorFailure(table)
+	}
+	w.WriteString(table)
 	w.WriteString("\n" + ConnTestBestTable(best))
 	_, _ = io.WriteString(b.out, w.String())
+}
+
+func ctColorFailure(text string) string {
+	for _, status := range []string{"Timeout", "Setup failed"} {
+		text = strings.ReplaceAll(text, "  "+status+"  ", "  "+tui.Color(tui.Red, status)+"  ")
+	}
+	return text
 }
 
 func (b *ctBoard) abandon() {
