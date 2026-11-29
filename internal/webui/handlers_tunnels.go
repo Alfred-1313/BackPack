@@ -449,8 +449,9 @@ func (s *server) handleDirectOptions(w http.ResponseWriter, r *http.Request) {
 // one value that must match.
 func (s *server) handleDirectDefaults(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	if query.Get("suggest") == "waterwall-subnet" {
-		local, peer, err := manage.SuggestWaterWallSubnet(query.Get("previous"))
+	switch query.Get("suggest") {
+	case "subnet", "waterwall-subnet":
+		local, peer, err := manage.SuggestDirectSubnet(query.Get("previous"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return

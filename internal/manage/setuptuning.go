@@ -89,10 +89,13 @@ func buildSetupPerformance() map[string]SetupPerformance {
 	tinc := performance("Interface transmit queue (packets)", 256, 1000, 4096, 32, 16384)
 	tinc.MTU = true
 	m[matrix.ID], m[matrix.DirectID], m[matrix.ReverseID] = tinc, tinc, tinc
-	for _, carrier := range []string{"gretap", "l2tpv3", "easytier"} {
+	for _, carrier := range []string{"gre", "ip6gre", "gretap", "l2tpv3", "easytier"} {
 		p := performance("Interface transmit queue (packets)", 1024, 4096, 16384, 576, 1450)
 		p.OverrideLabel = "MTU (bytes)"
-		if carrier == "easytier" {
+		switch carrier {
+		case "gre", "ip6gre":
+			p.Max = 9000
+		case "easytier":
 			p.OverrideLabel = "MTU before EasyTier encryption (bytes)"
 			p.Min += easytier.EncryptedMTUOverhead
 		}

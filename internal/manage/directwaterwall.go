@@ -3,7 +3,6 @@ package manage
 import (
 	"context"
 	"fmt"
-	"math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
@@ -101,51 +100,6 @@ func (n *NewDirectTunnel) normalizeWaterWallAddresses() error {
 	}
 	n.LocalIP, n.PeerIP = prefix.String(), peerAddr.String()
 	return nil
-}
-
-// SuggestWaterWallSubnet picks a matched pair from BackPack's private L3 pool.
-func SuggestWaterWallSubnet(previous string) (localIP, peerIP string, err error) {
-	addresses, err := net.InterfaceAddrs()
-	if err != nil {
-		return "", "", err
-	}
-	var used []netip.Prefix
-	for _, address := range addresses {
-		if block, err := netip.ParsePrefix(address.String()); err == nil {
-			used = append(used, block.Masked())
-		}
-	}
-	for _, l := range existingL3Configs() {
-		if block, err := netip.ParsePrefix(l.LocalIP); err == nil {
-			used = append(used, block.Masked())
-		} else if address, err := netip.ParseAddr(l.LocalIP); err == nil {
-			used = append(used, netip.PrefixFrom(address, address.BitLen()))
-		}
-		if address, err := netip.ParseAddr(l.PeerIP); err == nil {
-			used = append(used, netip.PrefixFrom(address, address.BitLen()))
-		}
-	}
-	prior, _ := netip.ParsePrefix(strings.TrimSpace(previous))
-	for _, octet := range rand.Perm(256) {
-		network := netip.AddrFrom4([4]byte{10, 10, byte(octet), 0})
-		block := netip.PrefixFrom(network, 30)
-		if waterWallSubnetFree(block, prior, used) {
-			return netip.PrefixFrom(network.Next(), 30).String(), network.Next().Next().String(), nil
-		}
-	}
-	return "", "", fmt.Errorf("no free WaterWall IPv4 subnet in 10.10.0.0/16")
-}
-
-func waterWallSubnetFree(block, previous netip.Prefix, used []netip.Prefix) bool {
-	if block.Overlaps(previous) {
-		return false
-	}
-	for _, assigned := range used {
-		if block.Overlaps(assigned) {
-			return false
-		}
-	}
-	return true
 }
 
 // A repeated Setup link describes the listener already occupying the subnet.

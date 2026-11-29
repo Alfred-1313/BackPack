@@ -3,8 +3,11 @@ package manage
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"net"
+	"net/netip"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -536,6 +539,44 @@ func freeL3SubnetIn(existing []config.L3Config, side directSide) (localIP, peerI
 		return "10.10.0.1/30", "10.10.0.2"
 	}
 	return "10.10.0.2/30", "10.10.0.1"
+}
+
+// SuggestDirectSubnet returns an unused private /30 and its two usable addresses.
+// The previous pair is excluded so each Random click changes the fields.
+func SuggestDirectSubnet(previous string) (localIP, peerIP string, err error) {
+	addresses, err := net.InterfaceAddrs()
+	if err != nil {
+		return "", "", err
+	}
+	var used []netip.Prefix
+	for _, address := range addresses {
+		if block, err := netip.ParsePrefix(address.String()); err == nil {
+			used = append(used, block.Masked())
+		}
+	}
+	for _, l := range existingL3Configs() {
+		if l.Carrier == l3.CarrierPck {
+			continue
+		}
+		if block, err := netip.ParsePrefix(l.LocalIP); err == nil {
+			used = append(used, block.Masked())
+		}
+		// Match the direct form's collision check, which reserves the whole /24.
+		for _, raw := range []string{l.LocalIP, l.PeerIP} {
+			if address, err := netip.ParseAddr(hostOf(raw)); err == nil && address.Is4() {
+				used = append(used, netip.PrefixFrom(address, 24).Masked())
+			}
+		}
+	}
+	prior, _ := netip.ParsePrefix(strings.TrimSpace(previous))
+	for _, octet := range rand.Perm(256) {
+		network := netip.AddrFrom4([4]byte{10, 10, byte(octet), 0})
+		block := netip.PrefixFrom(network, 30)
+		if !block.Overlaps(prior) && !slices.ContainsFunc(used, block.Overlaps) {
+			return netip.PrefixFrom(network.Next(), 30).String(), network.Next().Next().String(), nil
+		}
+	}
+	return "", "", fmt.Errorf("no free tunnel subnet in 10.10.0.0/16")
 }
 
 // l3Block reduces an address to the "10.10.N." it belongs to, which is the

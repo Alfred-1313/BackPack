@@ -88,11 +88,11 @@ func TestWaterWallLinkCarriesIndependentSettings(t *testing.T) {
 }
 
 func TestWaterWallRandomSubnetUsesUsablePair(t *testing.T) {
-	first, _, err := SuggestWaterWallSubnet("")
+	first, _, err := SuggestDirectSubnet("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	local, peer, err := SuggestWaterWallSubnet(first)
+	local, peer, err := SuggestDirectSubnet(first)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -212,7 +212,7 @@ export function addView(ctx, replaceName = '') {
         ]));
       const waterWallIranIP = el('input', { id: 'waterWallIranIP', type: 'text', placeholder: 'Automatic', spellcheck: 'false' });
       const waterWallPeerIP = el('input', { id: 'waterWallPeerIP', type: 'text', placeholder: 'Automatic', spellcheck: 'false' });
-      const waterWallRandom = el('button', { type: 'button', class: 'mini3 waterwall-random', text: 'Random',
+      const waterWallRandom = el('button', { type: 'button', class: 'mini3 subnet-random', text: 'Random',
         'aria-label': 'Choose a random private IPv4 subnet for both sides', 'aria-controls': waterWallIranIP.id + ' ' + waterWallPeerIP.id });
       const waterWallOptions = el('div', { class: 'fgrid waterwall-options', hidden: true }, [
         waterWallProtocolRow,
@@ -225,7 +225,7 @@ export function addView(ctx, replaceName = '') {
         const before = [waterWallIranIP.value, waterWallPeerIP.value];
         waterWallRandom.disabled = true;
         try {
-          const { localIp, peerIp } = await api.waterWallSuggestSubnet(before[0]);
+          const { localIp, peerIp } = await api.directSuggestSubnet(before[0]);
           if (waterWallIranIP.value === before[0] && waterWallPeerIP.value === before[1]) {
             waterWallIranIP.value = localIp;
             waterWallPeerIP.value = peerIp + '/' + localIp.split('/')[1];
@@ -239,6 +239,7 @@ export function addView(ctx, replaceName = '') {
       root.querySelector('[name="peerAddr"]').closest('.f3').after(waterWallOptions);
       const pairedDirect = () => chosen.side === 'server' && chosen.direction === 'direct' &&
         ['gretap', 'l2tpv3', 'easytier', 'waterwall-packet'].includes(chosen.carrier);
+      const greSelected = () => chosen.direction === 'direct' && ['gre', 'ip6gre', 'gretap'].includes(chosen.carrier);
       const setupProfile = () => opts.setupPerformance?.[chosen.direction === 'direct' ? chosen.carrier : chosen.transport];
       const setupChoices = new Map();
       let setupGroups, lastSetupProfile, daggerFields, penguFields;
@@ -269,6 +270,15 @@ export function addView(ctx, replaceName = '') {
         familyHint();
       });
       const randomGreKey = root.querySelector('#randomGreKey');
+      const greKeyInput = root.querySelector('#directGreKey');
+      const [tunnelLocalIP, tunnelPeerIP] = ['localIp', 'peerIp'].map(name => root.querySelector(`[name="${name}"]`));
+      tunnelLocalIP.id = 'directLocalIP';
+      tunnelPeerIP.id = 'directPeerIP';
+      tunnelLocalIP.previousElementSibling.htmlFor = tunnelLocalIP.id;
+      tunnelPeerIP.previousElementSibling.htmlFor = tunnelPeerIP.id;
+      const randomGRESubnet = el('button', { type: 'button', class: 'mini3 subnet-random full', text: 'Random', hidden: true,
+        'aria-label': 'Choose a random private tunnel subnet', 'aria-controls': tunnelLocalIP.id + ' ' + tunnelPeerIP.id });
+      tunnelPeerIP.closest('.f3').after(randomGRESubnet);
       const nativeAddress = el('details', { class: 'f3 full', hidden: true });
       nativeAddress.append(el('summary', { text: 'Use a custom Iran address' }),
         el('label', { text: 'Iran IP or hostname' }, [
@@ -756,9 +766,9 @@ export function addView(ctx, replaceName = '') {
           ? 'GRETAP traffic is unencrypted. Use WireGuard, TLS or SSH inside it when encryption is needed.'
           : 'GRE traffic is unencrypted. Use WireGuard, TLS or SSH inside it when encryption is needed.';
         root.querySelector('#directGreKeyHint').textContent = gretap
-          ? 'Leave blank or enter 0 for no key. If you choose a key, the Setup command carries it to Kharej.'
-          : 'Use the same key on both ends. GRE picks one on Iran if the field is blank.';
-        randomGreKey.hidden = !direct || chosen.side !== 'server' || !['gre', 'ip6gre', 'gretap'].includes(chosen.carrier);
+          ? 'Optional 32-bit number. Blank or 0 omits the key. The Setup command shares the key with Kharej.'
+          : '32-bit number. Leave blank to generate a key. The Setup command shares the key with Kharej.';
+        randomGreKey.hidden = randomGRESubnet.hidden = !greSelected() || chosen.side !== 'server';
 
         /* "server" is the Iran side, "client" the kharej side — the words the
            create endpoints use. */
@@ -827,8 +837,8 @@ export function addView(ctx, replaceName = '') {
         if (forwardUDP.previousElementSibling !== udpAnchor) udpAnchor.after(forwardUDP);
         forwardUDP.hidden = !routed?.udp && !reverseMatrix && !isEasyTier;
         if (direct && !routed) suggestDirect(chosen.side);
-        if (pairedDirect()) {
-          root.querySelectorAll('[name="greLocal"], [name="localIp"], [name="peerIp"]').forEach(input => {
+        if (pairedDirect() && !greSelected()) {
+          root.querySelectorAll('[name="localIp"], [name="peerIp"]').forEach(input => {
             input.closest('.f3').hidden = true;
           });
         }
@@ -1543,6 +1553,9 @@ export function addView(ctx, replaceName = '') {
           el('div', { class: 'gl3', text: 'Performance' }), cards, summary, performanceFields,
         ]);
         const value = tuningField('setupTuningValue', '');
+        const greMTUHint = el('div', { class: 'hint', hidden: true,
+          text: 'Leave blank for automatic MTU. The Setup command shares a custom value with Kharej.' });
+        value.row.append(greMTUHint);
         const wwIranMTU = waterWallField('waterWallIranMTU', 'Iran MTU (bytes)', 576, 1500);
         const wwPeerMTU = waterWallField('waterWallPeerMTU', 'Kharej MTU (bytes)', 576, 1500);
         const waterWallFields = el('div', { class: 'fgrid waterwall-options', hidden: true },
@@ -1573,7 +1586,7 @@ export function addView(ctx, replaceName = '') {
           card.addEventListener('click', () => {
             const id = currentSetupID();
             setupChoices.set(id, preset);
-            value.input.value = '';
+            if (!greSelected()) value.input.value = '';
             paintSetupTuning();
           });
           cards.append(card);
@@ -1581,7 +1594,7 @@ export function addView(ctx, replaceName = '') {
         perf.append(group);
         opt.append(optional);
         return { group, cards, summary, tunnelFields, performanceFields, optional, optionalFields,
-          value, delay, mtu, httpPath, httpHost, mux: addMuxOptional(opt),
+          value, greMTUHint, delay, mtu, httpPath, httpHost, mux: addMuxOptional(opt),
           waterWallFields, wwIranMTU, wwPeerMTU };
       }
 
@@ -1593,18 +1606,20 @@ export function addView(ctx, replaceName = '') {
         if (!setupGroups) return;
         const profile = setupProfile(), id = currentSetupID();
         const { group, optional, cards, summary, tunnelFields, performanceFields, optionalFields,
-          value, delay, mtu, httpPath, httpHost, mux, waterWallFields, wwIranMTU, wwPeerMTU } = setupGroups;
+          value, greMTUHint, delay, mtu, httpPath, httpHost, mux, waterWallFields, wwIranMTU, wwPeerMTU } = setupGroups;
         const nativeMux = !!profile && nativeMuxOptional();
         const hasDaggerRoute = daggerRoute();
         const showAddress = !!reverseSetup()?.native && !nativeMux && !hasDaggerRoute;
         const sameKnob = !!profile && profile.label === profile.overrideLabel;
+        const valueInPerformance = sameKnob || greSelected();
         group.hidden = !profile;
         const waterWall = waterWallSelected();
-        performanceFields.hidden = !sameKnob;
+        performanceFields.hidden = !valueInPerformance;
+        greMTUHint.hidden = !greSelected();
         waterWallFields.hidden = !waterWall;
         value.row.hidden = waterWall;
         optional.hidden = !profile || nativeMux ||
-          (sameKnob && !profile.restart && !profile.mtu && !(showAddress && !hasDaggerRoute));
+          (valueInPerformance && !profile.restart && !profile.mtu && !(showAddress && !hasDaggerRoute));
         optional.style.display = '';
         mux.group.hidden = !nativeMux;
         httpPath.row.hidden = !hasDaggerRoute;
@@ -1616,7 +1631,7 @@ export function addView(ctx, replaceName = '') {
           lastSetupProfile = null;
           return;
         }
-        if (pairedDirect() || officialDagger() === 'tun' || directSetup()?.mode === 'matrix' || directSetup()?.pengu) {
+        if (greSelected() || pairedDirect() || officialDagger() === 'tun' || directSetup()?.mode === 'matrix' || directSetup()?.pengu) {
           const standard = group.parentElement.querySelector('[data-mode="dir"]');
           if (standard) standard.hidden = true;
         }
@@ -1634,7 +1649,7 @@ export function addView(ctx, replaceName = '') {
         }
         summary.innerHTML = `<div class="rp-sets-h"><b>What ${preset[0].toUpperCase() + preset.slice(1)} sets</b></div>
           <div class="rp-sets-g"><div><span>${esc(profile.label)}</span><b>${esc(String(applies))}</b></div></div>`;
-        const valueFields = sameKnob ? performanceFields : optionalFields;
+        const valueFields = valueInPerformance ? performanceFields : optionalFields;
         if (value.row.parentElement !== valueFields) valueFields.prepend(value.row);
         value.title.textContent = profile.overrideLabel;
         value.input.min = profile.min;
@@ -2041,14 +2056,27 @@ export function addView(ctx, replaceName = '') {
       reveal();
       randomGreKey.addEventListener('click', async () => {
         const carrier = chosen.carrier;
+        const before = greKeyInput.value;
         randomGreKey.disabled = true;
         try {
           const { greKey } = await api.directDefaults('iran');
-          if (chosen.carrier === carrier && !randomGreKey.hidden) {
-            root.querySelector('#directGreKey').value = String(greKey);
-          }
+          if (chosen.carrier === carrier && !randomGreKey.hidden && greKeyInput.value === before) greKeyInput.value = String(greKey);
         } catch (e) { oops(e); }
         finally { randomGreKey.disabled = false; }
+      });
+      randomGRESubnet.addEventListener('click', async () => {
+        const carrier = chosen.carrier;
+        const before = [tunnelLocalIP.value, tunnelPeerIP.value];
+        randomGRESubnet.disabled = true;
+        try {
+          const { localIp, peerIp } = await api.directSuggestSubnet(before[0]);
+          if (chosen.carrier === carrier && !randomGRESubnet.hidden &&
+            tunnelLocalIP.value === before[0] && tunnelPeerIP.value === before[1]) {
+            tunnelLocalIP.value = localIp;
+            tunnelPeerIP.value = peerIp;
+          }
+        } catch (e) { oops(e); }
+        finally { randomGRESubnet.disabled = false; }
       });
 
       /* The token, made here.
@@ -2211,7 +2239,7 @@ export function addView(ctx, replaceName = '') {
         }
         if (chosen.preset) payload.preset = chosen.preset;
         const key = payload.greKey;
-        if (key !== undefined && (!Number.isInteger(key) || key < 0 || key > 4294967295)) {
+        if (key !== undefined && (!/^\d+$/.test(greKeyInput.value.trim()) || key > 4294967295)) {
           throw new Error('Enter a GRE key from 0 to 4294967295.');
         }
 
@@ -2328,9 +2356,6 @@ export function addView(ctx, replaceName = '') {
           }, api.directPeerSetup);
         }
         if (automaticDirect()) {
-          if (pairedDirect()) {
-            for (const key of ['greLocal', 'localIp', 'peerIp']) delete payload[key];
-          }
           if (tuning) {
             payload.preset = tuning.preset;
             payload.mtu = tuning.value;

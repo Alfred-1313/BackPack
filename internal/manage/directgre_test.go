@@ -139,10 +139,12 @@ func TestGRESetupLinkRoundTrip(t *testing.T) {
 	}{
 		{"ipv4", l3.CarrierGRE, "203.0.113.9", "198.51.100.1"},
 		{"ipv6", l3.CarrierIP6GRE, "2001:db8::9", "2001:db8::1"},
+		{"tap", l3.CarrierGRETAP, "203.0.113.9", "198.51.100.1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := greIranSpec()
 			spec.Carrier, spec.Addr = tc.carrier, tc.kharej
+			spec.GREKey, spec.MTU = 4294967295, 1328
 			raw := pendingShareLinkFrom(spec, tc.iran, linkExtras{})
 			if raw == "" {
 				t.Fatal("no link was built for a GRE tunnel")
@@ -156,10 +158,14 @@ func TestGRESetupLinkRoundTrip(t *testing.T) {
 			}
 
 			form := MirrorForPeer(link)
-			if form.Side != "kharej" || form.ServerAddr != tc.iran || form.GREKey != spec.GREKey {
+			if form.Side != "kharej" || form.ServerAddr != tc.iran || form.GREKey != spec.GREKey || form.MTU != spec.MTU {
 				t.Fatalf("kharej form: %+v", form)
 			}
-			if form.LocalIP != "10.10.2.2" || form.PeerIP != "10.10.2.1" {
+			wantLocal := "10.10.2.2"
+			if tc.carrier == l3.CarrierGRETAP {
+				wantLocal += "/30"
+			}
+			if form.LocalIP != wantLocal || form.PeerIP != "10.10.2.1" {
 				t.Fatalf("the tunnel addresses did not swap: %s ↔ %s", form.LocalIP, form.PeerIP)
 			}
 			for _, p := range form.Paired {
@@ -173,7 +179,7 @@ func TestGRESetupLinkRoundTrip(t *testing.T) {
 				t.Fatalf("the kharej side cannot be built from the link: %v", err)
 			}
 			if kharej.Side != sideKharej || kharej.Carrier != tc.carrier || kharej.Addr != tc.iran ||
-				kharej.GREKey != spec.GREKey || len(kharej.Ports) != 0 {
+				kharej.GREKey != spec.GREKey || kharej.MTU != spec.MTU || len(kharej.Ports) != 0 {
 				t.Fatalf("kharej spec: %+v", kharej)
 			}
 			back := decode(t, kharej.Render())
@@ -232,15 +238,18 @@ func TestGREAllocationAcrossSeveralTunnels(t *testing.T) {
 	byName := map[string]config.L3Config{}
 	// A source of "randomness" that keeps offering the keys already taken
 	// first, so the test proves they are passed over.
-	offers := []int{0, 0, 1, 1, 2}
-	intn := func(int) int { v := offers[0]; offers = offers[1:]; return v }
+	offers := []uint32{0, 4294967295, 4294967295, 4000000000, 4000000000, 9999}
+	next := func() uint32 { v := offers[0]; offers = offers[1:]; return v }
 
 	kharejs := []string{"203.0.113.9", "203.0.113.9", "198.51.100.7"}
 	seen := map[string]bool{}
 	for i, kharej := range kharejs {
 		iface := freeL3IfaceIn(existing)
 		local, peer := freeL3SubnetIn(existing, sideIran)
-		key := freeGREKeyIn(existing, intn)
+		key := freeGREKeyIn(existing, next)
+		if i == 0 && key != 4294967295 {
+			t.Fatalf("key should skip zero and accept the full 32-bit value, got %d", key)
+		}
 		for what, v := range map[string]string{"iface": iface, "subnet": l3Block(local), "key": fmt.Sprint(key)} {
 			if seen[what+v] {
 				t.Fatalf("tunnel %d was given a %s already in use: %q", i, what, v)
@@ -272,7 +281,7 @@ func TestGREAllocationAcrossSeveralTunnels(t *testing.T) {
 	if local, _ := freeL3SubnetIn(existing, sideIran); local != "10.10.4.1/30" {
 		t.Errorf("next subnet %s, want 10.10.4.1/30", local)
 	}
-	if key := freeGREKeyIn(existing, func(int) int { return 3 }); key != 1003 {
+	if key := freeGREKeyIn(existing, func() uint32 { return 1003 }); key != 1003 {
 		t.Errorf("a pck tunnel's encap key blocked GRE key %d", key)
 	}
 }
@@ -374,14 +383,14 @@ func TestTheGREWizardAsksOnlyWhatGREHas(t *testing.T) {
 	greLinkHostFor = func(l3Spec) string { return "198.51.100.1" }
 
 	answers := strings.Join([]string{
-		"203.0.113.9", // Kharej IP Or Domain
-		"443",         // Forwarded Ports
-		"",            // Tunnel Name: the default
-		"",            // Carry UDP: no
-		"1",           // Tuning: Turbo
-		"",            // Fine-Tune: no
-		"",            // Scheduled restart: off
-		"n",           // Create This Tunnel: no
+		"203.0.113.9",       // Kharej IP Or Domain
+		SuggestDirectPort(), // Forwarded Ports
+		"",                  // Tunnel Name: the default
+		"",                  // Carry UDP: no
+		"1",                 // Tuning: Turbo
+		"",                  // Fine-Tune: no
+		"",                  // Scheduled restart: off
+		"n",                 // Create This Tunnel: no
 	}, "\n") + "\n"
 	restore := tui.SetInput(strings.NewReader(answers))
 	out := capture(t, func() { setupGRE(sideIran) })

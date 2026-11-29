@@ -1,10 +1,11 @@
 package manage
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"fmt"
-	"math"
-	"math/rand"
 	"net"
+	"strconv"
 	"strings"
 
 	"github.com/backpack/backpack/config"
@@ -208,11 +209,12 @@ func askGREAdvanced(cfg *l3Spec, iran bool) bool {
 func askGREKeyFrom(there string) (uint32, bool) {
 	fmt.Println()
 	for {
-		key := tui.PromptInt("GRE Key (From The "+titleWord(there)+" Server)", 0)
-		if k := int64(key); k > 0 && k <= math.MaxUint32 {
-			return uint32(k), true
+		raw := tui.PromptDefault("GRE Key (From The "+titleWord(there)+" Server)", "0")
+		key, err := strconv.ParseUint(raw, 10, 32)
+		if err == nil && key > 0 {
+			return uint32(key), true
 		}
-		if key == 0 {
+		if err == nil && key == 0 {
 			tui.Error("The key is in the " + there + " server's setup link, and under Edit there.")
 			tui.PressEnter()
 			return 0, false
@@ -224,9 +226,9 @@ func askGREKeyFrom(there string) (uint32, bool) {
 // askGREKeyDefault offers the picked key for changing, keeping it on Enter.
 func askGREKeyDefault(current uint32) uint32 {
 	for {
-		key := tui.PromptInt("GRE Key (Same On Both Ends)", int(current))
-		if k := int64(key); k > 0 && k <= math.MaxUint32 {
-			return uint32(k)
+		raw := tui.PromptDefault("GRE Key (Same On Both Ends)", strconv.FormatUint(uint64(current), 10))
+		if key, err := strconv.ParseUint(raw, 10, 32); err == nil && key > 0 {
+			return uint32(key)
 		}
 		tui.Error("The key must be between 1 and 4294967295 — a GRE tunnel here always has one.")
 	}
@@ -306,21 +308,26 @@ func greUnderlayLabel(carrier string) string {
 // freeGREKey picks a key no GRE tunnel on this server has, so a second tunnel
 // to the same kharej — or to any — never collides with the first. Random rather
 // than counted, so a tunnel deleted on one end only and set up again later does
-// not meet its own leftover on the other. Six digits at most, because a kharej
-// set up by hand types it in.
-func freeGREKey() uint32 { return freeGREKeyIn(existingL3Configs(), rand.Intn) }
+// not meet its own leftover on the other.
+func freeGREKey() uint32 {
+	return freeGREKeyIn(existingL3Configs(), func() uint32 {
+		var key [4]byte
+		rand.Read(key[:])
+		return binary.BigEndian.Uint32(key[:])
+	})
+}
 
 // freeGREKeyIn is freeGREKey against a given set of tunnels and source of
 // randomness, so the choice can be tested.
-func freeGREKeyIn(existing []config.L3Config, intn func(int) int) uint32 {
-	used := map[uint32]bool{}
+func freeGREKeyIn(existing []config.L3Config, next func() uint32) uint32 {
+	used := map[uint32]bool{0: true}
 	for _, l := range existing {
 		if l3.KernelCarrier(l.Carrier) {
 			used[l.GREKey] = true
 		}
 	}
 	for {
-		k := uint32(1000 + intn(999000))
+		k := next()
 		if !used[k] {
 			return k
 		}
@@ -493,7 +500,7 @@ func (n NewDirectTunnel) greSpecFor(side directSide, carrier, existing string) (
 	}
 
 	localIP, peerIP := strings.TrimSpace(n.LocalIP), strings.TrimSpace(n.PeerIP)
-	if (carrier == l3.CarrierGRETAP || carrier == l3.CarrierL2TPv3) && (localIP == "") != (peerIP == "") {
+	if (localIP == "") != (peerIP == "") {
 		return l3Spec{}, fmt.Errorf("enter both tunnel addresses, or leave both empty to allocate a private subnet")
 	}
 	if localIP == "" || peerIP == "" {
