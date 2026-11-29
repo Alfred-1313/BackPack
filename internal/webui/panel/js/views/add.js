@@ -1613,6 +1613,7 @@ export function addView(ctx, replaceName = '') {
         const sameKnob = !!profile && profile.label === profile.overrideLabel;
         const valueInPerformance = sameKnob || greSelected();
         group.hidden = !profile;
+        cards.hidden = summary.hidden = !profile?.label;
         const waterWall = waterWallSelected();
         performanceFields.hidden = !valueInPerformance;
         greMTUHint.hidden = !greSelected();

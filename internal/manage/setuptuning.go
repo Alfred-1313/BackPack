@@ -94,6 +94,8 @@ func buildSetupPerformance() map[string]SetupPerformance {
 		p.OverrideLabel = "MTU (bytes)"
 		switch carrier {
 		case "gre", "ip6gre":
+			// Routed GRE uses the kernel's noqueue. Only GRETAP tunes a queue.
+			p.Label = ""
 			p.Max = 9000
 		case "easytier":
 			p.OverrideLabel = "MTU before EasyTier encryption (bytes)"
