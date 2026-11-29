@@ -41,11 +41,21 @@ func EndpointIDs(direction string) (iran, kharej int) {
 	return 2, 1
 }
 
-var aptMu sync.Mutex
+var installMu sync.Mutex
 var versionPattern = regexp.MustCompile(`\btinc version ([0-9][a-zA-Z0-9.+-]*)`)
 var nodePattern = regexp.MustCompile(`^(main|node_[0-9]{1,3})$`)
 
 func Binary() (string, error) {
+	if UpdatesSupported() {
+		path, _, err := activeRelease(binaryDir)
+		if !errors.Is(err, os.ErrNotExist) {
+			return path, err
+		}
+	}
+	return systemBinary()
+}
+
+func systemBinary() (string, error) {
 	if runtime.GOOS == "linux" {
 		if path, err := exec.LookPath("tincd"); err == nil {
 			return path, nil
@@ -56,31 +66,47 @@ func Binary() (string, error) {
 			}
 		}
 	}
-	return "", errors.New("tincd is not installed")
+	return "", fmt.Errorf("tincd is not installed: %w", os.ErrNotExist)
 }
 
-func Version(ctx context.Context) (string, error) {
-	path, err := Binary()
+func InstalledVersion(ctx context.Context) (version, source string, err error) {
+	if UpdatesSupported() {
+		_, tag, err := activeRelease(binaryDir)
+		if err == nil {
+			return tag, installedFromRepository, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", "", err
+		}
+	}
+	path, err := systemBinary()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	out, err := exec.CommandContext(ctx, path, "--version").Output()
 	if m := versionPattern.FindSubmatch(out); err == nil && len(m) > 1 {
-		return "v" + string(m[1]), nil
+		return "v" + string(m[1]), "System tinc package", nil
 	}
-	return "", errors.New("tincd version could not be read")
+	return "", "", errors.New("tincd version could not be read")
 }
 
-// Ensure uses the system's signed package repository. It never runs an
-// upstream provisioning script or writes a system-wide Tinc network.
+// Ensure keeps existing system installs usable and uses the signed release
+// for new Linux amd64 installs.
 func Ensure(ctx context.Context) error {
-	aptMu.Lock()
-	defer aptMu.Unlock()
-	if _, err := Binary(); err == nil {
-		return nil
+	installMu.Lock()
+	defer installMu.Unlock()
+	if _, err := Binary(); !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return errors.New("Matrix requires root on Linux")
+	}
+	if UpdatesSupported() {
+		release, err := CheckUpdate(ctx)
+		if err != nil {
+			return err
+		}
+		return downloadAndActivate(ctx, binaryDir, release.Latest)
 	}
 	apt, err := exec.LookPath("apt-get")
 	if err != nil {

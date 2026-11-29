@@ -66,6 +66,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			if engines[i].Name == pengutunnel.Label && pengutunnel.ForkUpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "pengu"
 			}
+			if engines[i].Name == matrix.Label && matrix.UpdatesSupported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "matrix"
+			}
 			if engines[i].Name == easytier.Label && easytier.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "easy-mesh"
 			}
@@ -167,8 +170,8 @@ func relayEngineChecks(parent context.Context) []healthRow {
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 	tinc := healthRow{Group: group, Name: matrix.Label, Level: "fail", Detail: "Not installed"}
-	if version, err := matrix.Version(ctx); err == nil {
-		tinc.Level, tinc.Version, tinc.Detail = "ok", version, "Installed"
+	if version, source, err := matrix.InstalledVersion(ctx); err == nil {
+		tinc.Level, tinc.Version, tinc.Detail = "ok", version, source
 	} else {
 		tinc.Detail = err.Error()
 	}

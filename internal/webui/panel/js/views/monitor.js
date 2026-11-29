@@ -136,7 +136,7 @@ export function healthView(ctx) {
         body.querySelector('[data-core="xray"]')?.addEventListener('click', ev => {
           xrayCoreDialog(ev.currentTarget.dataset.version, load);
         });
-        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh']) {
+        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh', 'matrix']) {
           body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
         }
         /* The footer counted the preview's own example run. */
@@ -289,6 +289,11 @@ function releaseCoreDialog(reload, core) {
       name: 'Backhaul', source: 'Alfred-1313/Backhaul',
       restartNote: 'Backhaul tunnels use this release the next time they start.',
       releases: api.backhaulUpdateCheck, coreStatus: api.backhaulCoreStatus, update: api.backhaulCoreUpdate,
+    },
+    matrix: {
+      name: 'Matrix (Tinc)', source: 'Alfred-1313/Matrix-Network',
+      restartNote: 'Matrix tunnels use this release the next time they start.',
+      releases: api.matrixUpdateCheck, coreStatus: api.matrixCoreStatus, update: api.matrixCoreUpdate,
     },
     'easy-mesh': {
       name: 'Easy-Mesh v2', source: 'Alfred-1313/Easy-Mesh', platform: 'Linux amd64 / arm64',

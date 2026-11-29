@@ -187,6 +187,9 @@ export const backhaulCoreUpdate = version => post('/api/backhaul/core', { versio
 export const penguUpdateCheck = () => get('/api/pengu/update');
 export const penguCoreStatus = id => get('/api/pengu/core' + (id ? '?id=' + encodeURIComponent(id) : ''));
 export const penguCoreUpdate = version => post('/api/pengu/core', { version });
+export const matrixUpdateCheck = () => get('/api/matrix/update');
+export const matrixCoreStatus = id => get('/api/matrix/core' + (id ? '?id=' + encodeURIComponent(id) : ''));
+export const matrixCoreUpdate = version => post('/api/matrix/core', { version });
 export const easyMeshUpdateCheck = () => get('/api/easy-mesh/update');
 export const easyMeshCoreStatus = id => get('/api/easy-mesh/core' + (id ? '?id=' + encodeURIComponent(id) : ''));
 export const easyMeshCoreUpdate = version => post('/api/easy-mesh/core', { version });

@@ -11,6 +11,7 @@ import (
 	"github.com/backpack/backpack/internal/control"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
+	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/udppadder"
@@ -142,6 +143,24 @@ func (s *server) handleEasyMeshUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleEasyMeshCore(w http.ResponseWriter, r *http.Request) {
 	s.serveReleaseCore(w, r, easyMeshCore)
+}
+
+var matrixCore = releaseCore{
+	name: matrix.Label, repo: matrix.Repository, jobKind: "matrix-core",
+	check: func(ctx context.Context) (releaseCoreCheck, error) {
+		c, err := matrix.CheckUpdate(ctx)
+		return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset, NeedsInstall: c.NeedsInstall}, err
+	},
+	command: matrix.UpdateCommand,
+	install: matrix.InstallUpdate,
+}
+
+func (s *server) handleMatrixUpdate(w http.ResponseWriter, r *http.Request) {
+	serveReleaseCoreCheck(w, r, matrixCore)
+}
+
+func (s *server) handleMatrixCore(w http.ResponseWriter, r *http.Request) {
+	s.serveReleaseCore(w, r, matrixCore)
 }
 
 func serveReleaseCoreCheck(w http.ResponseWriter, r *http.Request, core releaseCore) {

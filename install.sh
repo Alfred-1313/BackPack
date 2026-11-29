@@ -186,8 +186,8 @@ OMNI_REVISION=acf4e6e5bacc4aa841320e39cff4b51e3f2a9eec
 
 helpers_validate() {
   [[ -z "${BP_HELPERS:-}" ]] && return 0
-  if ! [[ "$BP_HELPERS" =~ ^((naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder|easytier),)*(naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder|easytier)$ ]]; then
-    err 'BP_HELPERS accepts a comma-separated list of naive, xray, gost, gost-v2, omni, anytls, dagger-free, backhaul, waterwall, pengutunnel, udp-padder and easytier'
+  if ! [[ "$BP_HELPERS" =~ ^((naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder|easytier|matrix),)*(naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder|easytier|matrix)$ ]]; then
+    err 'BP_HELPERS accepts a comma-separated list of naive, xray, gost, gost-v2, omni, anytls, dagger-free, backhaul, waterwall, pengutunnel, udp-padder, easytier and matrix'
     return 2
   fi
 }
@@ -260,7 +260,7 @@ executable_file() { [[ -f "$1" && ! -L "$1" && -x "$1" && -s "$1" ]]; }
 helper_present() (
   case "$1" in
     matrix)
-      command -v tincd >/dev/null || [[ -x /usr/sbin/tincd || -x /usr/local/sbin/tincd ]]
+      "$BIN_PATH" matrix installed >/dev/null 2>&1
       ;;
     easytier)
       "$BIN_PATH" easy-mesh installed >/dev/null 2>&1
@@ -371,7 +371,11 @@ helper_requested() {
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
           "$BIN_PATH" easy-mesh supported >/dev/null 2>&1; }
       ;;
-    matrix) return 1 ;;
+    matrix)
+      [[ "$list" == *,matrix,* ]] ||
+        { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
+          "$BIN_PATH" matrix supported >/dev/null 2>&1; }
+      ;;
     *) [[ "$list" == *,"$1",* ]] ;;
   esac
 }
@@ -414,6 +418,10 @@ install_requested_helper() {
     "$BIN_PATH" "$tool" install
     return
   fi
+  if [[ "$tool" == matrix ]]; then
+    "$BIN_PATH" matrix install
+    return
+  fi
   if [[ "$tool" == easytier ]]; then
     "$BIN_PATH" easy-mesh install
     return
@@ -452,7 +460,7 @@ install_requested_helper() {
 }
 
 install_helpers() {
-  local tool pid omni_version dagger_version backhaul_version waterwall_version pengu_version padder_version easy_mesh_version failed=0
+  local tool pid omni_version dagger_version backhaul_version waterwall_version pengu_version padder_version easy_mesh_version matrix_version failed=0
   for tool in "${report_order[@]:1}"; do
     if helper_requested "$tool"; then
       info "Checking ${report_names[$tool]}..."
@@ -496,6 +504,12 @@ install_helpers() {
     report_detail[pengutunnel]="$pengu_version"
   elif [[ "${report_status[pengutunnel]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[pengutunnel]='Signed releases from Alfred-1313/PenguTunnel.'
+  fi
+  if [[ "${report_status[matrix]}" == Ready || "${report_status[matrix]}" == Present ]] &&
+     matrix_version="$("$BIN_PATH" matrix installed 2>/dev/null)"; then
+    report_detail[matrix]="$matrix_version"
+  elif [[ "${report_status[matrix]}" == 'On demand' && "$ARCH" == amd64 ]]; then
+    report_detail[matrix]='Signed releases from Alfred-1313/Matrix-Network.'
   fi
   if [[ "${report_status[easytier]}" == Ready || "${report_status[easytier]}" == Present ]] &&
      easy_mesh_version="$("$BIN_PATH" easy-mesh installed 2>/dev/null)"; then

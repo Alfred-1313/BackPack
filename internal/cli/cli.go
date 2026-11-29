@@ -97,6 +97,8 @@ const usage = `backpack — non-interactive commands
   backpack udp-padder install
   backpack easy-mesh update <version>
   backpack easy-mesh install
+  backpack matrix update <version>
+  backpack matrix install
   backpack version [--json]
 
 Run backpack with no arguments for the interactive menu.
@@ -137,6 +139,8 @@ func Run(args []string) Result {
 		return runUDPPadder(args[1:])
 	case "easy-mesh":
 		return runEasyMesh(args[1:])
+	case "matrix":
+		return runMatrix(args[1:])
 	case "version":
 		return runVersion(args[1:])
 	case "help", "-h", "--help":
@@ -521,7 +525,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh":
+	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix":
 		return true
 	}
 	return false
