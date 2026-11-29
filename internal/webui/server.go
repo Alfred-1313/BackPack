@@ -471,6 +471,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/pengu/core", s.requireAdmin(s.handlePenguCore))
 	mux.HandleFunc("/api/udp-padder/update", s.requireAdmin(s.handleUDPPadderUpdate))
 	mux.HandleFunc("/api/udp-padder/core", s.requireAdmin(s.handleUDPPadderCore))
+	mux.HandleFunc("/api/easy-mesh/update", s.requireAdmin(s.handleEasyMeshUpdate))
+	mux.HandleFunc("/api/easy-mesh/core", s.requireAdmin(s.handleEasyMeshCore))
 	mux.HandleFunc("/api/waterwall/core", s.requireAdmin(s.handleWaterWallCore))
 	mux.HandleFunc("/api/mtproxy", s.requireAdmin(s.handleMTProxy))
 	mux.HandleFunc("/api/alerts", s.requireReadAuth(s.handleAlerts))

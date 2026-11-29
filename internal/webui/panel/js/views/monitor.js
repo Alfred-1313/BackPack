@@ -136,7 +136,7 @@ export function healthView(ctx) {
         body.querySelector('[data-core="xray"]')?.addEventListener('click', ev => {
           xrayCoreDialog(ev.currentTarget.dataset.version, load);
         });
-        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder']) {
+        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh']) {
           body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
         }
         /* The footer counted the preview's own example run. */
@@ -274,7 +274,7 @@ function xrayCoreDialog(current, reload) {
 }
 
 function releaseCoreDialog(reload, core) {
-  const { name, source, restartNote, releases, coreStatus, update } = {
+  const { name, source, restartNote, platform = 'Linux amd64', releases, coreStatus, update } = {
     waterwall: {
       name: 'WaterWall', source: 'Alfred-1313/WaterWall',
       restartNote: 'Running WaterWall tunnels use the updated core the next time they start.',
@@ -289,6 +289,11 @@ function releaseCoreDialog(reload, core) {
       name: 'Backhaul', source: 'Alfred-1313/Backhaul',
       restartNote: 'Backhaul tunnels use this release the next time they start.',
       releases: api.backhaulUpdateCheck, coreStatus: api.backhaulCoreStatus, update: api.backhaulCoreUpdate,
+    },
+    'easy-mesh': {
+      name: 'Easy-Mesh v2', source: 'Alfred-1313/Easy-Mesh', platform: 'Linux amd64 / arm64',
+      restartNote: 'Easy-Mesh tunnels use this release the next time they start.',
+      releases: api.easyMeshUpdateCheck, coreStatus: api.easyMeshCoreStatus, update: api.easyMeshCoreUpdate,
     },
     'udp-padder': {
       name: 'UDP Padder', source: 'Alfred-1313/UDP-Padder',
@@ -320,7 +325,7 @@ function releaseCoreDialog(reload, core) {
         <p class="xr-status" role="status">Checking ${source} releases…</p>
         <p class="xr-note waterwall-restart" hidden>${restartNote}</p>
         <div class="f waterwall-command" hidden>
-          <label for="waterwall-kharej-update">Run on Kharej · Linux amd64</label>
+          <label for="waterwall-kharej-update">Run on Kharej · ${platform}</label>
           <div class="waterwall-copy">
             <input id="waterwall-kharej-update" type="text" readonly>
             <button class="bt" type="button">Copy</button>

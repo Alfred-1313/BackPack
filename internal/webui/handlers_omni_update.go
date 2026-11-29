@@ -10,6 +10,7 @@ import (
 	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/control"
 	"github.com/backpack/backpack/internal/daggerconnect"
+	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/udppadder"
@@ -122,6 +123,25 @@ func (s *server) handleUDPPadderUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleUDPPadderCore(w http.ResponseWriter, r *http.Request) {
 	s.serveReleaseCore(w, r, udpPadderCore)
+}
+
+var easyMeshCore = releaseCore{
+	name: easytier.Label, repo: easytier.Repository, jobKind: "easy-mesh-core",
+	installTimeout: 3 * time.Minute,
+	check: func(ctx context.Context) (releaseCoreCheck, error) {
+		c, err := easytier.CheckUpdate(ctx)
+		return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset, NeedsInstall: c.NeedsInstall}, err
+	},
+	command: easytier.UpdateCommand,
+	install: easytier.InstallUpdate,
+}
+
+func (s *server) handleEasyMeshUpdate(w http.ResponseWriter, r *http.Request) {
+	serveReleaseCoreCheck(w, r, easyMeshCore)
+}
+
+func (s *server) handleEasyMeshCore(w http.ResponseWriter, r *http.Request) {
+	s.serveReleaseCore(w, r, easyMeshCore)
 }
 
 func serveReleaseCoreCheck(w http.ResponseWriter, r *http.Request, core releaseCore) {

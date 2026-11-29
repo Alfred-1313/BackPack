@@ -66,6 +66,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			if engines[i].Name == pengutunnel.Label && pengutunnel.ForkUpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "pengu"
 			}
+			if engines[i].Name == easytier.Label && easytier.UpdatesSupported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "easy-mesh"
+			}
 			if engines[i].Name == udppadder.Label && udppadder.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "udp-padder"
 			}
@@ -144,8 +147,10 @@ func relayEngineChecks(parent context.Context) []healthRow {
 	}
 	checks = append(checks, omniRow)
 	easy := healthRow{Group: group, Name: easytier.Label, Level: "fail", Detail: "EasyTier core not installed"}
-	if _, err := easytier.Binary(); err == nil {
-		easy.Level, easy.Version, easy.Detail = "ok", easytier.ReleaseVersion, "EasyTier core"
+	if version, source, err := easytier.InstalledVersion(); err == nil {
+		easy.Level, easy.Version, easy.Detail = "ok", version, source
+	} else if !errors.Is(err, os.ErrNotExist) {
+		easy.Detail = err.Error()
 	}
 	checks = append(checks, easy)
 
