@@ -240,6 +240,7 @@ export function addView(ctx, replaceName = '') {
       const pairedDirect = () => chosen.side === 'server' && chosen.direction === 'direct' &&
         ['gretap', 'l2tpv3', 'easytier', 'waterwall-packet'].includes(chosen.carrier);
       const greSelected = () => chosen.direction === 'direct' && ['gre', 'ip6gre', 'gretap'].includes(chosen.carrier);
+      const routedGRE = () => greSelected() && chosen.carrier !== 'gretap';
       const setupProfile = () => opts.setupPerformance?.[chosen.direction === 'direct' ? chosen.carrier : chosen.transport];
       const setupChoices = new Map();
       let setupGroups, lastSetupProfile, daggerFields, penguFields;
@@ -1553,8 +1554,7 @@ export function addView(ctx, replaceName = '') {
           el('div', { class: 'gl3', text: 'Performance' }), cards, summary, performanceFields,
         ]);
         const value = tuningField('setupTuningValue', '');
-        const greMTUHint = el('div', { class: 'hint', hidden: true,
-          text: 'Leave blank for automatic MTU. The Setup command shares a custom value with Kharej.' });
+        const greMTUHint = el('div', { class: 'hint', hidden: true });
         value.row.append(greMTUHint);
         const wwIranMTU = waterWallField('waterWallIranMTU', 'Iran MTU (bytes)', 576, 1500);
         const wwPeerMTU = waterWallField('waterWallPeerMTU', 'Kharej MTU (bytes)', 576, 1500);
@@ -1613,10 +1613,12 @@ export function addView(ctx, replaceName = '') {
         const sameKnob = !!profile && profile.label === profile.overrideLabel;
         const valueInPerformance = sameKnob || greSelected();
         group.hidden = !profile;
-        cards.hidden = summary.hidden = !profile?.label;
         const waterWall = waterWallSelected();
         performanceFields.hidden = !valueInPerformance;
         greMTUHint.hidden = !greSelected();
+        greMTUHint.textContent = routedGRE()
+          ? 'Leave blank to use the preset. The Setup command shares the starting MTU with Kharej.'
+          : 'Leave blank for automatic MTU. The Setup command shares a custom value with Kharej.';
         waterWallFields.hidden = !waterWall;
         value.row.hidden = waterWall;
         optional.hidden = !profile || nativeMux ||
@@ -1642,20 +1644,29 @@ export function addView(ctx, replaceName = '') {
         }
         const preset = setupChoices.get(id) || 'turbo';
         const applies = profile.values[preset];
+        const displayedValue = routedGRE() && applies === 0 ? 'Automatic' : String(applies);
         if (waterWall) wwIranMTU.input.placeholder = wwPeerMTU.input.placeholder = String(applies);
         for (const card of cards.children) {
-          const selected = card.dataset.pre === preset;
+          const key = card.dataset.pre;
+          const selected = key === preset;
           card.classList.toggle('on', selected);
           card.setAttribute('aria-pressed', String(selected));
+          card.querySelector('.rp-line').textContent = routedGRE() ? {
+            balance: 'Conservative starting MTU', turbo: 'Automatic starting MTU', aggressive: 'Larger starting MTU',
+          }[key] : PRESET_ART[key].line;
+          const mtuDefault = profile.values[key];
+          card.querySelector('small').textContent = routedGRE()
+            ? (mtuDefault ? `${mtuDefault} bytes` : 'Based on the outgoing interface') : PRESET_ART[key].fits;
+          card.querySelector('.rp-load').hidden = routedGRE();
         }
         summary.innerHTML = `<div class="rp-sets-h"><b>What ${preset[0].toUpperCase() + preset.slice(1)} sets</b></div>
-          <div class="rp-sets-g"><div><span>${esc(profile.label)}</span><b>${esc(String(applies))}</b></div></div>`;
+          <div class="rp-sets-g"><div><span>${esc(profile.label)}</span><b>${esc(displayedValue)}</b></div></div>`;
         const valueFields = valueInPerformance ? performanceFields : optionalFields;
         if (value.row.parentElement !== valueFields) valueFields.prepend(value.row);
         value.title.textContent = profile.overrideLabel;
         value.input.min = profile.min;
         value.input.max = profile.max;
-        value.input.placeholder = sameKnob ? applies : 'Automatic';
+        value.input.placeholder = sameKnob || routedGRE() ? displayedValue : 'Automatic';
         delay.row.hidden = !profile.restart;
         delay.input.placeholder = id?.startsWith('gost-direct') || id === 'omni-hysteria' ? '3' : '2';
         mtu.row.hidden = !profile.mtu;

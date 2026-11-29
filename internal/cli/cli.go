@@ -40,7 +40,6 @@ import (
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage"
-	"github.com/backpack/backpack/internal/tunnel/l3"
 )
 
 // Result is everything a command produced: what to print, what to print on
@@ -685,6 +684,9 @@ func ReportLink(done manage.LinkApplied) Result {
 	if done.Dials != "" {
 		row("dials", done.Dials)
 	}
+	if done.Peer != "" {
+		row("peer", done.Peer)
+	}
 	if len(done.Backups) > 0 {
 		row("backups", strings.Join(done.Backups, ", ")+" — tried in turn if the main one stops answering")
 	}
@@ -698,24 +700,9 @@ func ReportLink(done manage.LinkApplied) Result {
 		say("  %s The service %s did not start — see: journalctl -u %s -n 30\n%s", paint("31;1", "✗"), done.Service, done.Service, rule)
 		return Result{Out: b.String(), Code: CodeUnhealthy}
 	}
-	if done.External && done.AwaitPeer == nil {
-		say("  %s Both ends were set up. The helper manages the peer status.\n%s", ok, rule)
-		return Result{Out: b.String()}
-	}
-	if done.StatusUnavailable && done.AwaitPeer == nil {
-		say("  %s Running. Peer status is available in the helper log: journalctl -u %s -n 30\n%s",
-			ok, done.Service, rule)
-		return Result{Out: b.String()}
-	}
-	if done.AwaitPeer == nil && done.Kind == "direct" && done.Transport != l3.CarrierGRETAP &&
-		done.Transport != l3.CarrierL2TPv3 && done.Transport != l3.CarrierEasyTier && done.Transport != l3.CarrierWaterWall {
-		if l3.KernelCarrier(done.Transport) {
-			// Neither end of a GRE link dials: each names the other, and the
-			// link carries traffic once both are up.
-			say("  %s Running. The GRE link is up here and carries traffic once the Iran server's end is up too.\n%s", ok, rule)
-			return Result{Out: b.String()}
-		}
-		say("  %s Running. It connects as soon as the Iran server dials in.\n%s", ok, rule)
+	if done.AwaitPeer == nil && (done.External || done.StatusUnavailable) {
+		say("  %s Connection unverified. Check the service log: journalctl -u %s -n 30\n%s",
+			paint("33;1", "!"), done.Service, rule)
 		return Result{Out: b.String()}
 	}
 	waitingFor := "the Iran server"

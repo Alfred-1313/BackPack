@@ -47,21 +47,41 @@ func TestLinkApplyTakesTheLinkAndSaysWhetherItConnected(t *testing.T) {
 	}
 }
 
-// A GRE kharej neither dials nor waits to be dialled: the report says what a
-// GRE link does instead of "as soon as the Iran server dials in".
-func TestLinkApplyReportsAGRETunnelAsALink(t *testing.T) {
-	prevApply, prevRoot := applyLink, isRoot
-	t.Cleanup(func() { applyLink, isRoot = prevApply, prevRoot })
+func TestLinkApplyWaitsForDirectPeers(t *testing.T) {
+	prevApply, prevAwait, prevRoot := applyLink, awaitLink, isRoot
+	t.Cleanup(func() { applyLink, awaitLink, isRoot = prevApply, prevAwait, prevRoot })
 	isRoot = func() bool { return true }
-	for _, tr := range []string{"gre", "ip6gre"} {
-		applyLink = func(string, manage.LinkApplyOptions) (manage.LinkApplied, error) {
-			return manage.LinkApplied{Name: "gre-kharej", Service: "backpack-gre-kharej.service", Kind: "direct",
-				Transport: tr, Active: true}, nil
-		}
-		r := Run([]string{"link", "apply", "backpack://x"})
-		if r.Code != CodeOK || !strings.Contains(r.Out, "The GRE link is up here") || strings.Contains(r.Out, "dials in") {
-			t.Errorf("%s: exit %d\n%s", tr, r.Code, r.Out)
-		}
+	for _, tr := range []string{"gre", "ip6gre", "gretap", "xdi", "pck", "l2tpv3"} {
+		t.Run(tr, func(t *testing.T) {
+			applyLink = func(string, manage.LinkApplyOptions) (manage.LinkApplied, error) {
+				return manage.LinkApplied{Name: "direct-kharej", Service: "backpack-direct-kharej.service", Kind: "direct",
+					Transport: tr, Peer: "203.0.113.7", Active: true}, nil
+			}
+			awaitLink = func(name string, wait time.Duration) (bool, string) {
+				if name != "direct-kharej" || wait != linkAwait {
+					t.Fatalf("unexpected wait for %s within %v", name, wait)
+				}
+				return true, "peer connected"
+			}
+			r := Run([]string{"link", "apply", "backpack://x"})
+			for _, want := range []string{"peer      203.0.113.7", "Waiting for the Iran server", "Connected — the tunnel is up.", "link      peer connected"} {
+				if r.Code != CodeOK || !strings.Contains(r.Out, want) {
+					t.Errorf("exit %d, missing %q:\n%s", r.Code, want, r.Out)
+				}
+			}
+			awaitLink = func(string, time.Duration) (bool, string) { return false, "no reply across the tunnel" }
+			r = Run([]string{"link", "apply", "backpack://x"})
+			if r.Code != CodeUnhealthy || !strings.Contains(r.Out, "Not connected yet (no reply across the tunnel)") {
+				t.Errorf("exit %d:\n%s", r.Code, r.Out)
+			}
+		})
+	}
+}
+
+func TestLinkApplyReportsUnverifiedHelpers(t *testing.T) {
+	done := manage.LinkApplied{Name: "example", Service: "backpack-example.service", Kind: "direct", Transport: "gost", Active: true, External: true}
+	if r := ReportLink(done); r.Code != CodeOK || !strings.Contains(r.Out, "Connection unverified") || strings.Contains(r.Out, "Connected —") {
+		t.Fatalf("unexpected helper report: %+v", r)
 	}
 }
 

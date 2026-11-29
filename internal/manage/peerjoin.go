@@ -328,8 +328,12 @@ func StartDirectPeerSetup(ctx context.Context, form NewDirectTunnel) (SetupLinkI
 		if form.MTU != 0 {
 			tuning.Value = &form.MTU
 		}
-		if _, err := setupTuningValue(form.Carrier, tuning); err != nil {
+		value, err := setupTuningValue(form.Carrier, tuning)
+		if err != nil {
 			return SetupLinkInfo{}, err
+		}
+		if form.Carrier == l3.CarrierGRE || form.Carrier == l3.CarrierIP6GRE {
+			form.MTU = value
 		}
 	}
 	if form.EasyTierReverse && form.Carrier != l3.CarrierEasyTier {

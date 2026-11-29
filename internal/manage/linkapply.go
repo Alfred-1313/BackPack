@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/enginectl"
 	"github.com/backpack/backpack/internal/optimize"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 )
@@ -37,6 +39,7 @@ type LinkApplied struct {
 	Kind              string // "reverse" or "direct"
 	Transport         string
 	Dials             string // reverse: the Iran address this side dials
+	Peer              string // point-to-point: the other end's underlay address
 	Backups           []string
 	Active            bool
 	External          bool
@@ -300,7 +303,9 @@ func applyDirectLink(link ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 		form.ServerAddr = host
 	}
 	if n := form.ToNewDirectTunnel(); n.isGREPeer() {
-		return applyGREPeer(n, true)
+		done, err := applyGREPeer(n, true)
+		done.Peer = n.PeerAddr
+		return done, err
 	} else if n.Carrier == l3.CarrierWaterWall {
 		return applyWaterWallPeer(n)
 	}
@@ -370,6 +375,20 @@ func AwaitLinkedTunnel(name string, within time.Duration) (connected bool, detai
 			return false, "the tunnel is not there"
 		}
 		h := TunnelHealth(t)
+		// Routed and datagram engines report liveness before their next metrics
+		// snapshot. A fresh tunnel can already pass traffic while that file is old.
+		if h.Active && strings.HasPrefix(t.Transport, "l3/") {
+			ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+			var status enginectl.Status
+			err := enginectl.AskContext(ctx, name, enginectl.OpStatus, &status)
+			cancel()
+			if err == nil && status.Transport == "l3-"+strings.TrimPrefix(t.Transport, "l3/") {
+				if status.Connected {
+					return true, "peer connected"
+				}
+				h.Connected, h.Detail = false, "the peer has not responded across the tunnel"
+			}
+		}
 		if h.Connected {
 			return true, h.Detail
 		}

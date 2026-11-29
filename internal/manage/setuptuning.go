@@ -89,15 +89,13 @@ func buildSetupPerformance() map[string]SetupPerformance {
 	tinc := performance("Interface transmit queue (packets)", 256, 1000, 4096, 32, 16384)
 	tinc.MTU = true
 	m[matrix.ID], m[matrix.DirectID], m[matrix.ReverseID] = tinc, tinc, tinc
-	for _, carrier := range []string{"gre", "ip6gre", "gretap", "l2tpv3", "easytier"} {
+	gre := performance("Starting MTU (bytes)", 1280, 0, 1450, 576, 9000)
+	gre.OverrideLabel = "MTU (bytes)"
+	m["gre"], m["ip6gre"] = gre, gre
+	for _, carrier := range []string{"gretap", "l2tpv3", "easytier"} {
 		p := performance("Interface transmit queue (packets)", 1024, 4096, 16384, 576, 1450)
 		p.OverrideLabel = "MTU (bytes)"
-		switch carrier {
-		case "gre", "ip6gre":
-			// Routed GRE uses the kernel's noqueue. Only GRETAP tunes a queue.
-			p.Label = ""
-			p.Max = 9000
-		case "easytier":
+		if carrier == "easytier" {
 			p.OverrideLabel = "MTU before EasyTier encryption (bytes)"
 			p.Min += easytier.EncryptedMTUOverhead
 		}
@@ -118,8 +116,8 @@ func setupTuningValue(id string, t SetupTuning) (int, error) {
 	if !ok {
 		return 0, fmt.Errorf("unknown transport for performance tuning")
 	}
-	value := options.Values[preset]
-	if preset != "" && value == 0 {
+	value, validPreset := options.Values[preset]
+	if preset != "" && !validPreset {
 		return 0, fmt.Errorf("choose Balance, Turbo or Aggressive")
 	}
 	if t.Value != nil {

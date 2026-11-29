@@ -13,8 +13,8 @@ func TestSetupPerformancePresets(t *testing.T) {
 			values := map[int]bool{}
 			for _, preset := range []string{PresetBalance, PresetTurbo, PresetAggressive} {
 				got, err := setupTuningValue(id, SetupTuning{Preset: preset})
-				if err != nil || got != profile.Values[preset] || got <= 0 || values[got] {
-					t.Fatalf("%s: got %d instead of a distinct positive value, error %v", preset, got, err)
+				if err != nil || got != profile.Values[preset] || got < 0 || values[got] {
+					t.Fatalf("%s: got %d instead of a distinct setting, error %v", preset, got, err)
 				}
 				values[got] = true
 			}
@@ -32,6 +32,20 @@ func TestSetupPerformancePresets(t *testing.T) {
 				t.Fatalf("unexpected restart-delay validation: %v", err)
 			}
 		})
+	}
+}
+
+func TestRoutedGREPerformanceSelectsStartingMTU(t *testing.T) {
+	for _, carrier := range []string{"gre", "ip6gre"} {
+		for preset, want := range map[string]int{PresetBalance: 1280, PresetTurbo: 0, PresetAggressive: 1450} {
+			if mtu, err := setupTuningValue(carrier, SetupTuning{Preset: preset}); mtu != want || err != nil {
+				t.Errorf("%s %s: MTU %d, want %d, error %v", carrier, preset, mtu, want, err)
+			}
+			custom := 1328
+			if mtu, err := setupTuningValue(carrier, SetupTuning{Preset: preset, Value: &custom}); mtu != custom || err != nil {
+				t.Errorf("%s %s: custom MTU %d, error %v", carrier, preset, mtu, err)
+			}
+		}
 	}
 }
 
