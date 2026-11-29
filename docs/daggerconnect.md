@@ -21,14 +21,15 @@ unset dagger_token
 ```
 
 BackPack validates the token against GitHub and saves it in
-`/etc/backpack/dagger-github.token` with mode 0600. The panel checks the release
-using the server's token. The command shown for Kharej contains only the tag.
+`/etc/backpack-credentials/dagger-github.token` with mode 0600, outside the panel backup directory. The panel checks the
+release using the server's token. The command shown for Kharej contains only the tag.
 
 For new or automated Linux amd64 installations, provision that token file
 with mode 0600 before invoking the installer. The installer selects
 DaggerConnect Free automatically when the file is present. Set
 `BP_DAGGER_GITHUB_TOKEN_FILE` if the installer should read a different
-private token file. On an existing BackPack installation, run
+private token file. Keep that file outside the tunnel configuration directory.
+On an existing BackPack installation, run
 `sudo backpack daggerconnect install` to install the release.
 
 ## Activation

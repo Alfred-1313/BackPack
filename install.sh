@@ -351,7 +351,7 @@ helper_requested() {
     dagger-free)
       [[ "$list" == *,dagger-free,* ]] ||
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
-          helper_platform_supported "$1" && [[ -f "${BP_DAGGER_GITHUB_TOKEN_FILE:-/etc/backpack/dagger-github.token}" ]]; }
+          helper_platform_supported "$1" && [[ -f "${BP_DAGGER_GITHUB_TOKEN_FILE:-/etc/backpack-credentials/dagger-github.token}" ]]; }
       ;;
     sing-box) [[ "$list" == *,naive,* || "$list" == *,anytls,* ]] ;;
     omni)

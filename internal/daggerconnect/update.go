@@ -26,7 +26,7 @@ const (
 	releaseRepo = "Alfred-1313/DaggerConnect"
 	releaseAPI  = "https://api.github.com/repos/" + releaseRepo + "/releases"
 	freeAsset   = "DaggerConnect-free-linux-amd64"
-	tokenFile   = app.ConfigDir + "/dagger-github.token"
+	tokenFile   = "/etc/backpack-credentials/dagger-github.token"
 )
 
 var (
@@ -80,7 +80,11 @@ func SaveReleaseAccess(ctx context.Context, body []byte) error {
 	if _, err := fetchRelease(ctx, token, "/latest"); err != nil {
 		return err
 	}
-	return app.WriteFileAtomic(ReleaseAccessPath(), []byte(token+"\n"), 0600)
+	path := ReleaseAccessPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	return app.WriteFileAtomic(path, []byte(token+"\n"), 0600)
 }
 
 func readReleaseToken(path string) (string, error) {
