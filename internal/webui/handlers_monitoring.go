@@ -66,6 +66,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			if engines[i].Name == pengutunnel.Label && pengutunnel.ForkUpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "pengu"
 			}
+			if engines[i].Name == udppadder.Label && udppadder.UpdatesSupported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "udp-padder"
+			}
 			if engines[i].Name == "DaggerConnect" && daggerconnect.ForkUpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "dagger"
 			}
@@ -128,9 +131,11 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		pengu.Detail = err.Error()
 	}
 	checks = append(checks, pengu)
-	padding := healthRow{Group: group, Name: udppadder.Label, Level: "ok", VersionLabel: "v1.8", Detail: "Supplied binaries verified"}
-	if err := udppadder.BinaryStatus(); err != nil {
-		padding.Level, padding.VersionLabel, padding.Detail = "fail", "", err.Error()
+	padding := healthRow{Group: group, Name: udppadder.Label, Level: "fail", Detail: "Verified UDP Padder binaries missing"}
+	if version, source, err := udppadder.InstalledVersion(); err == nil {
+		padding.Level, padding.Version, padding.Detail = "ok", version, source
+	} else if !errors.Is(err, os.ErrNotExist) {
+		padding.Detail = err.Error()
 	}
 	checks = append(checks, padding)
 	omniRow := healthRow{Group: group, Name: "OmniTunnel", Level: "fail", Detail: "Not installed"}

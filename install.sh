@@ -65,10 +65,10 @@ fi
 
 if [[ $EUID -ne 0 ]]; then err "Please run as root (sudo)."; exit 1; fi
 
-report_order=(backpack backhaul waterwall daggerconnect dagger-free pengutunnel omni gost gost-v2 xray sing-box naive matrix easytier)
+report_order=(backpack backhaul waterwall daggerconnect dagger-free pengutunnel udp-padder omni gost gost-v2 xray sing-box naive matrix easytier)
 declare -A report_names=(
   [backpack]=BackPack [backhaul]=Backhaul [waterwall]=WaterWall [daggerconnect]=DaggerConnect
-  [dagger-free]='DaggerConnect Free' [pengutunnel]=PenguTunnel [omni]=OmniTunnel [gost]='GOST 3' [gost-v2]='GOST 2' [xray]=Xray
+  [dagger-free]='DaggerConnect Free' [pengutunnel]=PenguTunnel [udp-padder]='UDP Padder' [omni]=OmniTunnel [gost]='GOST 3' [gost-v2]='GOST 2' [xray]=Xray
   [sing-box]=sing-box [naive]=NaiveProxy [matrix]='Matrix (Tinc)' [easytier]=EasyTier
 )
 declare -A report_status=() report_detail=()
@@ -186,8 +186,8 @@ OMNI_REVISION=acf4e6e5bacc4aa841320e39cff4b51e3f2a9eec
 
 helpers_validate() {
   [[ -z "${BP_HELPERS:-}" ]] && return 0
-  if ! [[ "$BP_HELPERS" =~ ^((naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel),)*(naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel)$ ]]; then
-    err 'BP_HELPERS accepts a comma-separated list of naive, xray, gost, gost-v2, omni, anytls, dagger-free, backhaul, waterwall and pengutunnel'
+  if ! [[ "$BP_HELPERS" =~ ^((naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder),)*(naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder)$ ]]; then
+    err 'BP_HELPERS accepts a comma-separated list of naive, xray, gost, gost-v2, omni, anytls, dagger-free, backhaul, waterwall, pengutunnel and udp-padder'
     return 2
   fi
 }
@@ -195,7 +195,7 @@ helpers_validate() {
 helper_platform_supported() {
   [[ "$(uname -s)" == Linux ]] || return 1
   case "$1" in
-    dagger-free|pengutunnel) [[ "$ARCH" == amd64 ]] || return 1 ;;
+    dagger-free|pengutunnel|udp-padder) [[ "$ARCH" == amd64 ]] || return 1 ;;
   esac
   [[ "$1" == matrix || "$ARCH" == amd64 || "$ARCH" == arm64 ]]
 }
@@ -265,7 +265,7 @@ helper_present() (
     easytier)
       executable_file "/usr/local/lib/backpack/helpers/easytier/v2.6.4-$ARCH/easytier-core"
       ;;
-    backhaul|waterwall|pengutunnel) "$BIN_PATH" "$1" installed >/dev/null 2>&1 ;;
+    backhaul|waterwall|pengutunnel|udp-padder) "$BIN_PATH" "$1" installed >/dev/null 2>&1 ;;
     dagger-free) "$BIN_PATH" daggerconnect installed >/dev/null 2>&1 ;;
     omni)
       if "$BIN_PATH" omni installed >/dev/null 2>&1; then return 0; fi
@@ -351,7 +351,7 @@ helper_requested() {
     daggerconnect)
       [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
         helper_platform_supported "$1" ;;
-    backhaul|waterwall|pengutunnel)
+    backhaul|waterwall|pengutunnel|udp-padder)
       [[ "$list" == *,"$1",* ]] ||
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 && "$ARCH" == amd64 ]] &&
           "$BIN_PATH" "$1" supported >/dev/null 2>&1; }
@@ -371,9 +371,40 @@ helper_requested() {
   esac
 }
 
+udp_padder_dependencies_present() {
+  local libs
+  command -v nft >/dev/null && command -v ip >/dev/null &&
+    command -v ss >/dev/null && command -v stdbuf >/dev/null || return 1
+  libs="$(ldconfig -p 2>/dev/null)" || return 1
+  [[ "$libs" == *libnetfilter_queue.so.1* && "$libs" == *libnfnetlink.so.0* ]]
+}
+
+ensure_udp_padder_dependencies() {
+  if udp_padder_dependencies_present; then return 0; fi
+  info 'Installing UDP Padder prerequisites.'
+  if command -v apt-get >/dev/null; then
+    apt-get update || return 1
+    NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      nftables iproute2 coreutils libnetfilter-queue1 libnfnetlink0 || return 1
+  elif command -v dnf >/dev/null; then
+    dnf install -y nftables iproute coreutils libnetfilter_queue libnfnetlink || return 1
+  elif command -v yum >/dev/null; then
+    yum install -y nftables iproute coreutils libnetfilter_queue libnfnetlink || return 1
+  fi
+  udp_padder_dependencies_present || {
+    err 'UDP Padder needs nftables, iproute2, coreutils, libnetfilter_queue and libnfnetlink.'
+    return 1
+  }
+}
+
 install_requested_helper() {
   local tool="$1"
   helper_platform_supported "$tool" || { err "${report_names[$tool]} is unsupported on $(uname -s)/$ARCH"; return 1; }
+  if [[ "$tool" == udp-padder ]]; then
+    ensure_udp_padder_dependencies || return 1
+    "$BIN_PATH" udp-padder install
+    return
+  fi
   if [[ "$tool" == backhaul || "$tool" == waterwall || "$tool" == pengutunnel ]]; then
     "$BIN_PATH" "$tool" install
     return
@@ -412,7 +443,7 @@ install_requested_helper() {
 }
 
 install_helpers() {
-  local tool pid omni_version dagger_version backhaul_version waterwall_version pengu_version failed=0
+  local tool pid omni_version dagger_version backhaul_version waterwall_version pengu_version padder_version failed=0
   for tool in "${report_order[@]:1}"; do
     if helper_requested "$tool"; then
       info "Checking ${report_names[$tool]}..."
@@ -434,7 +465,7 @@ install_helpers() {
       report_status[$tool]=Present
     else
       case "$tool" in
-        matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel) report_status[$tool]='On demand' ;;
+        matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel|udp-padder) report_status[$tool]='On demand' ;;
         *) report_status[$tool]='Not selected' ;;
       esac
     fi
@@ -456,6 +487,12 @@ install_helpers() {
     report_detail[pengutunnel]="$pengu_version"
   elif [[ "${report_status[pengutunnel]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[pengutunnel]='Signed releases from Alfred-1313/PenguTunnel.'
+  fi
+  if [[ "${report_status[udp-padder]}" == Ready || "${report_status[udp-padder]}" == Present ]] &&
+     padder_version="$("$BIN_PATH" udp-padder installed 2>/dev/null)"; then
+    report_detail[udp-padder]="$padder_version"
+  elif [[ "${report_status[udp-padder]}" == 'On demand' && "$ARCH" == amd64 ]]; then
+    report_detail[udp-padder]='Signed releases from Alfred-1313/UDP-Padder.'
   fi
   if [[ "${report_status[daggerconnect]}" == Ready || "${report_status[daggerconnect]}" == Present ]]; then
     report_detail[daggerconnect]='Official launcher ready. Licensed core loads on first use.'

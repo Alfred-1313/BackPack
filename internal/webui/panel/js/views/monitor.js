@@ -136,7 +136,7 @@ export function healthView(ctx) {
         body.querySelector('[data-core="xray"]')?.addEventListener('click', ev => {
           xrayCoreDialog(ev.currentTarget.dataset.version, load);
         });
-        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu']) {
+        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder']) {
           body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
         }
         /* The footer counted the preview's own example run. */
@@ -289,6 +289,11 @@ function releaseCoreDialog(reload, core) {
       name: 'Backhaul', source: 'Alfred-1313/Backhaul',
       restartNote: 'Backhaul tunnels use this release the next time they start.',
       releases: api.backhaulUpdateCheck, coreStatus: api.backhaulCoreStatus, update: api.backhaulCoreUpdate,
+    },
+    'udp-padder': {
+      name: 'UDP Padder', source: 'Alfred-1313/UDP-Padder',
+      restartNote: 'UDP Padder tunnels use this release the next time they start.',
+      releases: api.udpPadderUpdateCheck, coreStatus: api.udpPadderCoreStatus, update: api.udpPadderCoreUpdate,
     },
     pengu: {
       name: 'PenguTunnel', source: 'Alfred-1313/PenguTunnel',

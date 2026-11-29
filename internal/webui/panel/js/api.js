@@ -187,6 +187,9 @@ export const backhaulCoreUpdate = version => post('/api/backhaul/core', { versio
 export const penguUpdateCheck = () => get('/api/pengu/update');
 export const penguCoreStatus = id => get('/api/pengu/core' + (id ? '?id=' + encodeURIComponent(id) : ''));
 export const penguCoreUpdate = version => post('/api/pengu/core', { version });
+export const udpPadderUpdateCheck = () => get('/api/udp-padder/update');
+export const udpPadderCoreStatus = id => get('/api/udp-padder/core' + (id ? '?id=' + encodeURIComponent(id) : ''));
+export const udpPadderCoreUpdate = version => post('/api/udp-padder/core', { version });
 export const daggerUpdateCheck = () => get('/api/dagger/update');
 export const daggerCoreStatus = (id = '') => get('/api/dagger/core?id=' + encodeURIComponent(id));
 export const daggerCoreUpdate = version => post('/api/dagger/core', { version });

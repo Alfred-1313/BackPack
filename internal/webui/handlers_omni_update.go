@@ -12,6 +12,7 @@ import (
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/pengutunnel"
+	"github.com/backpack/backpack/internal/udppadder"
 )
 
 type releaseCoreCheck struct {
@@ -103,6 +104,24 @@ func (s *server) handlePenguUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handlePenguCore(w http.ResponseWriter, r *http.Request) {
 	s.serveReleaseCore(w, r, penguCore)
+}
+
+var udpPadderCore = releaseCore{
+	name: udppadder.Label, repo: udppadder.Repository, jobKind: "udp-padder-core",
+	check: func(ctx context.Context) (releaseCoreCheck, error) {
+		c, err := udppadder.CheckUpdate(ctx)
+		return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset, NeedsInstall: c.NeedsInstall}, err
+	},
+	command: udppadder.UpdateCommand,
+	install: udppadder.InstallUpdate,
+}
+
+func (s *server) handleUDPPadderUpdate(w http.ResponseWriter, r *http.Request) {
+	serveReleaseCoreCheck(w, r, udpPadderCore)
+}
+
+func (s *server) handleUDPPadderCore(w http.ResponseWriter, r *http.Request) {
+	s.serveReleaseCore(w, r, udpPadderCore)
 }
 
 func serveReleaseCoreCheck(w http.ResponseWriter, r *http.Request, core releaseCore) {

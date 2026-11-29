@@ -93,6 +93,8 @@ const usage = `backpack — non-interactive commands
   backpack backhaul install
   backpack pengutunnel update <version>
   backpack pengutunnel install
+  backpack udp-padder update <version>
+  backpack udp-padder install
   backpack version [--json]
 
 Run backpack with no arguments for the interactive menu.
@@ -129,6 +131,8 @@ func Run(args []string) Result {
 		return runBackhaul(args[1:])
 	case "pengutunnel":
 		return runPenguTunnel(args[1:])
+	case "udp-padder":
+		return runUDPPadder(args[1:])
 	case "version":
 		return runVersion(args[1:])
 	case "help", "-h", "--help":
@@ -513,7 +517,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel":
+	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder":
 		return true
 	}
 	return false

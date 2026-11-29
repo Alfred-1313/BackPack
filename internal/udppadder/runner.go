@@ -37,8 +37,23 @@ var tableNames = map[string]bool{"udp_padder": true, "udp_depadder": true, "udp_
 type table struct{ Family, Name string }
 
 func BinaryStatus() error {
+	_, _, _, err := installedPair()
+	return err
+}
+
+func verifyBytes(name string, body []byte, expected string) error {
+	if len(body) < 64 || string(body[:6]) != "\x7fELF\x02\x01" || body[18] != 62 || body[19] != 0 {
+		return fmt.Errorf("%s is not a Linux amd64 executable", name)
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(body)) != expected {
+		return fmt.Errorf("%s does not match its UDP Padder checksum", name)
+	}
+	return nil
+}
+
+func verifyPair(dir string, digests map[string]string) error {
 	for _, helper := range helpers {
-		path := filepath.Join(Dir, helper.name)
+		path := filepath.Join(dir, helper.name)
 		fi, err := os.Lstat(path)
 		if err != nil {
 			return fmt.Errorf("%s: %w", helper.name, err)
@@ -47,12 +62,16 @@ func BinaryStatus() error {
 		if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 || fi.Mode().Perm()&0o022 != 0 || !ok || owner.Uid != 0 {
 			return fmt.Errorf("%s must be a root-owned executable", helper.name)
 		}
-		body, err := os.ReadFile(path)
+		body, err := readFile(path, maxBinarySize)
 		if err != nil {
 			return err
 		}
-		if fmt.Sprintf("%x", sha256.Sum256(body)) != helper.hash {
-			return fmt.Errorf("%s does not match the supplied UDP Padder binary", helper.name)
+		expected := helper.hash
+		if digests != nil {
+			expected = digests[helper.name]
+		}
+		if err := verifyBytes(helper.name, body, expected); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -84,6 +103,10 @@ func Available(ctx context.Context) error {
 	if err := BinaryStatus(); err != nil {
 		return err
 	}
+	return checkTables(ctx)
+}
+
+func checkTables(ctx context.Context) error {
 	tables, err := listTables(ctx)
 	if err != nil {
 		return err
@@ -242,7 +265,11 @@ func Start(ctx context.Context, endpoint string, dial bool) (_ *Pair, err error)
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return nil, fmt.Errorf("another UDP Padder is active on this server: %w", err)
 	}
-	if err := Available(ctx); err != nil {
+	dir, _, _, err := installedPair()
+	if err != nil {
+		return nil, err
+	}
+	if err := checkTables(ctx); err != nil {
 		return nil, err
 	}
 	startup, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -262,7 +289,7 @@ func Start(ctx context.Context, endpoint string, dial bool) (_ *Pair, err error)
 	}
 
 	for _, helper := range helpers {
-		args := []string{"-oL", "-eL", filepath.Join(Dir, helper.name), "-i", iface, "-p", rawPort}
+		args := []string{"-oL", "-eL", filepath.Join(dir, helper.name), "-i", iface, "-p", rawPort}
 		args = append(args, helper.options...)
 		cmd := exec.Command("stdbuf", args...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
