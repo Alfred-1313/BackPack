@@ -11,6 +11,7 @@ import (
 	"github.com/backpack/backpack/internal/control"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/omni"
+	"github.com/backpack/backpack/internal/pengutunnel"
 )
 
 type releaseCoreCheck struct {
@@ -22,12 +23,13 @@ type releaseCoreCheck struct {
 }
 
 type releaseCore struct {
-	name    string
-	repo    string
-	jobKind string
-	check   func(context.Context) (releaseCoreCheck, error)
-	command func(string) string
-	install func(context.Context, string) error
+	name           string
+	repo           string
+	jobKind        string
+	check          func(context.Context) (releaseCoreCheck, error)
+	command        func(string) string
+	install        func(context.Context, string) error
+	installTimeout time.Duration
 }
 
 var omniCore = releaseCore{
@@ -82,6 +84,25 @@ func (s *server) handleBackhaulUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleBackhaulCore(w http.ResponseWriter, r *http.Request) {
 	s.serveReleaseCore(w, r, backhaulCore)
+}
+
+var penguCore = releaseCore{
+	name: pengutunnel.Label, repo: pengutunnel.Repository, jobKind: "pengu-core",
+	installTimeout: 3 * time.Minute,
+	check: func(ctx context.Context) (releaseCoreCheck, error) {
+		c, err := pengutunnel.CheckUpdate(ctx)
+		return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset, NeedsInstall: c.NeedsInstall}, err
+	},
+	command: pengutunnel.UpdateCommand,
+	install: pengutunnel.InstallUpdate,
+}
+
+func (s *server) handlePenguUpdate(w http.ResponseWriter, r *http.Request) {
+	serveReleaseCoreCheck(w, r, penguCore)
+}
+
+func (s *server) handlePenguCore(w http.ResponseWriter, r *http.Request) {
+	s.serveReleaseCore(w, r, penguCore)
 }
 
 func serveReleaseCoreCheck(w http.ResponseWriter, r *http.Request, core releaseCore) {
@@ -145,7 +166,11 @@ func (s *server) serveReleaseCore(w http.ResponseWriter, r *http.Request, core r
 			return
 		}
 		job, err := s.jobs.Start(s.jobCtx(), core.jobKind, req.Version, func(ctx context.Context, p *control.Progress) (any, error) {
-			ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			timeout := core.installTimeout
+			if timeout == 0 {
+				timeout = 2 * time.Minute
+			}
+			ctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			p.Step("Checking %s releases…", core.repo)
 			check, err := core.check(ctx)

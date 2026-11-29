@@ -32,6 +32,7 @@ var ErrLicenseCooldown = errors.New("PenguTunnel license checks are temporarily 
 
 const licenseFile = "/etc/backpack/pengutunnel.license"
 const maxCoreSize = 32 << 20
+const coreDir = "/usr/local/lib/backpack/helpers/pengutunnel"
 
 var releases = map[string]string{
 	"amd64": "212ae77f492ac2bef9c2160071d8be3b5ecff55e1bff2cac98d6598655780609",
@@ -41,7 +42,7 @@ var releases = map[string]string{
 var installMu sync.Mutex
 
 func binary() string {
-	return filepath.Join("/usr/local/lib/backpack/helpers/pengutunnel", Version+"-"+runtime.GOARCH, "pengutunnel")
+	return filepath.Join(coreDir, Version+"-"+runtime.GOARCH, "pengutunnel")
 }
 
 func verify(path string) error {
@@ -49,11 +50,15 @@ func verify(path string) error {
 	if runtime.GOOS != "linux" || expected == "" {
 		return errors.New("PenguTunnel requires Linux amd64 or arm64")
 	}
+	return verifyExecutable(path, expected, Version, maxCoreSize)
+}
+
+func verifyExecutable(path, expected, version string, limit int64) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 || info.Size() > maxCoreSize {
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 || info.Size() < 64 || info.Size() > limit {
 		return errors.New("invalid PenguTunnel executable")
 	}
 	f, err := os.Open(path)
@@ -62,23 +67,49 @@ func verify(path string) error {
 	}
 	defer f.Close()
 	sum := sha256.New()
-	if _, err := io.Copy(sum, io.LimitReader(f, maxCoreSize+1)); err != nil {
+	if _, err := io.Copy(sum, io.LimitReader(f, limit+1)); err != nil {
 		return err
 	}
 	if hex.EncodeToString(sum.Sum(nil)) != expected {
-		return fmt.Errorf("PenguTunnel %s checksum mismatch", Version)
+		return fmt.Errorf("PenguTunnel %s checksum mismatch", version)
 	}
 	return nil
 }
 
-func BinaryStatus() error { return verify(binary()) }
+func installedCore() (path, version, source string, err error) {
+	if path, tag := activeRelease(coreDir, runtime.GOARCH); tag != "" {
+		return path, tag, installedFromRepository, nil
+	}
+	path = binary()
+	if err := verify(path); err != nil {
+		return "", "", "", err
+	}
+	return path, Version, "Verified publisher core", nil
+}
+
+func InstalledVersion() (string, string, error) {
+	_, version, source, err := installedCore()
+	return version, source, err
+}
+
+func BinaryStatus() error {
+	_, _, _, err := installedCore()
+	return err
+}
 
 func Ensure(ctx context.Context) error {
 	installMu.Lock()
 	defer installMu.Unlock()
 	dst := binary()
-	if err := verify(dst); !os.IsNotExist(err) {
+	if err := BinaryStatus(); !os.IsNotExist(err) {
 		return err
+	}
+	if ForkUpdatesSupported() {
+		release, err := CheckUpdate(ctx)
+		if err != nil {
+			return err
+		}
+		return downloadAndActivate(ctx, coreDir, release.Latest)
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
 		return err
@@ -177,14 +208,14 @@ func readLicense() (string, error) {
 }
 
 func Run(ctx context.Context, name string, c config.PenguConfig) error {
-	if err := BinaryStatus(); err != nil {
+	core, _, _, err := installedCore()
+	if err != nil {
 		return fmt.Errorf("PenguTunnel core: %w", err)
 	}
 	if err := Validate(c); err != nil {
 		return err
 	}
 	var iface, license string
-	var err error
 	if c.Side == "kharej" {
 		license, err = readLicense()
 		if err != nil {
@@ -216,7 +247,7 @@ func Run(ctx context.Context, name string, c config.PenguConfig) error {
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, binary(), "-config", f.Name())
+	cmd := exec.CommandContext(runCtx, core, "-config", f.Name())
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 4 * time.Second
 	log := &redactedLog{key: c.Key, license: license, cancel: cancel}

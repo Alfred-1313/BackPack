@@ -63,6 +63,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			if engines[i].Name == "Backhaul" && backhaulpremium.ForkUpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "backhaul"
 			}
+			if engines[i].Name == pengutunnel.Label && pengutunnel.ForkUpdatesSupported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "pengu"
+			}
 			if engines[i].Name == "DaggerConnect" && daggerconnect.ForkUpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "dagger"
 			}
@@ -118,12 +121,11 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		}
 	}
 	checks = append(checks, dagger)
-	pengu := healthRow{Group: group, Name: pengutunnel.Label, Level: "ok", Version: pengutunnel.Version, Detail: "Installed"}
-	if err := pengutunnel.BinaryStatus(); err != nil {
-		pengu.Level, pengu.Version, pengu.Detail = "fail", "", "Official core is installed when the first PenguTunnel is created"
-		if !os.IsNotExist(err) {
-			pengu.Detail = err.Error()
-		}
+	pengu := healthRow{Group: group, Name: pengutunnel.Label, Level: "fail", Detail: "Verified PenguTunnel core missing"}
+	if version, source, err := pengutunnel.InstalledVersion(); err == nil {
+		pengu.Level, pengu.Version, pengu.Detail = "ok", version, source
+	} else if !os.IsNotExist(err) {
+		pengu.Detail = err.Error()
 	}
 	checks = append(checks, pengu)
 	padding := healthRow{Group: group, Name: udppadder.Label, Level: "ok", VersionLabel: "v1.8", Detail: "Supplied binaries verified"}

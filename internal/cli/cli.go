@@ -91,6 +91,8 @@ const usage = `backpack — non-interactive commands
   backpack daggerconnect install
   backpack backhaul update <version>
   backpack backhaul install
+  backpack pengutunnel update <version>
+  backpack pengutunnel install
   backpack version [--json]
 
 Run backpack with no arguments for the interactive menu.
@@ -125,6 +127,8 @@ func Run(args []string) Result {
 		return runDaggerConnect(args[1:])
 	case "backhaul":
 		return runBackhaul(args[1:])
+	case "pengutunnel":
+		return runPenguTunnel(args[1:])
 	case "version":
 		return runVersion(args[1:])
 	case "help", "-h", "--help":
@@ -509,7 +513,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul":
+	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel":
 		return true
 	}
 	return false
