@@ -98,7 +98,6 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		if water.Level == "fail" {
 			water.Level = "warn"
 		}
-		water.Detail += ". Protocol 17 helper " + waterwall.Protocol17Version + " verified."
 	} else if water.Level == "ok" {
 		water.Level = "warn"
 		water.Detail += ". Protocol 17 helper not installed."
