@@ -36,6 +36,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/spooftest"
 	"github.com/backpack/backpack/internal/tunnel/l3"
@@ -474,6 +475,7 @@ type ConnTestIran struct {
 	realityTarget string
 	realityLog    string
 	daggerLicense string
+	daggerFree    bool
 	daggerIPv4    string
 	helperPorts   map[int]bool
 }
@@ -750,6 +752,7 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 
 	if o.ExtraTransports {
 		s.daggerLicense, s.daggerIPv4, s.helperPorts = strings.TrimSpace(o.DaggerLicense), o.DaggerIPv4, used
+		s.daggerFree = s.daggerLicense == "" && daggerconnect.FreeStatus() == nil
 		useExtraChannel := false
 		cases := append(ctExtraCases(), ctDaggerCases()...)
 		for _, c := range cases {

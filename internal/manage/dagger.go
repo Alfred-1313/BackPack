@@ -105,6 +105,17 @@ func CreateDaggerWithSetup(ctx, lifetime context.Context, f DaggerForm) (DaggerS
 		IranTunnelIP: f.IranTunnelIP, KharejTunnelIP: f.KharejTunnelIP,
 		QuantumMTU: f.QuantumMTU, QuantumCipher: f.QuantumCipher, UploadMode: f.UploadMode,
 	}
+	if c.License == "" {
+		c.Free = true
+		if err := daggerconnect.EnsureCore(ctx, c.Free); err != nil {
+			return DaggerSetup{}, err
+		}
+		key, err := daggerconnect.NewFreeKey()
+		if err != nil {
+			return DaggerSetup{}, err
+		}
+		c.License = key
+	}
 	if f.QuantumProfile != "" {
 		if f.Transport != "quantum" || f.QuantumProfile != "gaming" {
 			return DaggerSetup{}, fmt.Errorf("Gaming is a Quantum profile")
@@ -182,7 +193,7 @@ func installDagger(ctx context.Context, name string, c config.DaggerConfig) (str
 	}
 	return installHelperTunnel(ctx, name, struct {
 		Dagger config.DaggerConfig `toml:"dagger"`
-	}{Dagger: c}, daggerconnect.Ensure)
+	}{Dagger: c}, func(ctx context.Context) error { return daggerconnect.EnsureCore(ctx, c.Free) })
 }
 
 func validateDaggerTunnel(name string, c config.DaggerConfig) error {

@@ -7,6 +7,30 @@ import (
 	"github.com/backpack/backpack/config"
 )
 
+func TestDaggerFreeBuildUsesAnIndependentTunnelKey(t *testing.T) {
+	key, err := NewFreeKey()
+	if err != nil || len(key) != 64 {
+		t.Fatalf("cannot generate a Free shared key: %v", err)
+	}
+	cfg := config.DaggerConfig{
+		Role: "server", Flavor: "xhttp", Free: true, IranIP: "192.0.2.3", Port: 28755,
+		HTTPPath: "/exchange", License: key,
+	}
+	body, err := Build("test-dagger-free", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		PSK   string `json:"psk"`
+		Tuner struct {
+			Mode string `json:"mode"`
+		} `json:"tuner"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil || doc.PSK != key || doc.Tuner.Mode != "off" {
+		t.Fatal("Free configuration lost its shared key or started host tuning")
+	}
+}
+
 func TestDaggerOfficialConfigShapes(t *testing.T) {
 	for _, option := range Options() {
 		for _, role := range []string{"server", "client"} {

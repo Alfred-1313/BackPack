@@ -6,6 +6,8 @@ type DaggerConfig struct {
 	Role string `toml:"role"`
 	// Flavor selects the DaggerConnect transport or Quantum Gaming profile.
 	Flavor string `toml:"flavor"`
+	// Free selects the supplied standalone edition for this tunnel.
+	Free bool `toml:"free,omitempty" json:",omitempty"`
 	// IranIP is the Iran endpoint's public IPv4.
 	IranIP string `toml:"iran_ip"`
 	// KharejIP is the other endpoint's IPv4 for the TUN carrier.
@@ -14,7 +16,7 @@ type DaggerConfig struct {
 	IranIPv6 string `toml:"iran_ipv6"`
 	// Port is the DaggerConnect tunnel port.
 	Port uint16 `toml:"port"`
-	// License is the DaggerConnect PSK issued for the two endpoints.
+	// License holds the issued PSK on licensed builds or the shared key on Free.
 	License string `toml:"license"`
 	// ConnectionPool applies to the dialing side of stream transports.
 	ConnectionPool int `toml:"connection_pool,omitempty"`

@@ -124,6 +124,7 @@ type ShareLink struct {
 	IranIPv6        string `json:"i6,omitempty"`
 	DaggerCipher    string `json:"dci,omitempty"`
 	DaggerUpload    string `json:"dum,omitempty"`
+	DaggerFree      bool   `json:"dfr,omitempty"`
 	TUNPort         uint32 `json:"tp,omitempty"`
 	HealthPort      uint32 `json:"bh,omitempty"`
 	TunnelLanes     int    `json:"bl,omitempty"`

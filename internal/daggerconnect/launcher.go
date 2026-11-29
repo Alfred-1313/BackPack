@@ -3,7 +3,9 @@ package daggerconnect
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,15 +14,44 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/config"
 )
 
 const (
+	FreeVersion     = "v5.0.0-free"
+	FreeSHA256      = "e34c2045b61d35b650fb3c96f1a579c01b7c6fb7c99f418b3146c692399d1892"
+	FreeCorePath    = "/usr/local/lib/backpack/helpers/daggerconnect/" + FreeVersion + "-linux-amd64/DaggerConnect"
 	LauncherVersion = "v1.4.1"
 	launcher        = "/usr/local/lib/backpack/helpers/daggerconnect/" + LauncherVersion + "/DaggerLauncher"
 )
+
+func FreeStatus() error {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		return fmt.Errorf("the supplied DaggerConnect Free core requires Linux amd64")
+	}
+	return checkLauncher(FreeCorePath, launcherRelease{"DaggerConnect", FreeSHA256, 15487184})
+}
+
+func NewFreeKey() (string, error) {
+	var key [32]byte
+	if _, err := rand.Read(key[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(key[:]), nil
+}
+
+func EnsureCore(ctx context.Context, free bool) error {
+	if !free {
+		return Ensure(ctx)
+	}
+	if err := FreeStatus(); err != nil {
+		return fmt.Errorf("DaggerConnect Free core unavailable: %w", err)
+	}
+	return nil
+}
 
 type launcherRelease struct {
 	asset, digest string
@@ -47,7 +78,7 @@ func checkLauncher(path string, release launcherRelease) error {
 		return err
 	}
 	if !st.Mode().IsRegular() || st.Mode().Perm()&0111 == 0 || st.Size() != release.size {
-		return fmt.Errorf("unexpected DaggerLauncher file")
+		return fmt.Errorf("unexpected %s file", release.asset)
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -59,7 +90,7 @@ func checkLauncher(path string, release launcherRelease) error {
 		return err
 	}
 	if fmt.Sprintf("%x", digest.Sum(nil)) != release.digest {
-		return fmt.Errorf("DaggerLauncher checksum mismatch")
+		return fmt.Errorf("%s checksum mismatch", release.asset)
 	}
 	return nil
 }
@@ -114,8 +145,8 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 	if err != nil {
 		return err
 	}
-	if err := Ensure(ctx); err != nil {
-		return fmt.Errorf("official DaggerLauncher is unavailable: %w", err)
+	if err := EnsureCore(ctx, c.Free); err != nil {
+		return err
 	}
 	f, err := os.CreateTemp("", "backpack-dagger-*.json")
 	if err != nil {
@@ -130,10 +161,18 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		return err
 	}
 
-	cmd := exec.CommandContext(ctx, launcher, "-c", f.Name())
+	binary := launcher
+	if c.Free {
+		binary = FreeCorePath
+	}
+	cmd := exec.CommandContext(ctx, binary, "-c", f.Name())
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Env = append(os.Environ(), "DC_CHANNEL=release", "DC_VERSION="+CoreVersion,
-		"DC_SERVER_PUBLIC_IP="+c.IranIP)
+	if c.Free {
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	} else {
+		cmd.Env = append(os.Environ(), "DC_CHANNEL=release", "DC_VERSION="+CoreVersion,
+			"DC_SERVER_PUBLIC_IP="+c.IranIP)
+	}
 	rd, wr := io.Pipe()
 	defer rd.Close()
 	done := make(chan struct{})

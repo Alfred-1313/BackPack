@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/backpack/backpack/internal/daggerconnect"
 )
 
 const connTestResolveWait = 5 * time.Second
@@ -111,7 +113,7 @@ func StartConnTestSuite(o ConnTestOptions, hosts []string) (*ConnTestSuite, stri
 	if len(hosts) == 2 && ctFamily(hosts[0]) == ctFamily(hosts[1]) {
 		return nil, "", errors.New("a two-path test requires one IPv4 and one IPv6 address")
 	}
-	if o.DaggerLicense != "" {
+	if o.DaggerLicense != "" || (o.ExtraTransports && daggerconnect.FreeStatus() == nil) {
 		for _, host := range hosts {
 			if ctFamily(host) == "IPv4" {
 				o.DaggerIPv4 = host

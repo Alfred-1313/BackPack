@@ -59,7 +59,7 @@ func ctDaggerLabel(mode string) string {
 }
 
 func (s *ConnTestIran) daggerSkip(mode string) string {
-	if s.daggerLicense == "" {
+	if !s.daggerFree && s.daggerLicense == "" {
 		return "DaggerConnect license PSK was not provided"
 	}
 	v6 := ctFamily(s.link.Host) == "IPv6"
@@ -68,6 +68,9 @@ func (s *ConnTestIran) daggerSkip(mode string) string {
 			return "DC6 needs an IPv6 test path"
 		}
 		if net.ParseIP(s.daggerIPv4).To4() == nil {
+			if s.daggerFree {
+				return "DC6 also needs Iran's IPv4 address in the test configuration"
+			}
 			return "DC6 also needs Iran's licensed IPv4 address"
 		}
 	} else if v6 {
@@ -129,7 +132,7 @@ func (p *ctHelperProcess) start(ctx context.Context, name string, job ctDaggerJo
 		return err
 	}
 	ctDaggerEnsure.Lock()
-	err := daggerconnect.Ensure(ctx)
+	err := daggerconnect.EnsureCore(ctx, c.Free)
 	ctDaggerEnsure.Unlock()
 	if err != nil {
 		return err
@@ -196,8 +199,15 @@ func ctDaggerTUNAvailable(address string) error {
 func (s *ConnTestIran) setupDagger(ctx context.Context, c *connTestCase, mode string) error {
 	flavor := strings.TrimPrefix(mode, ctDaggerPrefix)
 	cfg := config.DaggerConfig{
-		Role: "server", Flavor: flavor, IranIP: s.link.Host, License: s.daggerLicense,
+		Role: "server", Flavor: flavor, IranIP: s.link.Host, License: s.daggerLicense, Free: s.daggerFree,
 		HTTPHost: "conntest.backpack.invalid", HTTPPath: "/bp-conntest",
+	}
+	if cfg.Free {
+		key, err := daggerconnect.NewFreeKey()
+		if err != nil {
+			return err
+		}
+		cfg.License = key
 	}
 	if flavor == "dc6" {
 		cfg.IranIP, cfg.IranIPv6 = s.daggerIPv4, s.link.Host

@@ -55,12 +55,16 @@ func TestConnectionTestListsQuantumWithOrWithoutLicense(t *testing.T) {
 	connTestReverse, connTestDirect = nil, nil
 	defer func() { connTestReverse, connTestDirect = reverse, direct }()
 
+	freeInstalled := daggerconnect.FreeStatus() == nil
 	for _, license := range []string{"", "fixture-psk"} {
 		s, _, err := StartConnTestIran(ConnTestOptions{
 			Host: "127.0.0.1", ExtraTransports: true, DaggerLicense: license,
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if s.daggerFree != (freeInstalled && license == "") {
+			t.Error("unexpected DaggerConnect core for the test")
 		}
 		rows := map[string]string{}
 		for _, c := range s.cases {
@@ -75,7 +79,7 @@ func TestConnectionTestListsQuantumWithOrWithoutLicense(t *testing.T) {
 				if !strings.Contains(reason, "root") {
 					t.Errorf("%s should explain its root requirement: %q", tr, reason)
 				}
-			case license == "":
+			case license == "" && !freeInstalled:
 				if !strings.Contains(reason, "license") {
 					t.Errorf("%s should ask for a license: %q", tr, reason)
 				}
@@ -98,6 +102,11 @@ func TestDaggerRowsExplainMissingLicenseAndWrongPath(t *testing.T) {
 	if reason := test.daggerSkip(ctDaggerPrefix + "nova"); !strings.Contains(reason, "license") {
 		t.Errorf("unexpected skip reason: %q", reason)
 	}
+	test.daggerFree = true
+	if reason := test.daggerSkip(ctDaggerPrefix + "nova"); reason != "" {
+		t.Errorf("Free must not require a license: %q", reason)
+	}
+	test.daggerFree = false
 	test.daggerLicense = "test-credential"
 	if reason := test.daggerSkip(ctDaggerPrefix + "nova"); reason != "" {
 		t.Errorf("unexpected IPv4 skip: %q", reason)

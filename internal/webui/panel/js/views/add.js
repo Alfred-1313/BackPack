@@ -1696,9 +1696,9 @@ export function addView(ctx, replaceName = '') {
           return input;
         };
         add('name', 'Tunnel name', ['tun']);
-        const license = add('license', 'DaggerConnect license PSK', null, {
-          type: 'password', maxlength: 4096, required: true, spellcheck: 'false', autocomplete: 'new-password',
-        }, 'Enter the license issued by DaggerConnect. The private Setup command pairs the two servers.');
+        const license = add('license', 'DaggerConnect license PSK (optional)', null, {
+          type: 'password', maxlength: 4096, spellcheck: 'false', autocomplete: 'new-password',
+        }, 'Leave blank to use DaggerConnect Free. BackPack generates the shared key for the Setup link.');
         const show = el('button', { type: 'button', class: 'mini3', text: 'Show', 'aria-controls': license.id });
         const secret = el('div', { class: 'withb' });
         license.before(secret);

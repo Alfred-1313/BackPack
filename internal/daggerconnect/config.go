@@ -116,6 +116,9 @@ func Build(name string, c config.DaggerConfig) ([]byte, error) {
 		return nil, fmt.Errorf("the DaggerConnect port must be between 1 and 65535")
 	}
 	if c.License == "" || len(c.License) > 4096 || strings.ContainsAny(c.License, "\x00\r\n") {
+		if c.Free {
+			return nil, fmt.Errorf("DaggerConnect Free requires a shared key")
+		}
 		return nil, fmt.Errorf("enter the DaggerConnect license PSK")
 	}
 	if err := checkIP(c.IranIP, 4, "Iran"); err != nil {
@@ -139,6 +142,9 @@ func Build(name string, c config.DaggerConfig) ([]byte, error) {
 	profile := fmt.Sprintf("bp-%x", sha256.Sum256([]byte(name)))[:19]
 	entry := map[string]any{"transport": tr}
 	doc := map[string]any{"mode": c.Role, "transport": tr, "psk": c.License, "log_level": "info", "profile_id": profile}
+	if c.Free {
+		doc["tuner"] = map[string]any{"mode": "off"}
+	}
 	switch tr {
 	case "quantum":
 		mtu, cipher := c.QuantumMTU, c.QuantumCipher

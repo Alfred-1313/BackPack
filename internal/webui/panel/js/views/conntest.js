@@ -161,7 +161,7 @@ function startPane(v) {
     <label class="tl-f ct-field" id="ctDaggerField" ${scope === 'spoof' ? 'hidden' : ''}><span>DaggerConnect license PSK (optional)</span>
       <input id="ctDaggerLicense" type="password" maxlength="4096" autocomplete="off" spellcheck="false"
         aria-describedby="ctDaggerLicenseHint">
-      <small id="ctDaggerLicenseHint">Used for the transports that run the official Dagger core, including the Quantum Gaming profile.</small>
+      <small id="ctDaggerLicenseHint">Leave blank to use DaggerConnect Free when installed.</small>
     </label>
     ${v.root ? '' : `<div class="tl-note wr">Run as root to include Direct, Spoof, and PCK.</div>`}
     <span class="sp"></span>

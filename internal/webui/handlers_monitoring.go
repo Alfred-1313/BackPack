@@ -83,7 +83,9 @@ func relayEngineChecks(parent context.Context) []healthRow {
 	dagger := healthRow{Group: group, Name: "DaggerConnect", Level: "ok",
 		Version: daggerconnect.CoreVersion,
 		Detail:  "Configured core version. Official launcher " + daggerconnect.LauncherVersion + " verified."}
-	if err := daggerconnect.LauncherStatus(); err != nil {
+	if daggerconnect.FreeStatus() == nil {
+		dagger.Version, dagger.Detail = daggerconnect.FreeVersion, "Verified supplied Free core · 30 Mbit/s"
+	} else if err := daggerconnect.LauncherStatus(); err != nil {
 		dagger.Level, dagger.Version, dagger.Detail = "fail", "", "Official launcher missing or unusable"
 		if !os.IsNotExist(err) {
 			dagger.Detail += ". " + err.Error()
