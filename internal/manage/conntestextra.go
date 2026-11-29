@@ -714,8 +714,7 @@ func (s *ConnTestIran) cleanupLocalExtras(rows []ConnTestResult, report func(int
 	removals.Wait()
 }
 
-// Rebuild a helper that was cleaned up after stability. Run both speed
-// passes before returning its slot.
+// Rebuild a helper that was cleaned up after stability to measure bandwidth.
 func (s *ConnTestIran) speedRebuiltExtra(ctx context.Context, c *connTestCase) (ctSpeedResult, error) {
 	if c.localStarted || c.peerStarted {
 		return ctSpeedResult{}, errors.New("the previous temporary tunnel was not fully removed")
@@ -724,10 +723,5 @@ func (s *ConnTestIran) speedRebuiltExtra(ctx context.Context, c *connTestCase) (
 	if err := s.setupExtra(ctx, c, strings.TrimPrefix(c.tr, ctOmniPrefix)); err != nil {
 		return ctSpeedResult{}, err
 	}
-	dial := func() (net.Conn, error) { return ctDial(ctx, c, s.link.L3) }
-	speed, err := ctSpeed(ctx, dial)
-	if err == nil {
-		speed = ctSpeedAgain(ctx, dial, speed)
-	}
-	return speed, err
+	return ctSpeed(ctx, func() (net.Conn, error) { return ctDial(ctx, c, s.link.L3) })
 }

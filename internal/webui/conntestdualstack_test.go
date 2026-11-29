@@ -8,7 +8,38 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/backpack/backpack/internal/manage"
 )
+
+func TestConnectionTestFinishesWithoutReturningToJoin(t *testing.T) {
+	first := manage.ConnTestPath{Host: "192.0.2.1", State: ctRunning, Started: 12}
+	second := manage.ConnTestPath{Host: "2001:db8::2", State: ctWaiting}
+	v := conntestView{State: ctWaiting, Deadline: 31}
+	v.applyPaths([]manage.ConnTestPath{first, second}, time.Minute, true)
+	if v.State != ctRunning || v.Deadline != 0 {
+		t.Fatalf("first path should leave the join phase: %+v", v)
+	}
+
+	first.State = ctFinished
+	v.applyPaths([]manage.ConnTestPath{first, second}, time.Minute, true)
+	if v.State != ctWaiting || v.Deadline == 0 {
+		t.Fatalf("the explicitly selected second path should get a join window: %+v", v)
+	}
+	v.Deadline = 97
+	v.applyPaths([]manage.ConnTestPath{first, second}, time.Minute, true)
+	if v.Deadline != 97 {
+		t.Fatal("a progress update extended the join window")
+	}
+
+	second.State = ctFinished
+	second.Rows = []manage.ConnTestResult{{Transport: "tcp", OK: 60, Total: 60}}
+	v.applyPaths([]manage.ConnTestPath{first, second}, time.Minute, true)
+	if v.State != ctFinishing || v.Deadline != 0 || v.Paths[1].Rows[0].OK != 60 || !conntestBusy(v.State) {
+		t.Fatalf("results must stay visible while waiting for final acknowledgement: %+v", v)
+	}
+}
 
 func TestConnectionTestStopStaysBusyUntilCleanupFinishes(t *testing.T) {
 	for _, state := range []string{ctStarting, ctWaiting, ctRunning} {

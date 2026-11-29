@@ -137,12 +137,8 @@ func ctStatusLabel(r ConnTestResult) string {
 		return "Waiting"
 	case "speed":
 		return "Speed test"
-	case ctPhaseSecond:
-		return "Speed retest"
 	case "speed-queued":
 		return "Speed queued"
-	case ctPhaseAgain:
-		return "Retest queued"
 	case ctPhaseTransportQueued:
 		return "Queued"
 	case ctPhaseStabilityReady:
@@ -252,11 +248,7 @@ func ctStageRows(rows []ConnTestResult, kind string) []ConnTestResult {
 }
 
 func ctSpeedPhase(phase string) bool {
-	switch phase {
-	case "speed-queued", "speed", ctPhaseAgain, ctPhaseSecond:
-		return true
-	}
-	return false
+	return phase == "speed-queued" || phase == "speed"
 }
 
 func ctHTTPSNotes(out io.Writer, results []ConnTestResult) {

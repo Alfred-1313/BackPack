@@ -173,7 +173,7 @@ func TestConnTestManagedNamesKeepColumnsAligned(t *testing.T) {
 		}
 	}
 	header := ctTableHeader("PROGRESS")
-	for _, r := range append(rows, ConnTestResult{Kind: "direct", Transport: "omni-ws", Status: ctTesting, Phase: ctPhaseAgain, Tried: 60, OK: 60}) {
+	for _, r := range append(rows, ConnTestResult{Kind: "direct", Transport: "omni-ws", Status: ctTesting, Phase: "speed-queued", Tried: 60, OK: 60}) {
 		line := ctRow(r)
 		if strings.Index(line, ctStatusLabel(r)) != strings.Index(header, "STATUS") ||
 			strings.IndexAny(line, "▰▱") != strings.Index(header, "PROGRESS") ||
@@ -228,8 +228,7 @@ func TestLiveRowDistinguishesSetupAndSpeedQueues(t *testing.T) {
 		{ctPhaseEchoRetry, 0, "Retry pending", "—", "—"},
 		{ctPhaseTransportEcho, 9, "Testing", "9/60", " 15%"},
 		{"speed-queued", 60, "Speed queued", "60/60", "100%"},
-		{ctPhaseAgain, 60, "Retest queued", "60/60", "100%"},
-		{ctPhaseSecond, 60, "Speed retest", "60/60", "100%"},
+		{"speed", 60, "Speed test", "60/60", "100%"},
 	} {
 		r := ConnTestResult{Kind: "direct", Transport: "gre", Status: ctTesting, Phase: tc.phase, Total: 60, Tried: tc.count, OK: tc.count}
 		if got := ctRow(r); !strings.Contains(got, tc.label) || !strings.Contains(got, tc.echoes) || !strings.HasSuffix(got, tc.progress) {

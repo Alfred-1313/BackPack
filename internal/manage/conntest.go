@@ -1314,7 +1314,6 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 
 	// Stability probes finish before any bandwidth test starts. Heavy traffic
 	// must not change another tunnel's loss/RTT or share its speed measurement.
-	speeds := map[int]ctSpeedResult{}
 	for i, c := range s.cases {
 		r := results[i]
 		if r.Phase != "speed-queued" {
@@ -1342,44 +1341,12 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 			r.Status, r.Detail = ctUnstable, "speed test failed ("+ctShortErr(err)+")"
 		} else {
 			ctPutSpeed(&r, speed)
-			if !rebuildHelper {
-				speeds[i] = speed
-			}
 		}
 		reportRow(i, r)
 		if rebuildHelper && ctx.Err() == nil {
 			s.cleanupExtra(ctx, c, r, func(row ConnTestResult) { reportRow(i, row) })
 		}
 	}
-	// A second pass in the opposite order, each tunnel keeping its better
-	// figures. One pass does not give every tunnel the same path: the first
-	// has it fresh, the last runs after minutes of load, when a provider's
-	// burst allowance or a shaper's patience may be spent. In reverse the
-	// last goes first, so no figure rests on its place in the queue.
-	if len(speeds) > 1 {
-		for i := range speeds {
-			r := results[i]
-			r.Phase = ctPhaseAgain
-			reportRow(i, r)
-		}
-		for i := len(s.cases) - 1; i >= 0; i-- {
-			first, ok := speeds[i]
-			if !ok {
-				continue
-			}
-			c, r := s.cases[i], results[i]
-			if ctx.Err() != nil {
-				r.Phase = ""
-				reportRow(i, r)
-				continue
-			}
-			r.Phase, r.Detail = ctPhaseSecond, "second pass, in reverse order"
-			reportRow(i, r)
-			ctPutSpeed(&r, ctSpeedAgain(ctx, func() (net.Conn, error) { return ctDial(ctx, c, s.link.L3) }, first))
-			reportRow(i, r)
-		}
-	}
-
 	var cleanup sync.WaitGroup
 	cleanup.Go(s.closeTestEngines)
 	if ctx.Err() == nil {
@@ -1460,10 +1427,7 @@ func (s *ConnTestIran) runStability(ctx context.Context, kharej string, workers 
 
 // A row's phases in the second speed pass: measured once and waiting for it,
 // with the first pass's figures already in it, then being measured again.
-const (
-	ctPhaseAgain  = "speed-again"
-	ctPhaseSecond = "speed-second"
-)
+const ()
 
 // ctPutSpeed writes a passed speed test into its row.
 func ctPutSpeed(r *ConnTestResult, speed ctSpeedResult) {

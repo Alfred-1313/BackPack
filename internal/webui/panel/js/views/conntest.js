@@ -25,7 +25,7 @@ const PRESETS = [
 ];
 
 const STOPPABLE = ['starting', 'waiting', 'running'];
-const ACTIVE = [...STOPPABLE, 'stopping'];
+const ACTIVE = [...STOPPABLE, 'finishing', 'stopping'];
 const KINDS = [
   { k: 'reverse', label: 'Reverse', note: 'kharej dials in' },
   { k: 'direct', label: 'Direct', note: 'Iran dials out · layer 3' },
@@ -48,7 +48,7 @@ const phase = v => v.state || 'idle';
 const now = () => Math.floor(Date.now() / 1000);
 const JOIN = 15 * 60;
 
-const stepOf = st => (st === 'done' ? 3 : st === 'running' || st === 'stopping' ? 2 : st === 'waiting' || st === 'starting' ? 1 : 0);
+const stepOf = st => (st === 'done' || st === 'finishing' ? 3 : st === 'running' || st === 'stopping' ? 2 : st === 'waiting' || st === 'starting' ? 1 : 0);
 
 let preset = 'turbo';
 let pathMode = '';
@@ -125,7 +125,7 @@ function startPane(v) {
   const addresses = v.addresses || [];
   const v4 = addresses.filter(a => a.family === 'IPv4');
   const v6 = addresses.filter(a => a.family === 'IPv6');
-  if (!pathMode) pathMode = v4.length && v6.length ? 'both' : v6.length ? 'ipv6' : v4.length ? 'ipv4' : 'manual';
+  if (!pathMode) pathMode = v4.length ? 'ipv4' : v6.length ? 'ipv6' : 'manual';
   const addressField = (family, items) => `<label class="tl-f ct-field"><span>${family} address</span>
     <input id="ct${family}" type="text" list="ct${family}Options" value="${esc(items[0]?.host || '')}" placeholder="${family} IP or hostname" autocomplete="off" spellcheck="false">
     <datalist id="ct${family}Options">${items.map(a => `<option value="${esc(a.host)}">${esc(a.interface || '')}</option>`).join('')}</datalist></label>`;
@@ -208,8 +208,7 @@ function settled(v) {
   const live = (v.rows || []).filter(r => r.status !== 'skipped');
   const waiting = live.filter(r => r.phase === 'transport-queued').length;
   const queue = waiting ? ` ${waiting} transport checks queued.` : '';
-  const speed = live.find(r => r.phase === 'speed' || r.phase === 'speed-second');
-  if (speed?.phase === 'speed-second') return `Second speed pass on ${speed.name}.${queue}`;
+  const speed = live.find(r => r.phase === 'speed');
   if (speed) return `Measuring download and upload on ${speed.name}.${queue}`;
   const checking = live.filter(r => r.phase === 'transport-echo' || (r.status === 'testing' && !r.phase && r.tried > 0)).length;
   const preparing = live.filter(r => ['transport-setup', 'transport-connect'].includes(r.phase)).length;
@@ -236,7 +235,7 @@ function bestPane(v) {
   const finished = v.finished ? new Date(v.finished * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
   const foot = `<span class="sp"></span>
     <div class="ct-foot"><span class="tl-meta">Tested with <b>${esc(title(v.preset))}</b>${finished ? ` · ${finished}` : ''}</span>
-      ${v.suiteActive ? '<span class="tl-meta">Other IP path in progress</span>' : `<button class="tl-btn solid" id="ctNew">${ICON.again}Test again</button>`}</div>`;
+      ${v.suiteActive ? `<span class="tl-meta">${esc(v.suiteActive)}</span>` : `<button class="tl-btn solid" id="ctNew">${ICON.again}Test again</button>`}</div>`;
   if (!b || !b.tr) {
     if (v.scope === 'spoof') {
       const passed = (v.rows || []).filter(row => row.kind === 'spoof' && row.status === 'ok').length;
@@ -305,8 +304,8 @@ function endPane(v) {
 const tone = st => ({ ok: 'ok', unstable: 'wr', down: 'er', skipped: 'sk', stopped: 'sk' }[st] || 'run');
 const rowPhase = {
   'stage-queued': 'Awaiting stage',
-  speed: 'Speed test', 'speed-second': 'Speed retest', 'speed-queued': 'Awaiting speed',
-  'speed-again': 'Awaiting speed retest', 'transport-queued': 'Awaiting setup', 'transport-initial': 'First echo',
+  speed: 'Speed test', 'speed-queued': 'Awaiting speed',
+  'transport-queued': 'Awaiting setup', 'transport-initial': 'First echo',
   'stability-ready': 'Ready', 'transport-verified': 'First echo OK', 'transport-retry': 'Retry pending', 'transport-setup': 'Setting up',
   'transport-connect': 'Connecting', 'transport-echo': 'Checking echoes', 'transport-cleanup': 'Cleaning up',
 };
@@ -349,7 +348,7 @@ function fillRow(n, r) {
   badge.hidden = !source;
   badge.textContent = source || '';
   const sm = n.querySelector('.nm small');
-  sm.textContent = r.detail || (r.uploadMbps ? 'max: best second of both passes' : '');
+  sm.textContent = r.detail || (r.uploadMbps ? 'max: fastest one-second interval' : '');
   sm.title = r.detail || '';
   n.querySelector('.bar i').style.setProperty('--w', (share * 100).toFixed(1) + '%');
   const showCount = r.status !== 'skipped' && (!waiting || attempts > 0);
@@ -540,7 +539,7 @@ export function connTestView(ctx) {
   const paint = v => {
     last = v;
     const st = phase(v);
-    stateEl.textContent = { idle: 'Ready', starting: 'Starting', waiting: 'Waiting', running: 'Testing',
+    stateEl.textContent = { idle: 'Ready', starting: 'Starting', waiting: 'Waiting', running: 'Testing', finishing: 'Finalizing results',
       stopping: 'Stopping', done: 'Finished', failed: 'Failed', stopped: 'Stopped' }[st] || st;
     stateEl.className = 'cnt ' + (ACTIVE.includes(st) ? 'live' : st === 'done' ? 'ok' : st === 'failed' ? 'er' : '');
     dockDot(st);
@@ -561,7 +560,10 @@ export function connTestView(ctx) {
     const p = !fresh && !['idle','starting'].includes(st) ? paths[at] : null;
     const detail = p ? { ...v, ...p, state: phase(p) === 'unavailable' ? 'failed' : p.state, ran: p.started, best: p.best?.tr ? p.best : null } : v;
     if (st === 'stopping') detail.state = st;
-    if (STOPPABLE.includes(st) && p && phase(p) === 'done') detail.suiteActive = true;
+    if (p && phase(p) === 'done') {
+      if (st === 'finishing') detail.suiteActive = 'Finalizing results…';
+      else if (STOPPABLE.includes(st)) detail.suiteActive = 'Other IP path in progress';
+    }
     paintLeft(detail, phase(detail));
     paintRight(detail, phase(detail));
   };
@@ -670,10 +672,15 @@ export function connTestView(ctx) {
       }
       b.disabled = true;
       b.innerHTML = `${ICON.play}Starting…`;
+      pollGeneration++;
       try {
-        fresh = false; selectedPath = -1;
-        paint(await api.connTestStart({ host, preset, path: pathMode, ipv4, ipv6, daggerLicense,
-          scope, measurement: scope === 'spoof' ? 'latency' : measurement, ...protocols }));
+        const v = await api.connTestStart({ host, preset, path: pathMode, ipv4, ipv6, daggerLicense,
+          scope, measurement: scope === 'spoof' ? 'latency' : measurement, ...protocols });
+        pollGeneration++;
+        if (alive) {
+          fresh = false; selectedPath = -1;
+          paint(v);
+        }
         schedule();
       } catch (e) { oops(e); b.disabled = false; b.innerHTML = `${ICON.play}Start the test`; }
       return;

@@ -27,14 +27,15 @@ import (
 
 // conntestState is where a test is.
 const (
-	ctIdle     = "idle"
-	ctStarting = "starting"
-	ctWaiting  = "waiting" // for the kharej to check in
-	ctRunning  = "running"
-	ctStopping = "stopping"
-	ctFinished = "done"
-	ctFailed   = "failed"
-	ctStopped  = "stopped"
+	ctIdle      = "idle"
+	ctStarting  = "starting"
+	ctWaiting   = "waiting" // for the kharej to check in
+	ctRunning   = "running"
+	ctFinishing = "finishing" // measurements ended, waiting for the result acknowledgement
+	ctStopping  = "stopping"
+	ctFinished  = "done"
+	ctFailed    = "failed"
+	ctStopped   = "stopped"
 )
 
 // conntestRow is one tunnel under test, as the browser draws it.
@@ -135,7 +136,7 @@ func (c *conntestRunner) busy() bool {
 
 func conntestBusy(state string) bool {
 	switch state {
-	case ctStarting, ctWaiting, ctRunning, ctStopping:
+	case ctStarting, ctWaiting, ctRunning, ctFinishing, ctStopping:
 		return true
 	}
 	return false
@@ -181,6 +182,50 @@ func rowOf(r manage.ConnTestResult) conntestRow {
 	}
 }
 
+func (v *conntestView) applyPaths(paths []manage.ConnTestPath, estimate time.Duration, latencyOnly bool) {
+	v.Paths = make([]conntestPath, 0, len(paths))
+	active := -1
+	waiting := false
+	for i, p := range paths {
+		item := conntestPath{Host: p.Host, Family: p.Family, State: p.State, Error: p.Error, Kharej: p.Kharej, Best: p.Best, Started: p.Started}
+		if v.State == ctStopping && (p.State == ctRunning || p.State == ctWaiting) {
+			item.State = ctStopping
+		}
+		for _, r := range p.Rows {
+			item.Rows = append(item.Rows, rowOf(r))
+		}
+		v.Paths = append(v.Paths, item)
+		if p.State == ctRunning {
+			active = i
+		}
+		waiting = waiting || p.State == ctWaiting
+	}
+	if active >= 0 {
+		p := v.Paths[active]
+		v.Host, v.Kharej, v.Rows = p.Host, p.Kharej, append([]conntestRow(nil), p.Rows...)
+		if v.State == ctStopping {
+			return
+		}
+		v.State, v.Deadline = ctRunning, 0
+		v.Ran = p.Started
+		v.Ends = time.Unix(p.Started, 0).Add(estimate).Unix()
+		if !latencyOnly {
+			if left := manage.ConnTestTimeLeft(paths[active].Rows); left > 0 {
+				v.Ends = time.Now().Add(left + 15*time.Second).Unix()
+			}
+		}
+	} else if v.State != ctStopping {
+		if waiting {
+			if v.State != ctWaiting || v.Deadline == 0 {
+				v.Deadline = time.Now().Add(manage.ConnTestJoinWait()).Unix()
+			}
+			v.State = ctWaiting
+			return
+		}
+		v.State, v.Deadline = ctFinishing, 0
+	}
+}
+
 // start begins a test in the background and returns once the test tunnels are
 // up and the link exists, or they could not be started.
 func (c *conntestRunner) start(parent context.Context, hosts []string, scope string, options manage.ConnTestOptions) error {
@@ -222,39 +267,7 @@ func (c *conntestRunner) start(parent context.Context, hosts []string, scope str
 		defer cancel()
 		paths := suite.Run(ctx, func(paths []manage.ConnTestPath) {
 			c.update(func(v *conntestView) {
-				v.Paths = nil
-				active := -1
-				for i, p := range paths {
-					item := conntestPath{Host: p.Host, Family: p.Family, State: p.State, Error: p.Error, Kharej: p.Kharej, Best: p.Best, Started: p.Started}
-					if v.State == ctStopping && (p.State == ctRunning || p.State == ctWaiting) {
-						item.State = ctStopping
-					}
-					for _, r := range p.Rows {
-						item.Rows = append(item.Rows, rowOf(r))
-					}
-					v.Paths = append(v.Paths, item)
-					if p.State == "running" {
-						active = i
-					}
-				}
-				if active >= 0 {
-					p := v.Paths[active]
-					v.Host, v.Kharej, v.Rows = p.Host, p.Kharej, append([]conntestRow(nil), p.Rows...)
-					if v.State == ctStopping {
-						return
-					}
-					v.State = ctRunning
-					v.Ran = p.Started
-					v.Ends = time.Unix(p.Started, 0).Add(estimate).Unix()
-					if !options.LatencyOnly {
-						if left := manage.ConnTestTimeLeft(paths[active].Rows); left > 0 {
-							v.Ends = time.Now().Add(left + 15*time.Second).Unix()
-						}
-					}
-				} else if v.State != ctStopping {
-					v.State = ctWaiting
-					v.Deadline = time.Now().Add(manage.ConnTestJoinWait()).Unix()
-				}
+				v.applyPaths(paths, estimate, options.LatencyOnly)
 			})
 		})
 		suite.Close()

@@ -58,11 +58,10 @@ func ConnTestEstimate(o ConnTestOptions) time.Duration {
 	return estimate
 }
 
-// ConnTestSpeedTime estimates the serial speed phase for healthy tunnels:
-// both directions at every connection count, then both once more in the
-// second pass.
+// ConnTestSpeedTime estimates one measurement in each direction at every
+// configured connection count, for each healthy tunnel.
 func ConnTestSpeedTime(tunnels int) time.Duration {
-	return time.Duration(tunnels) * (ctSpeedFirstPass() + ctSpeedSecondPass())
+	return time.Duration(tunnels) * (time.Duration(2*len(ctSpeedStages))*(ctSpeedWarmup+ctSpeedMaximum) + time.Second)
 }
 
 // ConnTestSpeedLeft estimates what is left of the speed phase from the rows'
@@ -73,13 +72,10 @@ func ConnTestSpeedLeft(phases []string) time.Duration {
 	for _, p := range phases {
 		switch p {
 		case "speed-queued":
-			left += ctSpeedFirstPass() + ctSpeedSecondPass()
+			left += ConnTestSpeedTime(1)
 		case "speed":
 			started = true
-			left += ctSpeedFirstPass() + ctSpeedSecondPass()
-		case ctPhaseAgain, ctPhaseSecond:
-			started = true
-			left += ctSpeedSecondPass()
+			left += ConnTestSpeedTime(1)
 		}
 	}
 	if !started {
@@ -117,9 +113,6 @@ func ConnTestTimeLeft(rows []ConnTestResult) time.Duration {
 		case "speed":
 			helpers += ConnTestSpeedTime(1)
 			active = true
-		case ctPhaseSecond:
-			helpers += ctSpeedSecondPass()
-			active = true
 		case ctPhaseTransportCleanup:
 			helpers += 40 * time.Second
 			active = true
@@ -146,16 +139,6 @@ func ConnTestTimeLeft(rows []ConnTestResult) time.Duration {
 	}
 	return left + helpers
 }
-
-// ConnTestSpeedPhase is a phase in which a row is being measured, in either
-// pass.
-func ConnTestSpeedPhase(phase string) bool { return phase == "speed" || phase == ctPhaseSecond }
-
-func ctSpeedFirstPass() time.Duration {
-	return time.Duration(2*len(ctSpeedStages))*(ctSpeedWarmup+ctSpeedMaximum) + time.Second
-}
-
-func ctSpeedSecondPass() time.Duration { return 2*(ctSpeedWarmup+ctSpeedMaximum) + time.Second }
 
 // ConnTestName is a tested transport's name as the menus print it: "TCP MUX",
 // "KCP FEC", "Iran→Kharej".

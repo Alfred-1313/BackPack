@@ -224,6 +224,13 @@ func TestBothFamiliesCarryRealTrafficThroughOneLinkInSequence(t *testing.T) {
 	go func() { p, e := runConnTestSuiteKharej(ctx, a.Routes, io.Discard, nil); peer <- response{p, e} }()
 	advanced := false
 	paths := suite.Run(ctx, func(paths []ConnTestPath) {
+		for _, path := range paths {
+			for _, row := range path.Rows {
+				if row.Phase == "speed-again" || row.Phase == "speed-second" {
+					t.Errorf("%s scheduled a second bandwidth test for %s", path.Family, row.Transport)
+				}
+			}
+		}
 		if paths[1].State == "running" {
 			advanced = true
 			if paths[0].State != "done" {
