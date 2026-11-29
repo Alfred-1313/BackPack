@@ -186,8 +186,8 @@ OMNI_REVISION=acf4e6e5bacc4aa841320e39cff4b51e3f2a9eec
 
 helpers_validate() {
   [[ -z "${BP_HELPERS:-}" ]] && return 0
-  if ! [[ "$BP_HELPERS" =~ ^((naive|xray|gost|gost-v2|omni|anytls|dagger-free),)*(naive|xray|gost|gost-v2|omni|anytls|dagger-free)$ ]]; then
-    err 'BP_HELPERS accepts a comma-separated list of naive, xray, gost, gost-v2, omni, anytls and dagger-free'
+  if ! [[ "$BP_HELPERS" =~ ^((naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul),)*(naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul)$ ]]; then
+    err 'BP_HELPERS accepts a comma-separated list of naive, xray, gost, gost-v2, omni, anytls, dagger-free and backhaul'
     return 2
   fi
 }
@@ -263,6 +263,7 @@ helper_present() (
     easytier)
       executable_file "/usr/local/lib/backpack/helpers/easytier/v2.6.4-$ARCH/easytier-core"
       ;;
+    backhaul) "$BIN_PATH" backhaul installed >/dev/null 2>&1 ;;
     dagger-free) "$BIN_PATH" daggerconnect installed >/dev/null 2>&1 ;;
     omni)
       if "$BIN_PATH" omni installed >/dev/null 2>&1; then return 0; fi
@@ -348,6 +349,11 @@ helper_requested() {
     daggerconnect)
       [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
         helper_platform_supported "$1" ;;
+    backhaul)
+      [[ "$list" == *,backhaul,* ]] ||
+        { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 && "$ARCH" == amd64 ]] &&
+          "$BIN_PATH" backhaul supported >/dev/null 2>&1; }
+      ;;
     dagger-free)
       [[ "$list" == *,dagger-free,* ]] ||
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
@@ -366,6 +372,10 @@ helper_requested() {
 install_requested_helper() {
   local tool="$1"
   helper_platform_supported "$tool" || { err "${report_names[$tool]} is unsupported on $(uname -s)/$ARCH"; return 1; }
+  if [[ "$tool" == backhaul ]]; then
+    "$BIN_PATH" backhaul install
+    return
+  fi
   if [[ "$tool" == dagger-free ]]; then
     "$BIN_PATH" daggerconnect install
     return
@@ -400,8 +410,8 @@ install_requested_helper() {
 }
 
 install_helpers() {
-  local tool pid omni_version dagger_version failed=0
-  for tool in "${report_order[@]:2}"; do
+  local tool pid omni_version dagger_version backhaul_version failed=0
+  for tool in "${report_order[@]:1}"; do
     if helper_requested "$tool"; then
       info "Checking ${report_names[$tool]}..."
       # A separate job preserves errexit in the helper installer while wait
@@ -422,11 +432,17 @@ install_helpers() {
       report_status[$tool]=Present
     else
       case "$tool" in
-        matrix|easytier|daggerconnect|dagger-free) report_status[$tool]='On demand' ;;
+        matrix|easytier|daggerconnect|dagger-free|backhaul) report_status[$tool]='On demand' ;;
         *) report_status[$tool]='Not selected' ;;
       esac
     fi
   done
+  if [[ "${report_status[backhaul]}" == Ready || "${report_status[backhaul]}" == Present ]] &&
+     backhaul_version="$("$BIN_PATH" backhaul installed 2>/dev/null)"; then
+    report_detail[backhaul]="$backhaul_version"
+  elif [[ "${report_status[backhaul]}" == 'On demand' && "$ARCH" == amd64 ]]; then
+    report_detail[backhaul]='Signed releases from Alfred-1313/Backhaul.'
+  fi
   if [[ "${report_status[daggerconnect]}" == Ready || "${report_status[daggerconnect]}" == Present ]]; then
     report_detail[daggerconnect]='Official launcher ready. Licensed core loads on first use.'
   fi

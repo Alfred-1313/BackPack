@@ -181,6 +181,9 @@ export const waterWallCoreUpdate = version => post('/api/waterwall/core', { vers
 export const omniUpdateCheck = () => get('/api/omni/update');
 export const omniCoreStatus = (id = '') => get('/api/omni/core?id=' + encodeURIComponent(id));
 export const omniCoreUpdate = version => post('/api/omni/core', { version });
+export const backhaulUpdateCheck = () => get('/api/backhaul/update');
+export const backhaulCoreStatus = id => get('/api/backhaul/core' + (id ? '?id=' + encodeURIComponent(id) : ''));
+export const backhaulCoreUpdate = version => post('/api/backhaul/core', { version });
 export const daggerUpdateCheck = () => get('/api/dagger/update');
 export const daggerCoreStatus = (id = '') => get('/api/dagger/core?id=' + encodeURIComponent(id));
 export const daggerCoreUpdate = version => post('/api/dagger/core', { version });

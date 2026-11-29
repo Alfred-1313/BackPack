@@ -136,7 +136,7 @@ export function healthView(ctx) {
         body.querySelector('[data-core="xray"]')?.addEventListener('click', ev => {
           xrayCoreDialog(ev.currentTarget.dataset.version, load);
         });
-        for (const core of ['waterwall', 'omni', 'dagger']) {
+        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul']) {
           body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
         }
         /* The footer counted the preview's own example run. */
@@ -284,6 +284,11 @@ function releaseCoreDialog(reload, core) {
       name: 'OmniTunnel', source: 'Alfred-1313/OmniTunnel',
       restartNote: 'New OmniTunnel tunnels use this release. Existing services keep the release they were created with.',
       releases: api.omniUpdateCheck, coreStatus: api.omniCoreStatus, update: api.omniCoreUpdate,
+    },
+    backhaul: {
+      name: 'Backhaul', source: 'Alfred-1313/Backhaul',
+      restartNote: 'Backhaul tunnels use this release the next time they start.',
+      releases: api.backhaulUpdateCheck, coreStatus: api.backhaulCoreStatus, update: api.backhaulCoreUpdate,
     },
     dagger: {
       name: 'DaggerConnect Free', source: 'Alfred-1313/DaggerConnect',

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/control"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/omni"
@@ -63,6 +64,24 @@ func (s *server) handleDaggerUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleDaggerCore(w http.ResponseWriter, r *http.Request) {
 	s.serveReleaseCore(w, r, daggerCore)
+}
+
+var backhaulCore = releaseCore{
+	name: "Backhaul", repo: backhaulpremium.Repository, jobKind: "backhaul-core",
+	check: func(ctx context.Context) (releaseCoreCheck, error) {
+		c, err := backhaulpremium.CheckUpdate(ctx)
+		return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset, NeedsInstall: c.NeedsInstall}, err
+	},
+	command: backhaulpremium.UpdateCommand,
+	install: backhaulpremium.InstallUpdate,
+}
+
+func (s *server) handleBackhaulUpdate(w http.ResponseWriter, r *http.Request) {
+	serveReleaseCoreCheck(w, r, backhaulCore)
+}
+
+func (s *server) handleBackhaulCore(w http.ResponseWriter, r *http.Request) {
+	s.serveReleaseCore(w, r, backhaulCore)
 }
 
 func serveReleaseCoreCheck(w http.ResponseWriter, r *http.Request, core releaseCore) {

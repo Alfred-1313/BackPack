@@ -53,19 +53,31 @@ func BinaryStatus() error {
 	return err
 }
 
-// InstalledCore reports the provenance of the executable selected at runtime.
-func InstalledCore() (source string, err error) {
-	path, err := verifiedBinary()
+// InstalledVersion reports the release selected at runtime and its source.
+func InstalledVersion() (version, source string, err error) {
+	if tag := repositoryVersion(); tag != "" {
+		return tag, installedFromRepository, nil
+	}
+	path, err := verifiedLegacyBinary()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if strings.HasSuffix(filepath.Base(filepath.Dir(path)), "-local") {
-		return "Local core · checksum verified", nil
+		return Version, "Local core · checksum verified", nil
 	}
-	return "Official core · checksum verified", nil
+	return Version, "Official core · checksum verified", nil
 }
 
 func verifiedBinary() (string, error) {
+	if ForkUpdatesSupported() {
+		if path, _ := activeRelease(binaryDir, runtime.GOARCH); path != "" {
+			return path, nil
+		}
+	}
+	return verifiedLegacyBinary()
+}
+
+func verifiedLegacyBinary() (string, error) {
 	if runtime.GOOS != "linux" {
 		return "", fmt.Errorf("Backhaul Premium %s requires Linux amd64 or arm64", Version)
 	}
@@ -127,9 +139,15 @@ func Ensure(ctx context.Context) error {
 	}
 	installMu.Lock()
 	defer installMu.Unlock()
+	if RepositoryInstalled() {
+		return nil
+	}
 	path, err := installedBinary(binaryDir, runtime.GOARCH)
 	if err == nil || !os.IsNotExist(err) {
 		return err
+	}
+	if ForkUpdatesSupported() {
+		return downloadAndActivate(ctx, binaryDir, Version)
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {

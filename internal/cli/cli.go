@@ -88,6 +88,8 @@ const usage = `backpack — non-interactive commands
                                         install the selected WaterWall release on Kharej
   backpack daggerconnect update <version>
   backpack daggerconnect install
+  backpack backhaul update <version>
+  backpack backhaul install
   backpack version [--json]
 
 Run backpack with no arguments for the interactive menu.
@@ -120,6 +122,8 @@ func Run(args []string) Result {
 		return runWaterWall(args[1:])
 	case "daggerconnect":
 		return runDaggerConnect(args[1:])
+	case "backhaul":
+		return runBackhaul(args[1:])
 	case "version":
 		return runVersion(args[1:])
 	case "help", "-h", "--help":
@@ -504,7 +508,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect":
+	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul":
 		return true
 	}
 	return false

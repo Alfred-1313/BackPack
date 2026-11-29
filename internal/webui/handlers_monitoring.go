@@ -60,6 +60,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			if engines[i].Name == "OmniTunnel" && omni.ForkUpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "omni"
 			}
+			if engines[i].Name == "Backhaul" && backhaulpremium.ForkUpdatesSupported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "backhaul"
+			}
 			if engines[i].Name == "DaggerConnect" && daggerconnect.ForkUpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "dagger"
 			}
@@ -74,8 +77,8 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		{Group: group, Name: "BackPack", Level: "ok", Version: app.Version, Detail: "BackPack runtime and web panel"},
 	}
 	backhaul := healthRow{Group: group, Name: "Backhaul", Level: "fail", Detail: "Verified Backhaul core missing"}
-	if source, err := backhaulpremium.InstalledCore(); err == nil {
-		backhaul.Level, backhaul.Version, backhaul.Detail = "ok", backhaulpremium.Version, source
+	if version, source, err := backhaulpremium.InstalledVersion(); err == nil {
+		backhaul.Level, backhaul.Version, backhaul.Detail = "ok", version, source
 	} else {
 		backhaul.Detail = err.Error()
 	}
