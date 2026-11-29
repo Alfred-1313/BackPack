@@ -23,7 +23,6 @@ func (f releaseTransportFunc) RoundTrip(r *http.Request) (*http.Response, error)
 
 func TestFreeReleaseDownloadActivation(t *testing.T) {
 	const tag = "v5.0.0-free"
-	const token = "github_pat_test_only"
 	pub, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -39,22 +38,20 @@ func TestFreeReleaseDownloadActivation(t *testing.T) {
 	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(private, app.ReleaseSignedMessage("daggerconnect/"+tag, sums)))
 	corrupt := false
 	releaseClient = &http.Client{Transport: releaseTransportFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Host != "api.github.com" || req.Header.Get("Authorization") != "Bearer "+token {
+		if req.URL.Host != "github.com" || req.Header.Get("Authorization") != "" {
 			t.Fatalf("unexpected request: %s", req.URL)
 		}
 		var data string
-		id, _ := strings.CutPrefix(req.URL.Path, "/repos/Alfred-1313/DaggerConnect/releases")
+		id, _ := strings.CutPrefix(req.URL.Path, releasePath+"/download/"+tag+"/")
 		switch id {
-		case "/tags/" + tag:
-			data = fmt.Sprintf(`{"tag_name":%q,"assets":[{"name":%q,"id":1,"state":"uploaded"},{"name":"SHA256SUMS","id":2,"state":"uploaded"},{"name":"SHA256SUMS.sig","id":3,"state":"uploaded"}]}`, tag, freeAsset)
-		case "/assets/1":
+		case freeAsset:
 			data = string(binary)
 			if corrupt {
 				data += "invalid"
 			}
-		case "/assets/2":
+		case "SHA256SUMS":
 			data = string(sums)
-		case "/assets/3":
+		case "SHA256SUMS.sig":
 			data = signature
 		default:
 			t.Fatalf("unexpected request path: %s", req.URL.Path)
@@ -62,7 +59,7 @@ func TestFreeReleaseDownloadActivation(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data)), Header: make(http.Header)}, nil
 	})}
 	root := t.TempDir()
-	if err := downloadAndActivate(context.Background(), root, token, tag); err != nil {
+	if err := downloadAndActivate(context.Background(), root, tag); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(root, "release-amd64-"+tag)
@@ -70,7 +67,7 @@ func TestFreeReleaseDownloadActivation(t *testing.T) {
 		t.Fatalf("installed release digest = %q, error %v", got, err)
 	}
 	corrupt = true
-	if err := downloadAndActivate(context.Background(), root, token, tag); err == nil {
+	if err := downloadAndActivate(context.Background(), root, tag); err == nil {
 		t.Fatal("modified asset was accepted")
 	}
 	if got, err := os.ReadFile(filepath.Join(root, "active-amd64")); string(got) != tag+"\n" || err != nil {
@@ -81,16 +78,11 @@ func TestFreeReleaseDownloadActivation(t *testing.T) {
 	}
 }
 
-func TestFreeReleaseRedirectDropsCredential(t *testing.T) {
-	initial, _ := http.NewRequest(http.MethodGet, releaseAPI+"/assets/1", nil)
-	initial.Header.Set("Accept", "application/octet-stream")
+func TestFreeReleaseRedirectRestrictsHosts(t *testing.T) {
+	initial, _ := http.NewRequest(http.MethodGet, releaseURL+"/download/v5.0.0-free/"+freeAsset, nil)
 	redirected, _ := http.NewRequest(http.MethodGet, "https://release-assets.githubusercontent.com/file", nil)
-	redirected.Header.Set("Authorization", "Bearer token")
 	if err := releaseClient.CheckRedirect(redirected, []*http.Request{initial}); err != nil {
 		t.Fatal(err)
-	}
-	if redirected.Header.Get("Authorization") != "" {
-		t.Fatal("asset redirect kept private GitHub credential")
 	}
 	redirected.URL.Host = "elsewhere.example"
 	if err := releaseClient.CheckRedirect(redirected, []*http.Request{initial}); err == nil {

@@ -351,7 +351,7 @@ helper_requested() {
     dagger-free)
       [[ "$list" == *,dagger-free,* ]] ||
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
-          helper_platform_supported "$1" && [[ -f "${BP_DAGGER_GITHUB_TOKEN_FILE:-/etc/backpack-credentials/dagger-github.token}" ]]; }
+          helper_platform_supported "$1" && "$BIN_PATH" daggerconnect supported >/dev/null 2>&1; }
       ;;
     sing-box) [[ "$list" == *,naive,* || "$list" == *,anytls,* ]] ;;
     omni)
@@ -434,7 +434,7 @@ install_helpers() {
     if dagger_version="$("$BIN_PATH" daggerconnect installed 2>/dev/null)"; then
       report_detail[dagger-free]="$dagger_version"
     else
-      report_detail[dagger-free]='Configure GitHub Contents read access to Alfred-1313/DaggerConnect.'
+      report_detail[dagger-free]='Signed releases from Alfred-1313/DaggerConnect.'
     fi
   fi
   if [[ "$ARCH" == amd64 && "${report_status[omni]}" != Failed ]] && omni_version="$("$BIN_PATH" omni installed 2>/dev/null)"; then

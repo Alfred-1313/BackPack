@@ -87,7 +87,7 @@ const usage = `backpack — non-interactive commands
   backpack waterwall update '<update token>'
                                         install the selected WaterWall release on Kharej
   backpack daggerconnect update <version>
-  backpack daggerconnect access        save read-only GitHub access from stdin
+  backpack daggerconnect install
   backpack version [--json]
 
 Run backpack with no arguments for the interactive menu.

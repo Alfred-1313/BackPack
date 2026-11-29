@@ -3,14 +3,18 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
-	"os"
 	"time"
 
 	"github.com/backpack/backpack/internal/daggerconnect"
 )
 
 func runDaggerConnect(args []string) Result {
+	if len(args) == 1 && args[0] == "supported" {
+		if daggerconnect.ForkUpdatesSupported() {
+			return ok("")
+		}
+		return fail(CodeFailed, "DaggerConnect Free requires Linux amd64\n")
+	}
 	if len(args) == 1 && args[0] == "installed" {
 		version, managed := daggerconnect.InstalledFreeVersion()
 		if version == "" {
@@ -27,20 +31,6 @@ func runDaggerConnect(args []string) Result {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if len(args) == 1 && args[0] == "access" {
-		info, err := os.Stdin.Stat()
-		if err != nil || info.Mode()&os.ModeCharDevice != 0 {
-			return fail(CodeUsage, "supply a fine-grained read-only GitHub token through stdin\n")
-		}
-		token, err := io.ReadAll(io.LimitReader(os.Stdin, 1025))
-		if err != nil || len(token) > 1024 {
-			return fail(CodeUsage, "could not read the GitHub token from stdin\n")
-		}
-		if err := daggerconnect.SaveReleaseAccess(ctx, token); err != nil {
-			return fail(CodeFailed, "%v\n", err)
-		}
-		return ok("DaggerConnect GitHub access verified and saved on this server.\n")
-	}
 
 	var version string
 	switch {
@@ -56,7 +46,7 @@ func runDaggerConnect(args []string) Result {
 	case len(args) == 2 && args[0] == "update" && daggerconnect.UpdateCommand(args[1]) != "":
 		version = args[1]
 	default:
-		return fail(CodeUsage, "use backpack daggerconnect install, installed, access or update <version>\n")
+		return fail(CodeUsage, "use backpack daggerconnect install, installed or update <version>\n")
 	}
 	if err := daggerconnect.InstallUpdate(ctx, version); err != nil {
 		return fail(CodeFailed, "%v\n", err)

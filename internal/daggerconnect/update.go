@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,25 +22,25 @@ import (
 
 const (
 	freeRoot    = "/usr/local/lib/backpack/helpers/daggerconnect"
-	releaseRepo = "Alfred-1313/DaggerConnect"
-	releaseAPI  = "https://api.github.com/repos/" + releaseRepo + "/releases"
+	releasePath = "/Alfred-1313/DaggerConnect/releases"
+	releaseURL  = "https://github.com" + releasePath
 	freeAsset   = "DaggerConnect-free-linux-amd64"
-	tokenFile   = "/etc/backpack-credentials/dagger-github.token"
 )
 
 var (
 	freeTag       = regexp.MustCompile(`^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-free$`)
-	githubToken   = regexp.MustCompile(`^github_pat_[A-Za-z0-9_]{20,250}$`)
 	releaseClient = &http.Client{
 		Timeout: 90 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) > 1 || req.URL.Scheme != "https" ||
-				(req.URL.Host != "release-assets.githubusercontent.com" && req.URL.Host != "objects.githubusercontent.com") ||
-				via[0].Header.Get("Accept") != "application/octet-stream" {
+			if len(via) > 5 || req.URL.Scheme != "https" {
 				return errors.New("unexpected redirect from GitHub")
 			}
-			req.Header.Del("Authorization")
-			return nil
+			switch req.URL.Host {
+			case "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com":
+				return nil
+			default:
+				return errors.New("unexpected redirect from GitHub")
+			}
 		},
 	}
 )
@@ -62,128 +61,46 @@ func UpdateCommand(tag string) string {
 	return "sudo backpack daggerconnect update " + tag
 }
 
-func ReleaseAccessPath() string {
-	if path := os.Getenv("BP_DAGGER_GITHUB_TOKEN_FILE"); path != "" {
-		return path
+func CheckUpdate(ctx context.Context) (UpdateCheck, error) {
+	if !ForkUpdatesSupported() {
+		return UpdateCheck{}, errors.New("DaggerConnect Free updates require Linux amd64")
 	}
-	return tokenFile
-}
-
-func SaveReleaseAccess(ctx context.Context, body []byte) error {
-	if !ForkUpdatesSupported() || os.Geteuid() != 0 {
-		return errors.New("setting DaggerConnect access requires root on Linux amd64")
-	}
-	token := strings.TrimSpace(string(body))
-	if !githubToken.MatchString(token) {
-		return errors.New("use a fine-grained GitHub token with Contents read access to Alfred-1313/DaggerConnect")
-	}
-	if _, err := fetchRelease(ctx, token, "/latest"); err != nil {
-		return err
-	}
-	path := ReleaseAccessPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	return app.WriteFileAtomic(path, []byte(token+"\n"), 0600)
-}
-
-func readReleaseToken(path string) (string, error) {
-	st, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", errors.New("DaggerConnect uses a private GitHub repository. Configure read-only GitHub access on this server first.")
-	}
-	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Size() > 1024 {
-		return "", errors.New("the GitHub token file must be a private regular file with permissions 0600")
-	}
-	body, err := os.ReadFile(path)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseURL+"/latest", nil)
 	if err != nil {
-		return "", errors.New("could not read the DaggerConnect GitHub token file")
+		return UpdateCheck{}, err
 	}
-	token := strings.TrimSpace(string(body))
-	if !githubToken.MatchString(token) {
-		return "", errors.New("use a fine-grained GitHub token with Contents read access to Alfred-1313/DaggerConnect")
+	res, err := releaseClient.Do(req)
+	if err != nil {
+		return UpdateCheck{}, errors.New("could not reach GitHub for the DaggerConnect release")
 	}
-	return token, nil
+	defer res.Body.Close()
+	u := res.Request.URL
+	tag, ok := strings.CutPrefix(u.Path, releasePath+"/tag/")
+	if res.StatusCode != http.StatusOK || u.Scheme != "https" || u.Host != "github.com" || !ok || !freeTag.MatchString(tag) {
+		return UpdateCheck{}, errors.New("could not find a stable Free release in Alfred-1313/DaggerConnect")
+	}
+	version, managed := InstalledFreeVersion()
+	return UpdateCheck{version, tag, freeAsset, !managed}, nil
 }
 
-type freeRelease struct {
-	Tag        string `json:"tag_name"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
-	Assets     []struct {
-		ID    int64  `json:"id"`
-		Name  string `json:"name"`
-		State string `json:"state"`
-	} `json:"assets"`
-}
-
-func fetchReleaseFile(ctx context.Context, token, resource, accept string, limit int64) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseAPI+resource, nil)
+func fetchReleaseFile(ctx context.Context, tag, asset string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseURL+"/download/"+tag+"/"+asset, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", accept)
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	res, err := releaseClient.Do(req)
 	if err != nil {
 		return nil, errors.New("could not reach GitHub for the DaggerConnect release")
 	}
 	defer res.Body.Close()
-	switch res.StatusCode {
-	case http.StatusOK:
-	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
-		return nil, errors.New("GitHub denied access or the DaggerConnect release is missing; check the release tag and token access")
-	default:
-		return nil, fmt.Errorf("DaggerConnect release request returned HTTP %d", res.StatusCode)
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("DaggerConnect %s returned HTTP %d for %s", tag, res.StatusCode, asset)
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil || int64(len(data)) > limit {
 		return nil, errors.New("could not read the complete DaggerConnect release file")
 	}
 	return data, nil
-}
-
-func fetchRelease(ctx context.Context, token, resource string) (freeRelease, error) {
-	body, err := fetchReleaseFile(ctx, token, resource, "application/vnd.github+json", 1<<20)
-	var release freeRelease
-	if err != nil {
-		return release, err
-	}
-	if err := json.Unmarshal(body, &release); err != nil || release.Draft || release.Prerelease || !freeTag.MatchString(release.Tag) {
-		return release, errors.New("GitHub did not return a stable DaggerConnect Free release")
-	}
-	return release, nil
-}
-
-func (release freeRelease) asset(name string) (string, error) {
-	for _, item := range release.Assets {
-		if item.Name == name && item.ID > 0 && item.State == "uploaded" {
-			return fmt.Sprintf("/assets/%d", item.ID), nil
-		}
-	}
-	return "", fmt.Errorf("DaggerConnect %s is missing %s", release.Tag, name)
-}
-
-func CheckUpdate(ctx context.Context) (UpdateCheck, error) {
-	if !ForkUpdatesSupported() {
-		return UpdateCheck{}, errors.New("DaggerConnect Free updates require Linux amd64")
-	}
-	token, err := readReleaseToken(ReleaseAccessPath())
-	if err != nil {
-		return UpdateCheck{}, err
-	}
-	release, err := fetchRelease(ctx, token, "/latest")
-	if err != nil {
-		return UpdateCheck{}, err
-	}
-	for _, name := range []string{freeAsset, "SHA256SUMS", "SHA256SUMS.sig"} {
-		if _, err := release.asset(name); err != nil {
-			return UpdateCheck{}, err
-		}
-	}
-	version, managed := InstalledFreeVersion()
-	return UpdateCheck{version, release.Tag, freeAsset, !managed}, nil
 }
 
 func releaseDigest(tag string, sums, signature []byte) (string, error) {
@@ -216,28 +133,12 @@ func InstallUpdate(ctx context.Context, tag string) error {
 	if _, active := activeFreeCore(); active == tag {
 		return nil
 	}
-	token, err := readReleaseToken(ReleaseAccessPath())
-	if err != nil {
-		return err
-	}
-	return downloadAndActivate(ctx, freeRoot, token, tag)
+	return downloadAndActivate(ctx, freeRoot, tag)
 }
 
-func downloadAndActivate(ctx context.Context, root, token, tag string) error {
-	release, err := fetchRelease(ctx, token, "/tags/"+tag)
-	if err != nil {
-		return err
-	}
-	if release.Tag != tag {
-		return errors.New("GitHub returned a different DaggerConnect release")
-	}
-
+func downloadAndActivate(ctx context.Context, root, tag string) error {
 	download := func(name string, limit int64) ([]byte, error) {
-		path, err := release.asset(name)
-		if err != nil {
-			return nil, err
-		}
-		return fetchReleaseFile(ctx, token, path, "application/octet-stream", limit)
+		return fetchReleaseFile(ctx, tag, name, limit)
 	}
 	sums, err := download("SHA256SUMS", 16<<10)
 	if err != nil {

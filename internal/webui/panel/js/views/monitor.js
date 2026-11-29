@@ -303,7 +303,6 @@ function releaseCoreDialog(reload, core) {
         <p class="xr-note waterwall-versions" hidden></p>
         <p class="xr-status" role="status">Checking ${source} releases…</p>
         <p class="xr-note waterwall-restart" hidden>${restartNote}</p>
-        ${core === 'dagger' ? `<p class="xr-note core-access" hidden><a href="https://github.com/Alfred-1313/BackPack/blob/main/docs/daggerconnect.md#github-access" target="_blank" rel="noopener noreferrer">Set up read-only GitHub access</a></p>` : ''}
         <div class="f waterwall-command" hidden>
           <label for="waterwall-kharej-update">Run on Kharej · Linux amd64</label>
           <div class="waterwall-copy">
@@ -322,7 +321,6 @@ function releaseCoreDialog(reload, core) {
   const versions = dialog.querySelector('.waterwall-versions');
   const status = dialog.querySelector('.xr-status');
   const restart = dialog.querySelector('.waterwall-restart');
-  const access = dialog.querySelector('.core-access');
   const command = dialog.querySelector('.waterwall-command');
   const input = command.querySelector('input');
   const submit = dialog.querySelector('[type="submit"]');
@@ -332,13 +330,11 @@ function releaseCoreDialog(reload, core) {
   function showStatus(message, error = false) {
     status.textContent = message;
     status.classList.toggle('error', error);
-    if (access) access.hidden = !error || !/token|access/i.test(message);
   }
 
   function showCommand(value) {
     input.value = value;
     command.hidden = !value;
-    if (value && access) access.hidden = false;
   }
 
   async function watch(job) {
