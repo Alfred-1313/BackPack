@@ -53,6 +53,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		for i := range engines {
 			engines[i].CoreUpdate = engines[i].Name == "Xray"
 			engines[i].CoreCheckUpdate = engines[i].Name == waterwall.Label
+			if engines[i].Name == "BackPack" {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "backpack"
+			}
 			if engines[i].Name == "OmniTunnel" && omni.ForkUpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "omni"
 			}

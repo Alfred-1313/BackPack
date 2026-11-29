@@ -28,8 +28,8 @@ export async function maintView(ctx) {
       const next = root.querySelector('.new6');
       const hint = root.querySelector('#mhint');
       const install = root.querySelector('#install');
-      try {
-        const u = await api.updateCheck();
+      const checkUpdate = async (refresh = false) => {
+        const u = await api.updateCheck(refresh);
         /* The release the check found. When there is nothing to install the
            summary still names it — "v1.8.5 is newer than the latest release
            (v1.8.4)" — and this used to repeat the installed version in green,
@@ -41,7 +41,9 @@ export async function maintView(ctx) {
           install.hidden = !u.available;
           install.textContent = 'Install ' + (next?.textContent || '');
         }
-      } catch (e) { if (hint) hint.textContent = 'Could not reach the release list.'; }
+      };
+      try { await checkUpdate(); }
+      catch (e) { if (hint) hint.textContent = 'Could not reach the release list.'; }
 
       /* The backup pane's status line was written by the preview — a date and a
          kind, both invented. Nothing reports when the last automatic backup ran;
@@ -98,7 +100,7 @@ export async function maintView(ctx) {
       });
 
       root.querySelector('#recheck')?.addEventListener('click', async () => {
-        try { const u = await api.updateCheck(); hint.textContent = u.summary; }
+        try { await checkUpdate(true); }
         catch (e) { oops(e); }
       });
 

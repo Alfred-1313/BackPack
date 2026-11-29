@@ -288,7 +288,14 @@ func CheckUpdate() (bool, string, error) {
 	if err != nil {
 		return false, "", err
 	}
-	if !newerVersion(tag, app.Version) {
+	available, err := releaseBuildAvailable(tag, app.Version)
+	if err != nil {
+		return false, "", err
+	}
+	if available && tag == app.Version {
+		return true, fmt.Sprintf("A refreshed build of %s is available.", tag), nil
+	}
+	if !available {
 		// Naming both reads as a contradiction when this build is ahead of the
 		// last published release — "up to date (v1.7.6, latest release v1.7.5)"
 		// makes an operator look twice at a machine that is fine.
@@ -299,6 +306,46 @@ func CheckUpdate() (bool, string, error) {
 		return false, fmt.Sprintf("Already up to date (%s).", app.Version), nil
 	}
 	return true, fmt.Sprintf("Version %s is available (current %s).", tag, app.Version), nil
+}
+
+// releaseBuildAvailable also recognizes an updated binary under the same
+// version. The binary hash is inside the publisher-signed checksum file.
+func releaseBuildAvailable(tag, current string) (bool, error) {
+	if newerVersion(tag, current) {
+		return true, nil
+	}
+	if tag != current || !releasesAreSigned() {
+		return false, nil
+	}
+	sums, _, err := fetchChecksums(tag, app.AssetName())
+	if err != nil {
+		return false, err
+	}
+	want := releaseBinaryHash(string(sums), app.AssetName())
+	if want == "" {
+		return false, nil
+	}
+	if err := verifyChecksumSignature(tag, sums); err != nil {
+		return false, err
+	}
+	have, err := fileSHA256(app.BinPath)
+	if err != nil {
+		return false, fmt.Errorf("could not read the installed BackPack binary: %w", err)
+	}
+	return have != want, nil
+}
+
+func releaseBinaryHash(sums, asset string) string {
+	for _, line := range strings.Split(sums, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 4 || fields[0] != "#" || fields[1] != "binary-sha256" || fields[2] != asset {
+			continue
+		}
+		if value, err := hex.DecodeString(fields[3]); err == nil && len(value) == sha256.Size {
+			return hex.EncodeToString(value)
+		}
+	}
+	return ""
 }
 
 // pickTag chooses a version from a GitHub releases response.
@@ -425,19 +472,25 @@ func hashFor(sums, asset string) string {
 	return ""
 }
 
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
 // verifyChecksum confirms a downloaded file hashes to want.
 func verifyChecksum(path, want string) error {
-	f, err := os.Open(path)
+	got, err := fileSHA256(path)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return err
-	}
-	got := hex.EncodeToString(h.Sum(nil))
 	if !strings.EqualFold(got, want) {
 		return fmt.Errorf("checksum mismatch — expected %s, got %s", want, got)
 	}
@@ -570,7 +623,11 @@ func ApplyUpdate(logf func(string)) error {
 	if err != nil {
 		return err
 	}
-	if !newerVersion(tag, app.Version) {
+	available, err := releaseBuildAvailable(tag, app.Version)
+	if err != nil {
+		return err
+	}
+	if !available {
 		logf("Already up to date (" + app.Version + ").")
 		return nil
 	}

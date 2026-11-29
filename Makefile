@@ -83,6 +83,10 @@ release: version release-linux
 	@# restricted networks fetch these through third-party proxies, so this is
 	@# the only integrity check they get.
 	cd release && (sha256sum backpack_linux_*.tar.gz > SHA256SUMS 2>/dev/null || shasum -a 256 backpack_linux_*.tar.gz > SHA256SUMS)
+	@for a in $(ARCHES) $(addprefix armv,$(ARMS)); do \
+	  sum=$$(sha256sum dist/backpack-linux-$$a 2>/dev/null || shasum -a 256 dist/backpack-linux-$$a) || exit 1; \
+	  printf '# binary-sha256 backpack_linux_%s.tar.gz %s\n' "$$a" "$${sum%% *}" >> release/SHA256SUMS || exit 1; \
+	done
 	@# And a signature over that list. The checksum proves the download is
 	@# intact; the signature proves the list is the publisher's, which the
 	@# checksum cannot, because it travels the same channel as the archive it

@@ -50,7 +50,11 @@ func ApplyMenuUpdate(logf func(string)) (bool, error) {
 	if !versionValidRe.MatchString(current) {
 		return false, fmt.Errorf("could not determine the installed Backpack version")
 	}
-	if !newerVersion(tag, current) {
+	available, err := releaseBuildAvailable(tag, current)
+	if err != nil {
+		return false, err
+	}
+	if !available {
 		logf("Already up to date (" + current + ").")
 		return false, nil
 	}

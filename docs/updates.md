@@ -4,7 +4,11 @@ Choose **Update** (option 8) in the terminal menu to install the newest
 published release from the fork. The menu and web panel are part of the same
 binary. The update verifies the release, takes a restore point, then reloads
 the running web panel. Running tunnels pick up the new binary on their next
-restart.
+restart. The same version can receive a refreshed build. The updater compares
+the installed binary with the binary hash in the signed release checksum file.
+
+In the panel, open **Overview → Health Check → BackPack → Check update** to
+open the Maintenance updater.
 
 ## How it downloads
 

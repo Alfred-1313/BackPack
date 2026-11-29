@@ -57,3 +57,22 @@ func TestEveryComponentOfAVersionIsRead(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseBinaryHashUsesSignedArchitectureEntry(t *testing.T) {
+	const archive = "backpack_linux_amd64.tar.gz"
+	const digest = "40d1e4580dc41d0a12e4baf733ff7e0e284420fb4728f63ca91e1774196c1f1d"
+	const other = "3eed49e6bd707d91b034b9d6a1f64ba217f94d7b582afcf5a646f63728d301dc"
+	sums := other + "  " + archive + "\n" +
+		"# binary-sha256 backpack_linux_arm64.tar.gz " + other + "\n" +
+		"# binary-sha256 " + archive + " bogus\n" +
+		"# binary-sha256 " + archive + " " + digest + "\n"
+	if got := releaseBinaryHash(sums, archive); got != digest {
+		t.Fatalf("binary hash = %q, want %q", got, digest)
+	}
+	if got := releaseBinaryHash(sums, "backpack_linux_386.tar.gz"); got != "" {
+		t.Fatalf("binary hash for an unpublished architecture = %q", got)
+	}
+	if got := hashFor(sums, archive); got != other {
+		t.Fatalf("archive hash = %q, want %q", got, other)
+	}
+}

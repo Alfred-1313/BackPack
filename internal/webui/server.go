@@ -300,7 +300,7 @@ func Serve() error {
 	go runRateSampler(probeCtx.Done())
 	// Asked once now, so the first Settings or Maintenance opened does not
 	// wait on GitHub. See updateAnswer.
-	go updateAnswer.get()
+	go updateAnswer.get(false)
 	// Background jobs share that lifetime. A rollout left running against a
 	// fleet after the panel has gone is exactly the thing nobody would notice
 	// until it had finished.
@@ -873,7 +873,7 @@ func (s *server) handlePassword(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, updateAnswer.get())
+		writeJSON(w, updateAnswer.get(r.URL.Query().Get("refresh") == "1"))
 	case http.MethodPost:
 		updateProgress.start()
 		go func() {
@@ -904,14 +904,14 @@ type updateCache struct {
 	resp map[string]any
 }
 
-func (c *updateCache) get() map[string]any {
+func (c *updateCache) get(refresh bool) map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	keep := 10 * time.Minute
 	if c.resp != nil && c.resp["error"] == true {
 		keep = 30 * time.Second
 	}
-	if c.resp != nil && time.Since(c.at) < keep {
+	if !refresh && c.resp != nil && time.Since(c.at) < keep {
 		return c.resp
 	}
 	available, summary, err := manage.CheckUpdate()
