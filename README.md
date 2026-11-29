@@ -44,8 +44,12 @@
 On both servers, clone the fork and build its `main` branch:
 
 ```bash
-git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git &&
-  (cd BackPack && sudo env BP_BUILD_FROM_SOURCE=1 bash install.sh)
+git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git backpack-source &&
+  (cd backpack-source && if [ "$(id -u)" -eq 0 ]; then
+    BP_BUILD_FROM_SOURCE=1 bash install.sh
+  else
+    sudo env BP_BUILD_FROM_SOURCE=1 bash install.sh
+  fi)
 ```
 
 Then:
@@ -54,7 +58,7 @@ Then:
 sudo backpack
 ```
 
-The installer builds the fork's checkout and opens the CLI. Install the libpcap development headers and a C compiler first if you need PCK.
+The installer builds the fork's checkout and opens the CLI. It installs missing build dependencies on Debian and Ubuntu.
 
 Supported release architectures currently include:
 

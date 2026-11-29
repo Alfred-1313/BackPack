@@ -16,11 +16,11 @@ func installerGoFunctions(t *testing.T) string {
 	}
 	sh := strings.ReplaceAll(string(src), "\r\n", "\n")
 	start := strings.Index(sh, "go_new_enough() {")
-	build := strings.Index(sh, "build_from_source() {")
+	build := strings.Index(sh, "build_from_source() (")
 	if start < 0 || build < start {
 		t.Fatal("installer Go functions missing")
 	}
-	end := strings.Index(sh[build:], "\n}\n")
+	end := strings.Index(sh[build:], "\n)\n")
 	if end < 0 {
 		t.Fatal("installer build function missing its end")
 	}
@@ -66,6 +66,9 @@ func TestInstallerBuildsWithTheSelectedGoBinary(t *testing.T) {
   if [[ "$GOTOOLCHAIN" == local ]]; then echo 'go version go` + fake.version + ` linux/amd64'; else echo 'go version go1.26.6 linux/amd64'; fi
 elif [[ "$1" == build ]]; then
   [[ "$GOTOOLCHAIN" == local ]] || exit 3
+  while [[ "$1" != -o ]]; do shift; done
+  printf '#!/usr/bin/env bash\nprintf "v0.0.0\\n"\n' > "$2"
+  chmod 0755 "$2"
   echo 'BUILT_WITH_` + fake.label + `'
 else exit 4; fi
 `
@@ -79,8 +82,8 @@ else exit 4; fi
 			// Redirect the system paths before running any installer functions.
 			block := strings.NewReplacer("/usr/local/go/bin/go", `"$PWD/local-bin/go"`,
 				"/usr/local/go/bin", "$PWD/local-bin", "/etc/backpack/install_path", `"$PWD/install_path"`).Replace(functions)
-			prefix := "set -euo pipefail\nexport GOTOOLCHAIN=auto\nGO_VERSION=1.26.6\nGO_MIN_MINOR=26\nSCRIPT_DIR=$PWD\nINSTALL_DIR=$PWD\nBIN_PATH=$PWD/backpack\nexport PATH=\"$PWD/path-bin:$PATH\"\n"
-			stubs := "\ninfo() { echo \"$*\"; }; warn() { echo \"$*\"; }; err() { echo \"$*\" >&2; }; download_go() { echo DOWNLOAD_REQUIRED >&2; return 1; };\n"
+			prefix := "set -euo pipefail\nexport GOTOOLCHAIN=auto\nGO_VERSION=1.26.6\nGO_MIN_MINOR=26\nSCRIPT_DIR=$PWD\nINSTALL_DIR=$PWD\nARCH=amd64-test\nBIN_PATH=$PWD/backpack\nexport PATH=\"$PWD/path-bin:$PATH\"\n"
+			stubs := "\ninfo() { echo \"$*\"; }; warn() { echo \"$*\"; }; err() { echo \"$*\" >&2; }; ensure_source_dependencies() { true; }; download_go() { echo DOWNLOAD_REQUIRED >&2; return 1; };\n"
 			cmd := exec.Command("bash", "-c", prefix+block+stubs+"build_from_source")
 			cmd.Dir = dir
 			out, err := cmd.CombinedOutput()

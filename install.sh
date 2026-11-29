@@ -2,8 +2,9 @@
 #
 # Install the fork from source on the VPS:
 #
-#   git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git &&
-#     (cd BackPack && sudo env BP_BUILD_FROM_SOURCE=1 bash install.sh)
+#   git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git backpack-source
+#   cd backpack-source
+#   BP_BUILD_FROM_SOURCE=1 bash install.sh  # run as root
 #
 # It downloads the prebuilt release tar.gz for this architecture into
 # /root/BackPack and installs the binary, verifying it against the checksum
@@ -555,14 +556,56 @@ install_release() {
   return 0
 }
 
+install_pcap_runtime() {
+  if command -v apt-get >/dev/null && command -v apt-cache >/dev/null; then
+    local package
+    apt-get update || return 1
+    # Recent Debian and Ubuntu use the time64 package for the same SONAME.
+    for package in libpcap0.8t64 libpcap0.8; do
+      if apt-cache show "$package" 2>/dev/null | grep -Fx "Package: $package" >/dev/null; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$package"
+        return $?
+      fi
+    done
+  elif command -v dnf >/dev/null; then
+    dnf install -y libpcap
+    return $?
+  elif command -v yum >/dev/null; then
+    yum install -y libpcap
+    return $?
+  fi
+  err "Install your distribution's libpcap runtime package and rerun install.sh."
+  return 1
+}
+
+check_release_binary() {
+  local binary="$1" output
+  if output="$(LC_ALL=C "$binary" -v 2>&1)"; then
+    return 0
+  fi
+  if [[ "$output" == *'libpcap.so.0.8: cannot open shared object file'* ]]; then
+    if (( release_is_local )); then
+      err "This archive needs libpcap.so.0.8. Install the distribution's libpcap runtime package from your offline media and rerun install.sh."
+      return 1
+    fi
+    info "Installing the libpcap runtime required by this release..."
+    install_pcap_runtime || return 1
+    if output="$(LC_ALL=C "$binary" -v 2>&1)"; then
+      return 0
+    fi
+  fi
+  printf '%s\n' "$output" >&2
+  return 1
+}
+
 install_binary_from_tar() {
-  tar -xzf "$INSTALL_DIR/$ASSET" -C "$INSTALL_DIR" backpack
-  if ! "$INSTALL_DIR/backpack" -v >/dev/null; then
+  tar -xzf "$INSTALL_DIR/$ASSET" -C "$INSTALL_DIR" backpack || return 1
+  if ! check_release_binary "$INSTALL_DIR/backpack"; then
     err 'The extracted BackPack binary could not start.'
     rm -f -- "$INSTALL_DIR/backpack"
     return 1
   fi
-  install -m 0755 "$INSTALL_DIR/backpack" "$BIN_PATH"
+  install -m 0755 "$INSTALL_DIR/backpack" "$BIN_PATH" || return 1
   rm -f "$INSTALL_DIR/backpack"
   echo "$INSTALL_DIR" > /etc/backpack/install_path
 }
@@ -707,9 +750,35 @@ ensure_go() {
   fi
   info "Go: $(GOTOOLCHAIN=local "$GO_BIN" version) (${GO_BIN})"
 }
+ensure_source_dependencies() {
+  local pcap_prefix="${LIBPCAP_PREFIX:-$HOME/.local/libpcap}"
+  local -a missing=()
+  command -v curl >/dev/null || missing+=(curl ca-certificates)
+  command -v cc >/dev/null || missing+=(build-essential)
+  if [[ "$ARCH" == amd64 || "$ARCH" == arm64 ]]; then
+    command -v python3 >/dev/null || missing+=(python3)
+  fi
+  if ! [[ -f "$pcap_prefix/include/pcap.h" && -f "$pcap_prefix/lib/libpcap.a" ]] &&
+     ! [[ -f /usr/include/pcap/pcap.h || -f /usr/include/pcap.h ]]; then
+    missing+=(libpcap-dev)
+  fi
+  (( ${#missing[@]} > 0 )) || return 0
+  if command -v apt-get >/dev/null; then
+    info "Installing source build dependencies: ${missing[*]}"
+    apt-get update || return 1
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
+    return $?
+  fi
+  command -v curl >/dev/null || { err "curl is required to build BackPack."; return 1; }
+}
+
 build_from_source() (
   cd "$SCRIPT_DIR"
+  ensure_source_dependencies || { err 'Could not install the source build dependencies.'; return 1; }
   ensure_go
+  local stage bundle=
+  stage="$(mktemp -d "$INSTALL_DIR/.build.XXXXXX")" || return 1
+  trap 'rm -rf -- "$stage"; if [[ -n "$bundle" ]]; then rm -f -- "$bundle"; fi' EXIT
   # Pipes allow fallback on blocked proxies (403), outages and network errors.
   # Preserve an explicitly configured proxy, including its fallback policy.
   export GOPROXY="${GOPROXY:-https://proxy.golang.org|https://mirror-go.runflare.com|https://goproxy.cn|direct}"
@@ -717,8 +786,7 @@ build_from_source() (
   info "Building from source."
   if [[ "$ARCH" == amd64 || "$ARCH" == arm64 ]]; then
     if command -v cc >/dev/null && command -v python3 >/dev/null; then
-      local bundle="$SCRIPT_DIR/internal/omni/payload/bundle-$ARCH.tar.gz"
-      trap 'rm -f -- "$bundle"' EXIT
+      bundle="$SCRIPT_DIR/internal/omni/payload/bundle-$ARCH.tar.gz"
       GO_BIN="$GO_BIN" bash scripts/build-omnitunnel.sh "$ARCH"
     else
       warn "OmniTunnel source builds need a C compiler and Python 3. Release binaries include OmniTunnel."
@@ -730,18 +798,24 @@ build_from_source() (
   # libpcap-dev — and otherwise is CGO-free, which builds and runs everything
   # except PCK. Release binaries are always linked with it.
   local pcap_prefix="${LIBPCAP_PREFIX:-$HOME/.local/libpcap}"
-  if [[ -f "$pcap_prefix/include/pcap.h" ]] && command -v gcc >/dev/null 2>&1; then
+  if [[ -f "$pcap_prefix/include/pcap.h" && -f "$pcap_prefix/lib/libpcap.a" ]] &&
+     command -v cc >/dev/null 2>&1; then
     info "Linking the static libpcap in ${pcap_prefix} (PCK carrier available)."
     CGO_ENABLED=1 CGO_CFLAGS="-I$pcap_prefix/include" CGO_LDFLAGS="-L$pcap_prefix/lib -lpcap" \
-      "$GO_BIN" build -trimpath -tags netgo,osusergo -ldflags "-s -w" -o "$BIN_PATH" .
-  elif [[ -f /usr/include/pcap/pcap.h || -f /usr/include/pcap.h ]] && command -v gcc >/dev/null 2>&1; then
+      "$GO_BIN" build -trimpath -tags netgo,osusergo -ldflags "-s -w" -o "$stage/backpack" .
+  elif [[ -f /usr/include/pcap/pcap.h || -f /usr/include/pcap.h ]] && command -v cc >/dev/null 2>&1; then
     info "Linking the system libpcap (PCK carrier available)."
-    CGO_ENABLED=1 "$GO_BIN" build -trimpath -tags netgo,osusergo -ldflags "-s -w" -o "$BIN_PATH" .
+    CGO_ENABLED=1 "$GO_BIN" build -trimpath -tags netgo,osusergo -ldflags "-s -w" -o "$stage/backpack" .
   else
     warn "No libpcap headers here, so this build has NO PCK carrier (a pck tunnel will say so and not start)."
     warn "Install libpcap-dev (or run scripts/build-libpcap.sh) and build again, or use a release binary."
-    CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags "-s -w" -o "$BIN_PATH" .
+    CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags "-s -w" -o "$stage/backpack" .
   fi
+  if ! "$stage/backpack" -v >/dev/null; then
+    err 'The source build could not start.'
+    return 1
+  fi
+  install -m 0755 "$stage/backpack" "$BIN_PATH"
   echo "$INSTALL_DIR" > /etc/backpack/install_path
 )
 
@@ -775,8 +849,16 @@ if [[ "${BP_BUILD_FROM_SOURCE:-0}" == 1 ]]; then
   build_from_source
   info "Built requested source checkout -> ${BIN_PATH}"
 elif install_release; then
-  install_binary_from_tar
-  info "Installed release binary -> ${BIN_PATH}"
+  if install_binary_from_tar; then
+    info "Installed release binary -> ${BIN_PATH}"
+  elif (( ! release_is_local )) && [[ -f "$SCRIPT_DIR/go.mod" && -f "$SCRIPT_DIR/main.go" ]] &&
+       trusted_dir "$SCRIPT_DIR"; then
+    warn "The release binary could not run. Building this checkout from source."
+    build_from_source
+    info "Built and installed -> ${BIN_PATH}"
+  else
+    exit 1
+  fi
 elif [[ -f "$SCRIPT_DIR/go.mod" && -f "$SCRIPT_DIR/main.go" ]] && trusted_dir "$SCRIPT_DIR"; then
   warn "Release download failed — building from source instead."
   build_from_source

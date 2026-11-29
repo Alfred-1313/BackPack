@@ -2,11 +2,24 @@
 
 ## The normal way
 
-On each server, clone the fork and install from its `main` branch:
+To install the latest published binary, run these commands as root:
 
 ```bash
-git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git &&
-  (cd BackPack && sudo env BP_BUILD_FROM_SOURCE=1 bash install.sh)
+curl -fL https://github.com/Alfred-1313/BackPack/releases/latest/download/install.sh -o backpack-install.sh &&
+  bash backpack-install.sh
+```
+
+The installer verifies the archive and installs libpcap if the binary requires it.
+
+To build the current `main` branch, clone the fork into a separate checkout:
+
+```bash
+git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git backpack-source &&
+  (cd backpack-source && if [ "$(id -u)" -eq 0 ]; then
+    BP_BUILD_FROM_SOURCE=1 bash install.sh
+  else
+    sudo env BP_BUILD_FROM_SOURCE=1 bash install.sh
+  fi)
 ```
 
 The installer builds the checked-out source with Go and opens the menu on an
@@ -20,7 +33,7 @@ launcher. DaggerConnect obtains its licensed core when first used. Use
 `BP_HELPERS` to select optional helpers. Matrix (Tinc) and EasyTier install
 when first used if their cores are missing. If a requested helper fails, the
 installer checks the remaining helpers and exits with a failure status.
-Install the libpcap development headers and a C compiler first if you need PCK.
+On Debian and Ubuntu, the installer installs missing source build dependencies, including the libpcap development headers.
 If you are already root, use `BP_BUILD_FROM_SOURCE=1 bash install.sh` inside the checkout.
 
 Reopen the menu any time with:
@@ -69,11 +82,12 @@ a binary release, download its archive for the server's architecture. Run `uname
 It also records the layout for the uninstaller. Download `install.sh` and
 `SHA256SUMS` alongside the archive, put all three in the **same folder** on the
 VPS, and run it. It finds the local archive, verifies it against `SHA256SUMS`,
-and never touches the network:
+and never touches the network. If the selected release uses a shared libpcap,
+install the distribution's libpcap runtime package from your offline media first:
 
 ```bash
 scp install.sh SHA256SUMS backpack_linux_amd64.tar.gz root@SERVER_IP:/root/
-ssh root@SERVER_IP "cd /root && sudo bash install.sh"
+ssh root@SERVER_IP "cd /root && bash install.sh"
 ```
 
 ### By hand

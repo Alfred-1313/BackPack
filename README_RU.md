@@ -44,8 +44,12 @@
 На обоих серверах клонируйте форк и соберите его ветку `main`:
 
 ```bash
-git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git &&
-  (cd BackPack && sudo env BP_BUILD_FROM_SOURCE=1 bash install.sh)
+git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git backpack-source &&
+  (cd backpack-source && if [ "$(id -u)" -eq 0 ]; then
+    BP_BUILD_FROM_SOURCE=1 bash install.sh
+  else
+    sudo env BP_BUILD_FROM_SOURCE=1 bash install.sh
+  fi)
 ```
 
 Затем:
@@ -54,7 +58,7 @@ git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git &&
 sudo backpack
 ```
 
-Установщик собирает программу из исходного кода форка и открывает CLI. Для PCK заранее установите заголовочные файлы libpcap и компилятор C.
+Установщик собирает программу из исходного кода форка и открывает CLI. В Debian и Ubuntu установщик добавляет недостающие зависимости сборки, включая заголовочные файлы libpcap.
 
 Сейчас поддерживаются следующие архитектуры релизов:
 

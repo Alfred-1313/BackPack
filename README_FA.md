@@ -45,14 +45,18 @@ IP Spoofing، SNI Spoofing و GRE هستند).
 </div>
 
 ```bash
-git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git &&
-  (cd BackPack && sudo env BP_BUILD_FROM_SOURCE=1 bash install.sh)
+git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git backpack-source &&
+  (cd backpack-source && if [ "$(id -u)" -eq 0 ]; then
+    BP_BUILD_FROM_SOURCE=1 bash install.sh
+  else
+    sudo env BP_BUILD_FROM_SOURCE=1 bash install.sh
+  fi)
 ```
 
 <div dir="rtl">
 
 دفعات بعد هر وقت خواستی با `sudo backpack` بازش کن.
-برای استفاده از PCK، پیش از ساخت، هدرهای توسعهٔ libpcap و کامپایلر C را نصب کن.
+در Debian و Ubuntu نصب‌کننده ابزارهای ساخت و بستهٔ توسعهٔ libpcap را در صورت نیاز نصب می‌کند.
 
 برای **GOST v3**، هنگام نصب روی هر دو سرور `BP_HELPERS=gost` را کنار
 `BP_BUILD_FROM_SOURCE=1` بگذار. در منو، مسیر **Reverse → GOST → Relay + TLS**
