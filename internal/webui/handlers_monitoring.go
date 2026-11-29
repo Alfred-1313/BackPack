@@ -15,6 +15,7 @@ import (
 	"github.com/backpack/backpack/internal/control"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
+	"github.com/backpack/backpack/internal/gostcore"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/node"
@@ -65,6 +66,14 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			}
 			if engines[i].Name == pengutunnel.Label && pengutunnel.ForkUpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "pengu"
+			}
+			if gostcore.UpdatesSupported() {
+				switch engines[i].Name {
+				case gostcore.V2.Label():
+					engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, gostcore.V2.ID()
+				case gostcore.V3.Label():
+					engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, gostcore.V3.ID()
+				}
 			}
 			if engines[i].Name == matrix.Label && matrix.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "matrix"
@@ -161,8 +170,6 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		name string
 		tool string
 	}{
-		{"GOST 3", "gost"},
-		{"GOST 2", "gost-v2"},
 		{"Xray", "xray"},
 		{"sing-box", "sing-box"},
 		{"NaiveProxy", "naive"},
@@ -176,6 +183,15 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		tinc.Detail = err.Error()
 	}
 	checks = append(checks, tinc)
+	for _, engine := range []gostcore.Engine{gostcore.V3, gostcore.V2} {
+		row := healthRow{Group: group, Name: engine.Label(), Level: "fail", Detail: "Not installed"}
+		if version, source, err := engine.InstalledVersion(ctx); err == nil {
+			row.Level, row.Version, row.Detail = "ok", version, source
+		} else if !errors.Is(err, os.ErrNotExist) {
+			row.Detail = err.Error()
+		}
+		checks = append(checks, row)
+	}
 	items := make([]healthRow, len(helpers))
 	var pending sync.WaitGroup
 	for i, helper := range helpers {

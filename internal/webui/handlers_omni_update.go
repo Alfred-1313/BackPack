@@ -11,6 +11,7 @@ import (
 	"github.com/backpack/backpack/internal/control"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
+	"github.com/backpack/backpack/internal/gostcore"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/pengutunnel"
@@ -161,6 +162,26 @@ func (s *server) handleMatrixUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleMatrixCore(w http.ResponseWriter, r *http.Request) {
 	s.serveReleaseCore(w, r, matrixCore)
+}
+
+func (s *server) registerGostCore(mux *http.ServeMux, engine gostcore.Engine) {
+	core := releaseCore{
+		name: engine.Label(), repo: engine.Repository(), jobKind: engine.ID() + "-core",
+		installTimeout: 3 * time.Minute,
+		check: func(ctx context.Context) (releaseCoreCheck, error) {
+			c, err := engine.CheckUpdate(ctx)
+			return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset, NeedsInstall: c.NeedsInstall}, err
+		},
+		command: engine.UpdateCommand,
+		install: engine.InstallUpdate,
+	}
+	base := "/api/" + engine.ID()
+	mux.HandleFunc(base+"/update", s.requireAdmin(func(w http.ResponseWriter, r *http.Request) {
+		serveReleaseCoreCheck(w, r, core)
+	}))
+	mux.HandleFunc(base+"/core", s.requireAdmin(func(w http.ResponseWriter, r *http.Request) {
+		s.serveReleaseCore(w, r, core)
+	}))
 }
 
 func serveReleaseCoreCheck(w http.ResponseWriter, r *http.Request, core releaseCore) {

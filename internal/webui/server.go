@@ -19,6 +19,7 @@ import (
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/control"
+	"github.com/backpack/backpack/internal/gostcore"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/node"
@@ -475,6 +476,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/easy-mesh/core", s.requireAdmin(s.handleEasyMeshCore))
 	mux.HandleFunc("/api/matrix/update", s.requireAdmin(s.handleMatrixUpdate))
 	mux.HandleFunc("/api/matrix/core", s.requireAdmin(s.handleMatrixCore))
+	s.registerGostCore(mux, gostcore.V2)
+	s.registerGostCore(mux, gostcore.V3)
 	mux.HandleFunc("/api/waterwall/core", s.requireAdmin(s.handleWaterWallCore))
 	mux.HandleFunc("/api/mtproxy", s.requireAdmin(s.handleMTProxy))
 	mux.HandleFunc("/api/alerts", s.requireReadAuth(s.handleAlerts))

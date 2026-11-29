@@ -39,6 +39,7 @@ import (
 	"github.com/backpack/backpack/internal/tunhist"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/gostcore"
 	"github.com/backpack/backpack/internal/manage"
 )
 
@@ -99,6 +100,8 @@ const usage = `backpack — non-interactive commands
   backpack easy-mesh install
   backpack matrix update <version>
   backpack matrix install
+  backpack gost-2 install | update <version>
+  backpack gost-3 install | update <version>
   backpack version [--json]
 
 Run backpack with no arguments for the interactive menu.
@@ -141,6 +144,10 @@ func Run(args []string) Result {
 		return runEasyMesh(args[1:])
 	case "matrix":
 		return runMatrix(args[1:])
+	case "gost-2":
+		return runGostCore(gostcore.V2, args[1:])
+	case "gost-3":
+		return runGostCore(gostcore.V3, args[1:])
 	case "version":
 		return runVersion(args[1:])
 	case "help", "-h", "--help":
@@ -525,7 +532,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix":
+	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3":
 		return true
 	}
 	return false

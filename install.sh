@@ -210,10 +210,6 @@ helper_spec() {
     naive/arm64) helper_sha=8f4d917fa39a5d8cf1c17fc12ffd99ba84c015b62b43461d09cc074ca4114d8d ;;
     sing-box/amd64) helper_sha=a684484d7477d1437282ee411f4d131d0340aaad60a7868841ebd5d87dd8a0c6 ;;
     sing-box/arm64) helper_sha=b43a1fb1bda131c6653576741ce527eb2bdeab7c9308ca90ee8b972abb7e4a7f ;;
-    gost/amd64) helper_sha=b39037b0380ea001fb3c0c28441c2e10bfc694f90682739a65b53e55dce5238b ;;
-    gost/arm64) helper_sha=f674c8f4a033dc1dfd4f0d5e9602fbe5b0d0f81307bf3794f44b5b5d6d622eae ;;
-    gost-v2/amd64) helper_sha=1b6d47e6b850479b23fda484b3a8193c7bc0d5dc38fa5a02b4b4c57a77534d92 ;;
-    gost-v2/arm64) helper_sha=3c1bf20c223f424f9a706cc4a3042f6e79084ebe3becca4899e1dc9fb86fd661 ;;
     xray/amd64) helper_sha=23cd9af937744d97776ee35ecad4972cf4b2109d1e0fe6be9930467608f7c8ae; helper_arch=64 ;;
     xray/arm64) helper_sha=4d30283ae614e3057f730f67cd088a42be6fdf91f8639d82cb69e48cde80413c; helper_arch=arm64-v8a ;;
     *) return 1 ;;
@@ -231,12 +227,6 @@ helper_spec() {
       helper_version=v1.14.2; helper_repo=SagerNet/sing-box
       helper_stem="sing-box-${helper_version#v}-linux-$helper_arch"
       helper_asset="$helper_stem.tar.gz"; helper_member="$helper_stem/sing-box"; helper_extra="$helper_stem/libcronet.so"; helper_kind=gz ;;
-    gost)
-      helper_version=v3.2.6; helper_repo=go-gost/gost
-      helper_asset="gost_${helper_version#v}_linux_$helper_arch.tar.gz"; helper_member=gost; helper_kind=tar-root ;;
-    gost-v2)
-      helper_version=v2.12.0; helper_repo=ginuerzh/gost
-      helper_asset="gost_${helper_version#v}_linux_$helper_arch.tar.gz"; helper_member=gost; helper_kind=tar-root ;;
     xray)
       helper_version=v26.3.27; helper_repo=XTLS/Xray-core
       helper_asset="Xray-linux-$helper_arch.zip"; helper_member=xray; helper_kind=zip ;;
@@ -250,7 +240,6 @@ helper_location() {
   final="$root/$helper_version-$ARCH"
   helper_exec="$helper_tool"
   case "$helper_tool" in
-    gost-v2) helper_exec=gost ;;
     daggerconnect) final="$root/$helper_version"; helper_exec=DaggerLauncher ;;
   esac
 }
@@ -259,6 +248,8 @@ executable_file() { [[ -f "$1" && ! -L "$1" && -x "$1" && -s "$1" ]]; }
 
 helper_present() (
   case "$1" in
+    gost) "$BIN_PATH" gost-3 installed >/dev/null 2>&1 ;;
+    gost-v2) "$BIN_PATH" gost-2 installed >/dev/null 2>&1 ;;
     matrix)
       "$BIN_PATH" matrix installed >/dev/null 2>&1
       ;;
@@ -319,7 +310,6 @@ install_helper() (
   mkdir "$stage/payload" || exit 1
   case "$helper_kind" in
     raw) mv -- "$archive" "$stage/payload/$helper_exec" || exit 1 ;;
-    tar-root) tar -xzf "$archive" -C "$stage/payload" "$helper_member" || exit 1 ;;
     zip) unzip -p "$archive" "$helper_member" > "$stage/payload/$helper_tool" || exit 1 ;;
     xz) tar -xJf "$archive" -C "$stage/payload" --strip-components=1 "$helper_member" || exit 1 ;;
     gz) tar -xzf "$archive" -C "$stage/payload" --strip-components=1 "$helper_member" "$helper_extra" || exit 1 ;;
@@ -371,6 +361,13 @@ helper_requested() {
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
           "$BIN_PATH" easy-mesh supported >/dev/null 2>&1; }
       ;;
+    gost|gost-v2)
+      local command=gost-3
+      [[ "$1" != gost-v2 ]] || command=gost-2
+      [[ "$list" == *,"$1",* ]] ||
+        { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
+          "$BIN_PATH" "$command" supported >/dev/null 2>&1; }
+      ;;
     matrix)
       [[ "$list" == *,matrix,* ]] ||
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
@@ -418,6 +415,12 @@ install_requested_helper() {
     "$BIN_PATH" "$tool" install
     return
   fi
+  if [[ "$tool" == gost || "$tool" == gost-v2 ]]; then
+    local command=gost-3
+    [[ "$tool" != gost-v2 ]] || command=gost-2
+    "$BIN_PATH" "$command" install
+    return
+  fi
   if [[ "$tool" == matrix ]]; then
     "$BIN_PATH" matrix install
     return
@@ -460,7 +463,7 @@ install_requested_helper() {
 }
 
 install_helpers() {
-  local tool pid omni_version dagger_version backhaul_version waterwall_version pengu_version padder_version easy_mesh_version matrix_version failed=0
+  local tool pid omni_version dagger_version backhaul_version waterwall_version pengu_version padder_version easy_mesh_version matrix_version gost_version failed=0
   for tool in "${report_order[@]:1}"; do
     if helper_requested "$tool"; then
       info "Checking ${report_names[$tool]}..."
@@ -482,7 +485,7 @@ install_helpers() {
       report_status[$tool]=Present
     else
       case "$tool" in
-        matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel|udp-padder) report_status[$tool]='On demand' ;;
+        gost|gost-v2|matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel|udp-padder) report_status[$tool]='On demand' ;;
         *) report_status[$tool]='Not selected' ;;
       esac
     fi
@@ -504,6 +507,14 @@ install_helpers() {
     report_detail[pengutunnel]="$pengu_version"
   elif [[ "${report_status[pengutunnel]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[pengutunnel]='Signed releases from Alfred-1313/PenguTunnel.'
+  fi
+  if [[ "${report_status[gost]}" == Ready || "${report_status[gost]}" == Present ]] &&
+     gost_version="$("$BIN_PATH" gost-3 installed 2>/dev/null)"; then
+    report_detail[gost]="$gost_version"
+  fi
+  if [[ "${report_status[gost-v2]}" == Ready || "${report_status[gost-v2]}" == Present ]] &&
+     gost_version="$("$BIN_PATH" gost-2 installed 2>/dev/null)"; then
+    report_detail[gost-v2]="$gost_version"
   fi
   if [[ "${report_status[matrix]}" == Ready || "${report_status[matrix]}" == Present ]] &&
      matrix_version="$("$BIN_PATH" matrix installed 2>/dev/null)"; then

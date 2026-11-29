@@ -136,7 +136,7 @@ export function healthView(ctx) {
         body.querySelector('[data-core="xray"]')?.addEventListener('click', ev => {
           xrayCoreDialog(ev.currentTarget.dataset.version, load);
         });
-        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh', 'matrix']) {
+        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh', 'matrix', 'gost-2', 'gost-3']) {
           body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
         }
         /* The footer counted the preview's own example run. */
@@ -274,7 +274,19 @@ function xrayCoreDialog(current, reload) {
 }
 
 function releaseCoreDialog(reload, core) {
+  const gostDialog = major => {
+    const id = 'gost-' + major;
+    return {
+      name: 'GOST ' + major, source: 'Alfred-1313/GOST-' + major, platform: 'Linux amd64 / arm64',
+      restartNote: 'GOST tunnels use this release the next time they start.',
+      releases: () => api.gostUpdateCheck(id),
+      coreStatus: job => api.gostCoreStatus(id, job),
+      update: version => api.gostCoreUpdate(id, version),
+    };
+  };
   const { name, source, restartNote, platform = 'Linux amd64', releases, coreStatus, update } = {
+    'gost-2': gostDialog(2),
+    'gost-3': gostDialog(3),
     waterwall: {
       name: 'WaterWall', source: 'Alfred-1313/WaterWall',
       restartNote: 'Running WaterWall tunnels use the updated core the next time they start.',
