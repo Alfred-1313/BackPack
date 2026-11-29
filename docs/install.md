@@ -5,7 +5,7 @@
 To install the latest published binary, run these commands as root:
 
 ```bash
-curl -fL https://github.com/Alfred-1313/BackPack/releases/latest/download/install.sh -o backpack-install.sh &&
+curl -fL https://raw.githubusercontent.com/Alfred-1313/BackPack/main/install.sh -o backpack-install.sh &&
   bash backpack-install.sh
 ```
 
