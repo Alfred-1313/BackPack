@@ -129,13 +129,15 @@ export function healthView(ctx) {
                     ${(c.Fix || c.fix) ? `<i class="hcfix">${esc(c.Fix || c.fix)}</i>` : ''}
                   </div>
                   ${c.coreUpdate ? `<button type="button" class="bt hcupdate" data-core="xray" data-version="${esc(c.version || '')}">Update core</button>` : ''}
-                  ${c.coreCheckUpdate ? '<button type="button" class="bt hcupdate" data-core="waterwall">Check update</button>' : ''}
+                  ${c.coreCheckUpdate ? `<button type="button" class="bt hcupdate" data-core="${esc(c.coreUpdateId || 'waterwall')}">Check update</button>` : ''}
                 </div>`).join('')}
             </div>`).join('');
         body.querySelector('[data-core="xray"]')?.addEventListener('click', ev => {
           xrayCoreDialog(ev.currentTarget.dataset.version, load);
         });
-        body.querySelector('[data-core="waterwall"]')?.addEventListener('click', () => waterWallCoreDialog(load));
+        for (const core of ['waterwall', 'omni']) {
+          body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
+        }
         /* The footer counted the preview's own example run. */
         const foot = root.querySelector('.df .note');
         if (foot) {
@@ -270,20 +272,25 @@ function xrayCoreDialog(current, reload) {
   });
 }
 
-function waterWallCoreDialog(reload) {
+function releaseCoreDialog(reload, core) {
+  const isOmni = core === 'omni';
+  const name = isOmni ? 'OmniTunnel' : 'WaterWall';
+  const releases = isOmni ? api.omniUpdateCheck : api.waterWallUpdateCheck;
+  const coreStatus = isOmni ? api.omniCoreStatus : api.waterWallCoreStatus;
+  const update = isOmni ? api.omniCoreUpdate : api.waterWallCoreUpdate;
   const dialog = document.createElement('dialog');
   dialog.className = 'dlg waterwall-core core-update';
   dialog.setAttribute('aria-labelledby', 'waterwall-core-title');
   dialog.innerHTML = `
     <form>
       <div class="dh">
-        <div class="ttl"><strong id="waterwall-core-title">WaterWall core update</strong></div>
+        <div class="ttl"><strong id="waterwall-core-title">${name} core update</strong></div>
         <button class="x" type="button" aria-label="Close dialog">${svg('close')}</button>
       </div>
       <div class="panes pane">
         <p class="xr-note waterwall-versions" hidden></p>
-        <p class="xr-status" role="status">Checking the official WaterWall releases…</p>
-        <p class="xr-note waterwall-restart" hidden>Running WaterWall tunnels use the updated core the next time they start.</p>
+        <p class="xr-status" role="status">${isOmni ? 'Checking Alfred-1313/OmniTunnel releases…' : 'Checking the official WaterWall releases…'}</p>
+        <p class="xr-note waterwall-restart" hidden>${isOmni ? 'New OmniTunnel tunnels use this release. Existing services keep the release they were created with.' : 'Running WaterWall tunnels use the updated core the next time they start.'}</p>
         <div class="f waterwall-command" hidden>
           <label for="waterwall-kharej-update">Run on Kharej · Linux amd64</label>
           <div class="waterwall-copy">
@@ -322,34 +329,34 @@ function waterWallCoreDialog(reload) {
     submit.hidden = true;
     dismiss.textContent = 'Close';
     while (dialog.open && job.running) {
-      showStatus(job.step || `Preparing WaterWall ${job.target}…`);
+      showStatus(job.step || `Preparing ${name} ${job.target}…`);
       await new Promise(resolve => setTimeout(resolve, 1000));
       if (!dialog.open) return;
-      job = await api.waterWallCoreStatus(job.id);
+      job = await coreStatus(job.id);
     }
     if (!dialog.open) return;
-    if (!job.succeeded) throw new Error(job.error || 'The WaterWall update was interrupted.');
+    if (!job.succeeded) throw new Error(job.error || `The ${name} update was interrupted.`);
     versions.textContent = `Installed on Iran · ${job.target}`;
     versions.hidden = restart.hidden = false;
-    showStatus(`WaterWall ${job.target} installed on Iran.`);
+    showStatus(`${name} ${job.target} installed on Iran.`);
     showCommand(job.command);
     reload().catch(oops);
   }
 
   async function check() {
     try {
-      const job = await api.waterWallCoreStatus();
+      const job = await coreStatus();
       if (!dialog.open) return;
       if (job) {
         await watch(job);
         return;
       }
-      const result = await api.waterWallUpdateCheck();
+      const result = await releases();
       if (!dialog.open) return;
       versions.textContent = `Installed on Iran · ${result.installed || 'Missing'} · Latest · ${result.latest}`;
       versions.hidden = false;
       if (result.installed === result.latest) {
-        showStatus('WaterWall is up to date.');
+        showStatus(`${name} is up to date.`);
         showCommand(result.command);
         return;
       }
@@ -368,7 +375,7 @@ function waterWallCoreDialog(reload) {
     submit.disabled = true;
     showStatus(`Starting update to ${confirmedVersion}…`);
     try {
-      await watch(await api.waterWallCoreUpdate(confirmedVersion));
+      await watch(await update(confirmedVersion));
     } catch (e) {
       showStatus(e.message, true);
       submit.hidden = false;

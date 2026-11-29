@@ -84,6 +84,8 @@ const usage = `BackPack OmniTunnel transports
   backpack omni join [transport]        paste a setup token on Kharej
   backpack omni list
   backpack omni status <name>
+  backpack omni installed              show the active core version
+  backpack omni update <release-tag>   install a signed fork release on Linux amd64
   backpack omni start|stop|remove <name>
   backpack omni forward <name> <tcp|udp|both> <port[:target][,...]>
   backpack omni remove-forward <name> <port> [--force]
@@ -235,6 +237,9 @@ func helperPath() (string, error) {
 	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
 		return "", fmt.Errorf("OmniTunnel requires Linux amd64 or arm64")
 	}
+	if path, _ := activeRelease(helperRoot); path != "" {
+		return path, nil
+	}
 	if Bundled() {
 		return bundleManager(helperRoot)
 	}
@@ -271,6 +276,24 @@ func runContext(ctx context.Context, args []string, input io.Reader, stdout, std
 }
 
 func run(ctx context.Context, args []string, input io.Reader, stdout, stderr io.Writer, env []string, options SetupOptions) error {
+	if len(args) == 1 && args[0] == "install" {
+		return InstallBundledRelease(ctx)
+	}
+	if len(args) == 2 && args[0] == "update" {
+		if err := InstallUpdate(ctx, args[1]); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "OmniTunnel %s installed from Alfred-1313/OmniTunnel.\n", args[1])
+		return nil
+	}
+	if len(args) == 1 && args[0] == "installed" {
+		version, source := InstalledVersion()
+		if version == "" {
+			return fmt.Errorf("OmniTunnel is not installed")
+		}
+		fmt.Fprintf(stdout, "%s · %s\n", version, source)
+		return nil
+	}
 	if len(args) == 1 && args[0] == "bundled" {
 		if !Bundled() {
 			return fmt.Errorf("this BackPack build has no embedded OmniTunnel")

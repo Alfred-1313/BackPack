@@ -263,6 +263,7 @@ helper_present() (
       executable_file "/usr/local/lib/backpack/helpers/easytier/v2.6.4-$ARCH/easytier-core"
       ;;
     omni)
+      if "$BIN_PATH" omni installed >/dev/null 2>&1; then return 0; fi
       if "$BIN_PATH" omni bundled >/dev/null 2>&1; then return 0; fi
       local dir="/usr/local/lib/backpack/helpers/omnitunnel/$OMNI_REVISION-$ARCH" binary
       executable_file "$dir/manager" || return 1
@@ -346,6 +347,10 @@ helper_requested() {
       [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
         helper_platform_supported "$1" ;;
     sing-box) [[ "$list" == *,naive,* || "$list" == *,anytls,* ]] ;;
+    omni)
+      [[ "$list" == *,omni,* ]] ||
+        { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$ARCH" == amd64 ]] && "$BIN_PATH" omni installed >/dev/null 2>&1; }
+      ;;
     matrix|easytier) return 1 ;;
     *) [[ "$list" == *,"$1",* ]] ;;
   esac
@@ -354,6 +359,10 @@ helper_requested() {
 install_requested_helper() {
   local tool="$1"
   helper_platform_supported "$tool" || { err "${report_names[$tool]} is unsupported on $(uname -s)/$ARCH"; return 1; }
+  if [[ "$tool" == omni && "$ARCH" == amd64 ]] && "$BIN_PATH" omni installed >/dev/null 2>&1; then
+    "$BIN_PATH" omni install
+    return
+  fi
   if [[ "$tool" == omni ]] && "$BIN_PATH" omni bundled >/dev/null 2>&1; then
     return 0
   fi
@@ -380,7 +389,7 @@ install_requested_helper() {
 }
 
 install_helpers() {
-  local tool pid failed=0
+  local tool pid omni_version failed=0
   for tool in "${report_order[@]:2}"; do
     if helper_requested "$tool"; then
       info "Checking ${report_names[$tool]}..."
@@ -410,7 +419,9 @@ install_helpers() {
   if [[ "${report_status[daggerconnect]}" == Ready || "${report_status[daggerconnect]}" == Present ]]; then
     report_detail[daggerconnect]='Official launcher ready. Licensed core loads on first use.'
   fi
-  if "$BIN_PATH" omni bundled >/dev/null 2>&1; then
+  if [[ "$ARCH" == amd64 && "${report_status[omni]}" != Failed ]] && omni_version="$("$BIN_PATH" omni installed 2>/dev/null)"; then
+    report_detail[omni]="$omni_version"
+  elif "$BIN_PATH" omni bundled >/dev/null 2>&1; then
     report_status[omni]='Built in'
     report_detail[omni]='Included in the BackPack binary'
   fi
@@ -785,7 +796,7 @@ build_from_source() (
   export GOSUMDB=off GOTOOLCHAIN=local
   info "Building from source."
   if [[ "$ARCH" == amd64 || "$ARCH" == arm64 ]]; then
-    if command -v cc >/dev/null && command -v python3 >/dev/null; then
+    if [[ "$ARCH" == amd64 ]] || { command -v cc >/dev/null && command -v python3 >/dev/null; }; then
       bundle="$SCRIPT_DIR/internal/omni/payload/bundle-$ARCH.tar.gz"
       GO_BIN="$GO_BIN" bash scripts/build-omnitunnel.sh "$ARCH"
     else

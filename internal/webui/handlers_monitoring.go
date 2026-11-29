@@ -38,6 +38,7 @@ type healthRow struct {
 	VersionLabel    string `json:"versionLabel,omitempty"`
 	CoreUpdate      bool   `json:"coreUpdate,omitempty"`
 	CoreCheckUpdate bool   `json:"coreCheckUpdate,omitempty"`
+	CoreUpdateID    string `json:"coreUpdateId,omitempty"`
 }
 
 // handleHealth runs the full diagnostic pass when the Health modal opens.
@@ -52,6 +53,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		for i := range engines {
 			engines[i].CoreUpdate = engines[i].Name == "Xray"
 			engines[i].CoreCheckUpdate = engines[i].Name == waterwall.Label
+			if engines[i].Name == "OmniTunnel" && omni.ForkUpdatesSupported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "omni"
+			}
 		}
 	}
 	writeJSON(w, append(engines, out...))
@@ -106,11 +110,8 @@ func relayEngineChecks(parent context.Context) []healthRow {
 	}
 	checks = append(checks, padding)
 	omniRow := healthRow{Group: group, Name: "OmniTunnel", Level: "fail", Detail: "Not installed"}
-	if rev := omni.InstalledRevision(); rev != "" {
-		omniRow.Level, omniRow.Version, omniRow.Detail = "ok", "Revision "+rev[:7], "Installed"
-		if omni.Bundled() {
-			omniRow.Detail = "Included in BackPack"
-		}
+	if version, source := omni.InstalledVersion(); version != "" {
+		omniRow.Level, omniRow.Version, omniRow.Detail = "ok", version, source
 	}
 	checks = append(checks, omniRow)
 	easy := healthRow{Group: group, Name: "EasyTier", Level: "fail", Detail: "Not installed"}

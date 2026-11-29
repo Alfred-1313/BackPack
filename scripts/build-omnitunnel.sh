@@ -18,7 +18,17 @@ source_dir="$stage/source"
 payload="$stage/payload"
 mkdir -p "$source_dir" "$payload/bin"
 
-url="https://codeload.github.com/Free-Guy-IR/OmniTunnel/tar.gz/$revision"
+if [[ "$arch" == amd64 ]]; then
+    url=https://github.com/Alfred-1313/OmniTunnel/releases/download/v0.1.0/omnitunnel-linux-amd64.tar.gz
+    digest=76113783770383e086568a958066f20295e395dd71fcfcbf3af1c49ef243b9cf
+    curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 "$url" -o "$tmp"
+    printf '%s  %s\n' "$digest" "$tmp" | sha256sum -c --status
+    chmod 0644 "$tmp"
+    mv -f -- "$tmp" "$dest"
+    exit 0
+fi
+
+url="https://codeload.github.com/Alfred-1313/OmniTunnel/tar.gz/$revision"
 curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 "$url" -o "$stage/omni.tar.gz"
 printf '%s  %s\n' "$digest" "$stage/omni.tar.gz" | sha256sum -c --status
 top="OmniTunnel-$revision"

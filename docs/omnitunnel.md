@@ -1,7 +1,7 @@
 # OmniTunnel transports
 
-BackPack bundles the [OmniTunnel engines at
-acf4e6e](https://github.com/Free-Guy-IR/OmniTunnel/tree/acf4e6e5bacc4aa841320e39cff4b51e3f2a9eec).
+BackPack uses [Alfred-1313/OmniTunnel](https://github.com/Alfred-1313/OmniTunnel).
+The first BackPack-compatible package is based on commit `acf4e6e`.
 
 | OmniTunnel mode | What it carries |
 | --- | --- |
@@ -19,21 +19,28 @@ or IPv6. Existing helper GRE tunnels and their setup tokens are still supported.
 
 ## Install
 
-The BackPack Linux amd64 and arm64 builds include the pinned OmniTunnel
-manager and engines, including Hysteria and Chisel. BackPack prepares the
-embedded assets on first use. A source build verifies the pinned upstream
-archive before bundling it.
+On Linux amd64, BackPack verifies and bundles the pinned OmniTunnel Release
+from the fork, then materializes it during installation. Linux arm64 builds
+include the same pinned source revision built from the fork checkout. Both
+packages include the manager, Hysteria and Chisel.
 
 ```bash
 git pull --ff-only &&
   sudo env BP_BUILD_FROM_SOURCE=1 bash install.sh
 ```
 
-The source build uses a C compiler and Python 3. Running tunnels uses systemd
+The arm64 bundle build uses a C compiler and Python 3. Running tunnels uses systemd
 and the Linux networking tools. FoU needs the FoU and IPv4 GRE modules and a
 kernel built with `CONFIG_NET_FOU_IP_TUNNELS`. VXLAN needs its kernel module
 and the routed userspace modes need TUN. Routed port forwards use iptables. Ackless needs nftables. Hysteria2 uses OpenSSL for setup
 and Python 3 for TCP forwarding. Reverse Mux uses OpenSSL and ssh-keygen for its host identity.
+
+On Linux amd64, **Health Check → OmniTunnel → Check update** compares the
+installed version to the fork's latest stable Release. Confirming an update
+verifies the signed checksums, installs the selected package alongside earlier
+versions, and shows the command to select the same version on Kharej. New
+tunnels use the selected package. Existing systemd units retain the package
+path they were created with.
 
 ## Configure
 

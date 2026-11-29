@@ -30,7 +30,7 @@ install_omnitunnel() (
     local stage
     stage="$(mktemp -d "$root/.stage.XXXXXX")"
     trap 'rm -rf -- "$stage"' EXIT
-    fetch "https://codeload.github.com/Free-Guy-IR/OmniTunnel/tar.gz/$revision" "$stage/omni.tar.gz"
+    fetch "https://codeload.github.com/Alfred-1313/OmniTunnel/tar.gz/$revision" "$stage/omni.tar.gz"
     local actual
     actual="$("${checksum[@]}" "$stage/omni.tar.gz" | awk '{print $1}')"
     [[ "$actual" == "$digest" ]] || { err "Checksum mismatch for OmniTunnel $revision"; exit 1; }

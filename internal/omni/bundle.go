@@ -36,6 +36,16 @@ var embeddedID = sync.OnceValues(func() (string, error) {
 
 func bundleName() string { return "payload/bundle-" + runtime.GOARCH + ".tar.gz" }
 
+func ensureBundleRoot(root string) error {
+	if err := os.MkdirAll(root, 0755); err != nil {
+		return err
+	}
+	if info, err := os.Lstat(root); err != nil || !info.IsDir() || info.Mode().Perm()&022 != 0 {
+		return fmt.Errorf("invalid OmniTunnel asset directory: %s", root)
+	}
+	return nil
+}
+
 func Bundled() bool {
 	if runtime.GOOS != "linux" {
 		return false
@@ -53,11 +63,8 @@ func bundleManager(root string) (string, error) {
 	}
 	dir := filepath.Join(root, "backpack-"+runtime.GOARCH+"-"+id)
 	path := filepath.Join(dir, "manager")
-	if err := os.MkdirAll(root, 0755); err != nil {
+	if err := ensureBundleRoot(root); err != nil {
 		return "", err
-	}
-	if info, err := os.Lstat(root); err != nil || !info.IsDir() || info.Mode().Perm()&022 != 0 {
-		return "", fmt.Errorf("invalid OmniTunnel asset directory: %s", root)
 	}
 	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
 		if verifiedBundleDir(dir) {
