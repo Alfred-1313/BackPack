@@ -276,7 +276,7 @@ function xrayCoreDialog(current, reload) {
 function releaseCoreDialog(reload, core) {
   const { name, source, restartNote, releases, coreStatus, update } = {
     waterwall: {
-      name: 'WaterWall', source: 'the official WaterWall',
+      name: 'WaterWall', source: 'Alfred-1313/WaterWall',
       restartNote: 'Running WaterWall tunnels use the updated core the next time they start.',
       releases: api.waterWallUpdateCheck, coreStatus: api.waterWallCoreStatus, update: api.waterWallCoreUpdate,
     },

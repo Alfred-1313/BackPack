@@ -9,13 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"sync"
-	"time"
 
 	"github.com/backpack/backpack/internal/app"
 )
@@ -29,25 +26,28 @@ const (
 	DefaultMTU        = 1500
 	maxCoreSize       = 16 << 20
 	coreDir           = "/usr/local/lib/backpack/helpers/waterwall"
-	releasesURL       = "https://github.com/radkesvat/WaterWall/releases"
 )
 
 type build struct {
 	version, name, archiveHash, binaryHash string
+	repository                             bool
 }
 
 var compatible = build{Version, "Waterwall-linux-gcc-x64-old-cpu",
 	"0121139392483e7308c8521ce37c4393afd28a394473fec22ebab776f720bab3",
-	"865278836d49fa20d1764a6b1022a7ad195aeb153e50f8921ac7e13b93aaf4bc"}
+	"865278836d49fa20d1764a6b1022a7ad195aeb153e50f8921ac7e13b93aaf4bc", false}
 var standard = build{Version, "Waterwall-linux-gcc-x64",
 	"530c5305df44f5b2995e92fd6811125cb9e0543a3182c570561e53076a94c269",
-	"561ef059d41cc272b2b73f90b628069df6327fc07ede26d181baa490ea26a1d9"}
+	"561ef059d41cc272b2b73f90b628069df6327fc07ede26d181baa490ea26a1d9", false}
 var protocol17 = build{Protocol17Version, "Waterwall-linux-gcc-x64-old-cpu",
 	"f8159c807712cecdd24014c549542e4ceddc5b9b2e341c9042b0711c402a19e2",
-	"bf574f5f59dc2d3aa5de5b7eb358fe3e12265660ea2ab9d6a315cf9a827da9fa"}
+	"bf574f5f59dc2d3aa5de5b7eb358fe3e12265660ea2ab9d6a315cf9a827da9fa", false}
 var installMu sync.Mutex
 
 func (b build) binary() string {
+	if b.repository {
+		return filepath.Join(coreDir, "releases", b.version, b.name, b.binaryHash, "Waterwall")
+	}
 	return filepath.Join(coreDir, b.version, b.name, "Waterwall")
 }
 
@@ -81,7 +81,7 @@ func selectedBuild(iran bool, protocol int) build {
 }
 
 func Binary(iran bool, protocol int) (file, version string, err error) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+	if !UpdatesSupported() {
 		return "", "", fmt.Errorf("WaterWall Packet Tunnel requires Linux amd64")
 	}
 	b := selectedBuild(iran, protocol)
@@ -89,19 +89,27 @@ func Binary(iran bool, protocol int) (file, version string, err error) {
 		file, err = b.verified()
 		return file, b.version, err
 	}
-	file, version, err = installedBuild(b)
-	if os.IsNotExist(err) && b == standard {
-		return installedBuild(compatible)
-	}
+	file, version, _, err = installedRuntime(b)
 	return file, version, err
 }
 
-func InstalledVersion(iran bool) string {
-	_, version, err := Binary(iran, DefaultProtocol)
-	if err != nil {
-		return ""
+func installedRuntime(b build) (file, version string, fromRepository bool, err error) {
+	file, version, fromRepository, err = installedBuild(b)
+	if os.IsNotExist(err) && b == standard {
+		return installedBuild(compatible)
 	}
-	return version
+	return file, version, fromRepository, err
+}
+
+func InstalledVersionSource(iran bool) (version string, fromRepository bool) {
+	if !UpdatesSupported() {
+		return "", false
+	}
+	_, version, fromRepository, err := installedRuntime(selectedBuild(iran, DefaultProtocol))
+	if err != nil {
+		return "", false
+	}
+	return version, fromRepository
 }
 
 func Protocol17Installed() bool {
@@ -115,32 +123,11 @@ func Ensure(ctx context.Context, iran bool, protocol int) error {
 	if _, _, err := Binary(iran, protocol); err == nil {
 		return nil
 	}
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+	if !UpdatesSupported() {
 		return fmt.Errorf("WaterWall Packet Tunnel requires Linux amd64")
 	}
-	_, err := selectedBuild(iran, protocol).download(ctx)
-	return err
-}
-
-func (b build) download(ctx context.Context) (build, error) {
-	url := releasesURL + "/download/" + b.version + "/" + b.name + ".zip"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return b, err
-	}
-	res, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
-	if err != nil {
-		return b, fmt.Errorf("download WaterWall: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return b, fmt.Errorf("download WaterWall: HTTP %d", res.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxCoreSize+1))
-	if err != nil {
-		return b, err
-	}
-	return b.unpack(data)
+	b := selectedBuild(iran, protocol)
+	return installRepositoryBuild(ctx, b, b.version, func(string) {})
 }
 
 func (b build) unpack(data []byte) (build, error) {

@@ -85,6 +85,7 @@ const usage = `backpack — non-interactive commands
   backpack proxy disable | status [--json]
                                         the built-in proxy a tunnel's port forwards to
   backpack waterwall update '<update token>'
+  backpack waterwall install
                                         install the selected WaterWall release on Kharej
   backpack daggerconnect update <version>
   backpack daggerconnect install

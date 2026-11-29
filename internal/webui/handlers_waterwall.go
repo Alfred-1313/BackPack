@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/backpack/backpack/internal/control"
 	"github.com/backpack/backpack/internal/waterwall"
@@ -37,7 +38,7 @@ func (s *server) handleWaterWallUpdateCheck(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	command := ""
-	if check.Installed == check.Latest {
+	if check.Installed == check.Latest && !check.NeedsInstall {
 		command = waterwall.UpdateCommand(check.Installed)
 	}
 	writeJSON(w, struct {
@@ -100,13 +101,15 @@ func (s *server) handleWaterWallCore(w http.ResponseWriter, r *http.Request) {
 }
 
 func updateWaterWallOnIran(ctx context.Context, tag string, p *control.Progress) error {
-	p.Step("Checking the official release…")
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	p.Step("Checking releases in " + waterwall.Repository)
 	check, err := waterwall.CheckUpdate(ctx)
 	if err != nil {
 		return err
 	}
 	if tag != check.Latest {
-		return fmt.Errorf("the latest official WaterWall release is now %s. Check again before updating", check.Latest)
+		return fmt.Errorf("the latest WaterWall release is now %s. Check again before updating", check.Latest)
 	}
 	_, err = waterwall.InstallUpdate(ctx, tag, true, func(step string) { p.Step("%s", step) })
 	return err

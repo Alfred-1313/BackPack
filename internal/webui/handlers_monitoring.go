@@ -53,7 +53,7 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if who, ok := s.identify(r); ok && who.Scope >= ScopeAdmin {
 		for i := range engines {
 			engines[i].CoreUpdate = engines[i].Name == "Xray"
-			engines[i].CoreCheckUpdate = engines[i].Name == waterwall.Label
+			engines[i].CoreCheckUpdate = engines[i].Name == waterwall.Label && waterwall.UpdatesSupported()
 			if engines[i].Name == "BackPack" {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "backpack"
 			}
@@ -83,13 +83,16 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		backhaul.Detail = err.Error()
 	}
 	checks = append(checks, backhaul)
-	water := healthRow{Group: group, Name: waterwall.Label, Level: "fail", Detail: "Official core not installed"}
-	version := waterwall.InstalledVersion(true)
+	water := healthRow{Group: group, Name: waterwall.Label, Level: "fail", Detail: "WaterWall core not installed"}
+	version, managed := waterwall.InstalledVersionSource(true)
 	if version == "" {
-		version = waterwall.InstalledVersion(false)
+		version, managed = waterwall.InstalledVersionSource(false)
 	}
 	if version != "" {
-		water.Level, water.Version, water.Detail = "ok", version, "Verified official core"
+		water.Level, water.Version, water.Detail = "ok", version, "Verified local core"
+		if managed {
+			water.Detail = "Installed from " + waterwall.Repository
+		}
 	}
 	if waterwall.Protocol17Installed() {
 		if water.Level == "fail" {
