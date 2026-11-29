@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+
+	"github.com/backpack/backpack/internal/manage/host"
 )
 
 // ConnTestAddress is a candidate, not a claim that Kharej can reach it. Only
@@ -16,19 +18,6 @@ type ConnTestAddress struct {
 	Host      string `json:"host"`
 	Family    string `json:"family"`
 	Interface string `json:"interface,omitempty"`
-}
-
-func ctPublicAddress(a netip.Addr) bool {
-	a = a.Unmap()
-	if !a.IsGlobalUnicast() || a.IsPrivate() || a.IsLoopback() {
-		return false
-	}
-	for _, prefix := range []string{"100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "2001:db8::/32"} {
-		if netip.MustParsePrefix(prefix).Contains(a) {
-			return false
-		}
-	}
-	return true
 }
 
 // ConnTestAddresses lists every public address on an up interface, so a
@@ -49,7 +38,7 @@ func ConnTestAddresses() []ConnTestAddress {
 				continue
 			}
 			a := prefix.Addr().Unmap()
-			if !ctPublicAddress(a) || seen[a] {
+			if !host.IsPublicAddress(a) || seen[a] {
 				continue
 			}
 			seen[a] = true

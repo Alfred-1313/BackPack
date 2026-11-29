@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strings"
 	"time"
@@ -40,9 +41,10 @@ func fetchIP(network string) string {
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 128))
 		resp.Body.Close()
-		ip := strings.TrimSpace(string(body))
-		if net.ParseIP(ip) != nil {
-			return ip
+		ip, err := netip.ParseAddr(strings.TrimSpace(string(body)))
+		ip = ip.Unmap()
+		if err == nil && IsPublicAddress(ip) && ip.Is4() == (network == "tcp4") {
+			return ip.String()
 		}
 	}
 	return ""
@@ -108,13 +110,15 @@ func localPublicIPs(v4 bool) []string {
 	var out []string
 	for _, a := range addrs {
 		ipnet, ok := a.(*net.IPNet)
-		if !ok || !globallyRoutable(ipnet.IP) {
+		if !ok {
 			continue
 		}
-		if isV4 := ipnet.IP.To4() != nil; isV4 != v4 {
+		ip, _ := netip.AddrFromSlice(ipnet.IP)
+		ip = ip.Unmap()
+		if !IsPublicAddress(ip) || ip.Is4() != v4 {
 			continue
 		}
-		out = append(out, ipnet.IP.String())
+		out = append(out, ip.String())
 	}
 	sort.Strings(out)
 	return out
@@ -160,24 +164,26 @@ func boundServerHosts() map[string]bool {
 	return out
 }
 
-// globallyRoutable reports whether an address is one the rest of the internet
-// could reach — which is what "this server's public IP" means.
-//
-// net.IP.IsPrivate covers RFC 1918 and RFC 4193 but not carrier-grade NAT
-// (100.64.0.0/10), and a CGNAT address is exactly the kind that looks public
-// enough to be reported and is not.
-func globallyRoutable(ip net.IP) bool {
-	if ip == nil || ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() ||
-		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsPrivate() {
+var nonPublicPrefixes = [...]netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"), // Also used by temporary Connection Test tunnels.
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("2001:db8::/32"),
+}
+
+// IsPublicAddress excludes local and special-use addresses from automatic
+// public address discovery.
+func IsPublicAddress(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.Zone() != "" {
 		return false
 	}
-	if v4 := ip.To4(); v4 != nil {
-		// 100.64.0.0/10, RFC 6598.
-		if v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
-			return false
-		}
-		// 192.0.0.0/24 and the documentation ranges are not somebody's server.
-		if v4[0] == 192 && v4[1] == 0 && v4[2] == 0 {
+	for _, prefix := range nonPublicPrefixes {
+		if prefix.Contains(ip) {
 			return false
 		}
 	}

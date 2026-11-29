@@ -1,7 +1,7 @@
 package host
 
 import (
-	"net"
+	"net/netip"
 	"testing"
 )
 
@@ -16,7 +16,10 @@ func TestWhatCountsAsPublic(t *testing.T) {
 		"31.171.101.107",
 		"8.8.8.8",
 		"1.1.1.1",
+		"198.17.255.255",
+		"198.20.0.1",
 		"2a01:4f8:c17:b8f::1",
+		"2606:4700:4700::1111",
 	}
 	notPublic := []string{
 		"127.0.0.1",    // loopback
@@ -29,6 +32,16 @@ func TestWhatCountsAsPublic(t *testing.T) {
 		"fd00::1",      // unique local
 		"0.0.0.0",      // unspecified
 		"224.0.0.1",    // multicast
+		"ff02::1",
+		"::",
+		"::ffff:192.168.1.1",
+		"198.18.0.0",
+		"198.18.0.245", // Address from a Connection Test TUN interface.
+		"::ffff:198.18.0.245",
+		"198.19.255.255",
+		"192.0.2.1",
+		"2001:db8::1",
+		"255.255.255.255",
 		// Carrier-grade NAT. net.IP.IsPrivate does not cover this range, and it
 		// is the one that looks public enough to be reported and is not.
 		"100.64.0.1",
@@ -37,17 +50,17 @@ func TestWhatCountsAsPublic(t *testing.T) {
 	}
 
 	for _, s := range public {
-		if !globallyRoutable(net.ParseIP(s)) {
+		if !IsPublicAddress(netip.MustParseAddr(s)) {
 			t.Errorf("%s should count as a public address", s)
 		}
 	}
 	for _, s := range notPublic {
-		if globallyRoutable(net.ParseIP(s)) {
+		if IsPublicAddress(netip.MustParseAddr(s)) {
 			t.Errorf("%s must not be reported as this server's public address", s)
 		}
 	}
-	if globallyRoutable(nil) {
-		t.Error("a nil address must not count as public")
+	if IsPublicAddress(netip.Addr{}) {
+		t.Error("an invalid address must not count as public")
 	}
 }
 
@@ -56,7 +69,7 @@ func TestWhatCountsAsPublic(t *testing.T) {
 // public space.
 func TestCGNATBoundIsNotJustTheFirstOctet(t *testing.T) {
 	for _, s := range []string{"100.63.255.255", "100.128.0.1"} {
-		if !globallyRoutable(net.ParseIP(s)) {
+		if !IsPublicAddress(netip.MustParseAddr(s)) {
 			t.Errorf("%s is outside 100.64.0.0/10 and should count as public", s)
 		}
 	}
@@ -97,15 +110,15 @@ func TestLocalPublicIPsAreSortedAndOfOneFamily(t *testing.T) {
 	for _, v4 := range []bool{true, false} {
 		got := localPublicIPs(v4)
 		for i, s := range got {
-			ip := net.ParseIP(s)
-			if ip == nil {
+			ip, err := netip.ParseAddr(s)
+			if err != nil {
 				t.Errorf("localPublicIPs(%v) returned %q, which is not an address", v4, s)
 				continue
 			}
-			if !globallyRoutable(ip) {
+			if !IsPublicAddress(ip) {
 				t.Errorf("localPublicIPs(%v) returned %s, which is not public", v4, s)
 			}
-			if isV4 := ip.To4() != nil; isV4 != v4 {
+			if ip.Is4() != v4 {
 				t.Errorf("localPublicIPs(%v) returned %s, which is the other family", v4, s)
 			}
 			if i > 0 && got[i-1] > s {

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,19 +45,6 @@ func TestConnectionTestSelectionPinsTheRequestedIPFamily(t *testing.T) {
 	cancel()
 	if _, err := ConnTestHosts(ctx, "manual", "::1", "", ""); err == nil {
 		t.Fatal("cancelled selection resolved anyway")
-	}
-}
-
-func TestConnectionTestDiscoveryDoesNotAdvertiseLocalOrReservedAddresses(t *testing.T) {
-	for _, ip := range []string{"::1", "fe80::1", "fc00::1", "ff02::1", "::", "2001:db8::1", "127.0.0.1", "10.0.0.1", "100.64.1.1", "169.254.1.1", "192.0.2.1", "198.18.0.1", "224.0.0.1", "255.255.255.255", "::ffff:192.168.1.1"} {
-		if ctPublicAddress(netip.MustParseAddr(ip)) {
-			t.Errorf("advertised %s", ip)
-		}
-	}
-	for _, ip := range []string{"2a01:4f8::1", "2606:4700:4700::1111", "8.8.8.8"} {
-		if !ctPublicAddress(netip.MustParseAddr(ip)) {
-			t.Errorf("public address excluded: %s", ip)
-		}
 	}
 }
 
