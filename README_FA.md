@@ -45,12 +45,18 @@ IP Spoofing، SNI Spoofing و GRE هستند).
 </div>
 
 ```bash
-git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git backpack-source &&
-  (cd backpack-source && if [ "$(id -u)" -eq 0 ]; then
-    BP_BUILD_FROM_SOURCE=1 bash install.sh
-  else
-    sudo env BP_BUILD_FROM_SOURCE=1 bash install.sh
-  fi)
+(
+  set -e
+  as_root=()
+  [ "$(id -u)" -eq 0 ] || as_root=(sudo)
+  if ! command -v git >/dev/null 2>&1; then
+    "${as_root[@]}" apt-get update
+    "${as_root[@]}" apt-get install -y --no-install-recommends git ca-certificates
+  fi
+  git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git backpack-source
+  cd backpack-source
+  "${as_root[@]}" env BP_BUILD_FROM_SOURCE=1 bash install.sh
+)
 ```
 
 <div dir="rtl">
