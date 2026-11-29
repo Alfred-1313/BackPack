@@ -23,6 +23,9 @@ const ReleaseVersion = "v2.6.4"
 // creating its encrypted TUN interface.
 const EncryptedMTUOverhead = 20
 
+// TestInterfaceStartupTimeout allows EasyTier to initialize its TUN under load.
+const TestInterfaceStartupTimeout = 30 * time.Second
+
 // Protocol validates the outer carrier used by both EasyTier endpoints.
 func Protocol(value string) (string, error) {
 	switch scheme := strings.ToLower(strings.TrimSpace(value)); scheme {

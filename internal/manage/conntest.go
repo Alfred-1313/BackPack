@@ -1390,7 +1390,7 @@ func (s *ConnTestIran) runStability(ctx context.Context, kharej string, workers 
 			setup.Go(func() {
 				detail := ""
 				if c.kind == "direct" && c.l3.Carrier != l3.CarrierPck && c.l3.Iface != "" {
-					detail = ctWaitTestInterface(ctx, c.engine, c.l3.Iface)
+					detail = ctWaitTestInterface(ctx, c.engine, c.l3)
 				}
 				if detail != "" {
 					detail = "Iran: " + detail
@@ -2094,8 +2094,13 @@ func ctCaseSetupFailure(c *connTestCase) string {
 }
 
 // Wait for the local interface without sending a measurement through it.
-func ctWaitTestInterface(ctx context.Context, e *ctEngine, name string) string {
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+func ctWaitTestInterface(ctx context.Context, e *ctEngine, spec l3Spec) string {
+	name := spec.Iface
+	wait := 12 * time.Second
+	if spec.Carrier == l3.CarrierEasyTier {
+		wait = ctEasyTierReadyTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	for ctx.Err() == nil {
 		if detail := ctEngineSetupFailure(e); detail != "" {
@@ -2722,7 +2727,7 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 	}()
 	local := map[string]string{}  // kind/transport → why this side could not run it
 	caseOf := map[string]string{} // engine name → kind/transport
-	interfaces := map[string]string{}
+	interfaces := map[string]l3Spec{}
 	echoTargets := map[string]string{}
 	usedDirectPorts := map[int]bool{link.TCP: true, link.UDP: true, link.L3: true}
 	for i, c := range link.Cases {
@@ -2824,7 +2829,7 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 				// echo on this server's loopback.
 				echoIP = "127.0.0.1"
 			} else {
-				interfaces[name] = spec.Iface
+				interfaces[name] = spec
 			}
 			echoTargets[name] = echoIP
 		}
@@ -2843,8 +2848,8 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 	for _, e := range engines {
 		setup.Go(func() {
 			var detail string
-			if name := interfaces[e.name]; name != "" {
-				detail = ctWaitTestInterface(ctx, e, name)
+			if spec, ok := interfaces[e.name]; ok {
+				detail = ctWaitTestInterface(ctx, e, spec)
 			} else {
 				detail = ctEngineSetupFailure(e)
 			}

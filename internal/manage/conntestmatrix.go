@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/netip"
 	"os"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
@@ -124,5 +125,5 @@ func (w *ctExtraInstance) joinMatrix(ctx context.Context, link ConnTestLink, job
 	if err := w.helper.startMatrix(job.Name, c); err != nil {
 		return err
 	}
-	return w.listenRoutedTestEcho(ctx, c.Local.IP, link.L3)
+	return w.listenRoutedTestEcho(ctx, c.Local.IP, link.L3, 15*time.Second)
 }

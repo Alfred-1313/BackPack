@@ -20,6 +20,9 @@ import (
 
 const ctEasyTierPrefix = "easytier-"
 
+// Allow the engine to finish starting or report its own startup error.
+const ctEasyTierReadyTimeout = easytier.TestInterfaceStartupTimeout + 3*time.Second
+
 func ctEasyTierMode(id string) (direction, scheme string, ok bool) {
 	value, found := strings.CutPrefix(id, ctEasyTierPrefix)
 	if !found {
@@ -122,8 +125,13 @@ func (s *ConnTestIran) setupEasyTier(ctx context.Context, c *connTestCase, ctrl 
 	}
 	c.peerIP, c.peerStarted = spec.PeerIP, true
 	job.Action, job.Token = "join", strconv.Itoa(port)
-	_, err = ctrl.exchange(ctx, c.extraWorker, job)
-	return err
+	if _, err = ctrl.exchange(ctx, c.extraWorker, job); err != nil {
+		return err
+	}
+	if detail := ctWaitTestInterface(ctx, c.helper.engine, spec); detail != "" {
+		return errors.New("Iran: " + detail)
+	}
+	return ctx.Err()
 }
 
 func (w *ctExtraInstance) joinEasyTier(ctx context.Context, link ConnTestLink, job ctExtraJob) error {
@@ -139,24 +147,5 @@ func (w *ctExtraInstance) joinEasyTier(ctx context.Context, link ConnTestLink, j
 	if err := w.helper.startEasyTier(w.dir, spec); err != nil {
 		return err
 	}
-	return w.listenRoutedTestEcho(ctx, hostOf(spec.LocalIP), link.L3)
-}
-
-func (w *ctExtraInstance) listenRoutedTestEcho(ctx context.Context, ip string, port int) error {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	addr := net.JoinHostPort(ip, strconv.Itoa(port))
-	for ctx.Err() == nil {
-		if listener, err := net.Listen("tcp4", addr); err == nil {
-			w.echo = &ctEchoes{}
-			w.echo.add(listener)
-			go ctServeTCPEcho(listener, w.echo)
-			return nil
-		}
-		if exited, detail := w.helper.startupFailure(); exited {
-			return errors.New(detail)
-		}
-		ctSleep(ctx, 100*time.Millisecond)
-	}
-	return fmt.Errorf("%s did not bring up its test interface", w.helper.label)
+	return w.listenRoutedTestEcho(ctx, hostOf(spec.LocalIP), link.L3, ctEasyTierReadyTimeout)
 }

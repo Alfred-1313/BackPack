@@ -27,6 +27,11 @@ import (
 const ctDaggerPrefix = "dagger-"
 const ctDaggerTUNPrefix = ctDaggerPrefix + "tun-"
 
+const (
+	ctDaggerTUNReadyTimeout = 25 * time.Second
+	ctDaggerTUNSetupTimeout = 40 * time.Second
+)
+
 var ctDaggerTUNProfiles = []string{"tcp", "udp", "icmp", "gre", "ipip", "bip"}
 
 func ctDaggerCases() []*connTestCase {
@@ -84,6 +89,7 @@ type ctHelperProcess struct {
 	engine                  *ctEngine
 	licenseExitCode         int
 	licenseCooldownExitCode int
+	licenseRejectionHint    string
 }
 
 func (p *ctHelperProcess) startupFailure() (bool, string) {
@@ -96,7 +102,7 @@ func (p *ctHelperProcess) startupFailure() (bool, string) {
 		code := status.ExitCode()
 		switch {
 		case p.licenseExitCode != 0 && code == p.licenseExitCode:
-			return true, p.label + " license rejected"
+			return true, p.label + " license rejected" + p.licenseRejectionHint
 		case p.licenseCooldownExitCode != 0 && code == p.licenseCooldownExitCode:
 			return true, p.label + " license checks are temporarily rate-limited"
 		}
@@ -196,7 +202,7 @@ func ctDaggerTUNAvailable(address string) error {
 	return nil
 }
 
-func (s *ConnTestIran) setupDagger(ctx context.Context, c *connTestCase, mode string) error {
+func (s *ConnTestIran) setupDagger(ctx context.Context, c *connTestCase, mode string, progress func(string)) error {
 	flavor := strings.TrimPrefix(mode, ctDaggerPrefix)
 	cfg := config.DaggerConfig{
 		Role: "server", Flavor: flavor, IranIP: s.link.Host, License: s.daggerLicense, Free: s.daggerFree,
@@ -224,6 +230,10 @@ func (s *ConnTestIran) setupDagger(ctx context.Context, c *connTestCase, mode st
 	cfg.Port = uint16(outer)
 
 	if profile, ok := strings.CutPrefix(mode, ctDaggerTUNPrefix); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, ctDaggerTUNSetupTimeout)
+		defer cancel()
+		progress("starting the TUN interface on Iran")
 		cfg.Flavor, cfg.TUNProfile, cfg.TUNPort = "tun", profile, cfg.Port
 		cfg.HeartbeatSeconds, _ = setupTuningValue("dagger-tun", SetupTuning{Preset: s.link.Preset})
 		cfg.KharejIP = ctIPv4Context(ctx, s.Kharej())
@@ -261,15 +271,26 @@ func (s *ConnTestIran) setupDagger(ctx context.Context, c *connTestCase, mode st
 		return err
 	}
 	c.peerStarted = true
-	_, err = s.coord.extra.exchange(ctx, c.extraWorker, ctExtraJob{
-		Action: "join", Mode: mode, Name: c.name, Token: base64.RawURLEncoding.EncodeToString(body),
-	})
-	if err == nil {
-		if exited, detail := p.startupFailure(); exited {
-			err = errors.New(detail)
-		}
+	if cfg.Flavor == "tun" {
+		progress("waiting for the Kharej TUN interface")
 	}
-	return err
+	if _, err := s.coord.extra.exchange(ctx, c.extraWorker, ctExtraJob{
+		Action: "join", Mode: mode, Name: c.name, Token: base64.RawURLEncoding.EncodeToString(body),
+	}); err != nil {
+		return err
+	}
+	if cfg.Flavor == "tun" {
+		progress("checking the Iran TUN interface")
+		listener, err := p.waitRoutedTestListener(ctx, cfg.IranTunnelIP, 0, ctDaggerTUNReadyTimeout)
+		if err != nil {
+			return fmt.Errorf("Iran: %w", err)
+		}
+		return listener.Close()
+	}
+	if exited, detail := p.startupFailure(); exited {
+		return errors.New(detail)
+	}
+	return nil
 }
 
 func (w *ctExtraInstance) joinDagger(ctx context.Context, link ConnTestLink, job ctExtraJob) error {
@@ -306,25 +327,7 @@ func (w *ctExtraInstance) joinDagger(ctx context.Context, link ConnTestLink, job
 		}
 		return nil
 	}
-	// The customary TCP echo listener for forwarded transports is already
-	// running. TUN traffic must use the address assigned by the real core.
-	echoCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	address := net.JoinHostPort(c.KharejTunnelIP, fmt.Sprint(link.L3))
-	var listener net.Listener
-	for echoCtx.Err() == nil {
-		if listener, err = net.Listen("tcp4", address); err == nil {
-			w.echo = &ctEchoes{}
-			w.echo.add(listener)
-			go ctServeTCPEcho(listener, w.echo)
-			return nil
-		}
-		if exited, detail := w.helper.startupFailure(); exited {
-			return errors.New(detail)
-		}
-		ctSleep(echoCtx, 250*time.Millisecond)
-	}
-	return errors.New("DaggerConnect did not bring up the Kharej TUN interface")
+	return w.listenRoutedTestEcho(ctx, c.KharejTunnelIP, link.L3, ctDaggerTUNReadyTimeout)
 }
 
 func ctDaggerTestEndpoint(host string, job ctExtraJob, c config.DaggerConfig) bool {

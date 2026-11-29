@@ -464,7 +464,39 @@ func ctExtraWork(ctx context.Context, link ConnTestLink, worker int, ports *ctEx
 	}
 }
 
-func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode string) error {
+func (w *ctExtraInstance) listenRoutedTestEcho(ctx context.Context, ip string, port int, timeout time.Duration) error {
+	listener, err := w.helper.waitRoutedTestListener(ctx, ip, port, timeout)
+	if err != nil {
+		return err
+	}
+	w.echo = &ctEchoes{}
+	w.echo.add(listener)
+	go ctServeTCPEcho(listener, w.echo)
+	return nil
+}
+
+// waitRoutedTestListener waits for the private address assigned by the tunnel.
+func (p *ctHelperProcess) waitRoutedTestListener(ctx context.Context, ip string, port int, timeout time.Duration) (net.Listener, error) {
+	window, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	addr := net.JoinHostPort(ip, strconv.Itoa(port))
+	for window.Err() == nil {
+		if exited, detail := p.startupFailure(); exited {
+			return nil, errors.New(detail)
+		}
+		listener, err := net.Listen("tcp4", addr)
+		if err == nil {
+			return listener, nil
+		}
+		ctSleep(window, 100*time.Millisecond)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return nil, fmt.Errorf("%s TUN address %s was not ready after %s", p.label, ip, timeout)
+}
+
+func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode string, progress func(string)) error {
 	ctrl := s.coord.extra
 	ctrl.mu.Lock()
 	ready := ctrl.ready
@@ -485,7 +517,7 @@ func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode str
 		return s.setupBackhaul(ctx, c, mode)
 	}
 	if _, ok := strings.CutPrefix(mode, ctDaggerPrefix); ok {
-		return s.setupDagger(ctx, c, mode)
+		return s.setupDagger(ctx, c, mode, progress)
 	}
 	near, far := ctIPv4Context(ctx, s.link.Host), ctIPv4Context(ctx, s.Kharej())
 	if near == "" || far == "" || near == far {
@@ -605,7 +637,10 @@ func (s *ConnTestIran) prepareExtra(ctx context.Context, c *connTestCase, report
 	c.peerFailure = func() string { return s.coord.extra.helperFailure(c.name) }
 	row.Phase, row.Detail = ctPhaseTransportSetup, "preparing temporary tunnel"
 	report(row)
-	if err := s.setupExtra(ctx, c, strings.TrimPrefix(c.tr, ctOmniPrefix)); err != nil {
+	if err := s.setupExtra(ctx, c, strings.TrimPrefix(c.tr, ctOmniPrefix), func(detail string) {
+		row.Detail = detail
+		report(row)
+	}); err != nil {
 		row.Status, row.Detail, row.Phase = ctSkipped, "Could not prepare tunnel: "+ctExtraError(err), ""
 		if ctx.Err() != nil {
 			row.Status, row.Detail = ctStopped, "stopped during tunnel setup"

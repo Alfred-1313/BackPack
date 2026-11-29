@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/tunnel/mssclamp"
 )
@@ -178,7 +179,11 @@ func (t *Tunnel) runEasyTier(ctx context.Context) error {
 		close(ended)
 	}()
 	defer func() { cancel(); <-ended }()
-	timeout := time.NewTimer(12 * time.Second)
+	startupTimeout := 12 * time.Second
+	if os.Getenv(app.ConnTestParentPipe) == "1" {
+		startupTimeout = easytier.TestInterfaceStartupTimeout
+	}
+	timeout := time.NewTimer(startupTimeout)
 	defer timeout.Stop()
 	for !linkExists(c.Iface) {
 		select {
@@ -187,7 +192,7 @@ func (t *Tunnel) runEasyTier(ctx context.Context) error {
 		case <-ended:
 			return fmt.Errorf("l3: EasyTier exited before creating %s: %v", c.Iface, exitErr)
 		case <-timeout.C:
-			return fmt.Errorf("l3: EasyTier did not create %s within 12 seconds", c.Iface)
+			return fmt.Errorf("l3: EasyTier did not create %s within %s", c.Iface, startupTimeout)
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
