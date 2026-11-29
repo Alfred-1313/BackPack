@@ -86,6 +86,8 @@ const usage = `backpack — non-interactive commands
                                         the built-in proxy a tunnel's port forwards to
   backpack waterwall update '<update token>'
                                         install the selected WaterWall release on Kharej
+  backpack daggerconnect update <version>
+  backpack daggerconnect access        save read-only GitHub access from stdin
   backpack version [--json]
 
 Run backpack with no arguments for the interactive menu.
@@ -116,6 +118,8 @@ func Run(args []string) Result {
 		return runProxy(args[1:])
 	case "waterwall":
 		return runWaterWall(args[1:])
+	case "daggerconnect":
+		return runDaggerConnect(args[1:])
 	case "version":
 		return runVersion(args[1:])
 	case "help", "-h", "--help":
@@ -500,7 +504,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "tunnel", "check", "version", "link", "proxy", "waterwall":
+	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect":
 		return true
 	}
 	return false

@@ -23,16 +23,24 @@ import (
 const (
 	FreeVersion     = "v5.0.0-free"
 	FreeSHA256      = "e34c2045b61d35b650fb3c96f1a579c01b7c6fb7c99f418b3146c692399d1892"
-	FreeCorePath    = "/usr/local/lib/backpack/helpers/daggerconnect/" + FreeVersion + "-linux-amd64/DaggerConnect"
+	FreeCorePath    = freeRoot + "/" + FreeVersion + "-linux-amd64/DaggerConnect"
 	LauncherVersion = "v1.4.1"
 	launcher        = "/usr/local/lib/backpack/helpers/daggerconnect/" + LauncherVersion + "/DaggerLauncher"
 )
 
 func FreeStatus() error {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		return fmt.Errorf("the supplied DaggerConnect Free core requires Linux amd64")
+	_, err := freeBinary()
+	return err
+}
+
+func freeBinary() (string, error) {
+	if !ForkUpdatesSupported() {
+		return "", fmt.Errorf("DaggerConnect Free requires Linux amd64")
 	}
-	return checkLauncher(FreeCorePath, launcherRelease{"DaggerConnect", FreeSHA256, 15487184})
+	if path, _ := activeFreeCore(); path != "" {
+		return path, nil
+	}
+	return FreeCorePath, checkLauncher(FreeCorePath, launcherRelease{"DaggerConnect", FreeSHA256, 15487184})
 }
 
 func NewFreeKey() (string, error) {
@@ -145,7 +153,13 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 	if err != nil {
 		return err
 	}
-	if err := EnsureCore(ctx, c.Free); err != nil {
+	binary := launcher
+	if c.Free {
+		binary, err = freeBinary()
+	} else {
+		err = Ensure(ctx)
+	}
+	if err != nil {
 		return err
 	}
 	f, err := os.CreateTemp("", "backpack-dagger-*.json")
@@ -161,10 +175,6 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		return err
 	}
 
-	binary := launcher
-	if c.Free {
-		binary = FreeCorePath
-	}
 	cmd := exec.CommandContext(ctx, binary, "-c", f.Name())
 	cmd.WaitDelay = 5 * time.Second
 	if c.Free {

@@ -463,6 +463,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/waterwall/update", s.requireAdmin(s.handleWaterWallUpdateCheck))
 	mux.HandleFunc("/api/omni/update", s.requireAdmin(s.handleOmniUpdate))
 	mux.HandleFunc("/api/omni/core", s.requireAdmin(s.handleOmniCore))
+	mux.HandleFunc("/api/dagger/update", s.requireAdmin(s.handleDaggerUpdate))
+	mux.HandleFunc("/api/dagger/core", s.requireAdmin(s.handleDaggerCore))
 	mux.HandleFunc("/api/waterwall/core", s.requireAdmin(s.handleWaterWallCore))
 	mux.HandleFunc("/api/mtproxy", s.requireAdmin(s.handleMTProxy))
 	mux.HandleFunc("/api/alerts", s.requireReadAuth(s.handleAlerts))

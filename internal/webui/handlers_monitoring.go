@@ -56,6 +56,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			if engines[i].Name == "OmniTunnel" && omni.ForkUpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "omni"
 			}
+			if engines[i].Name == "DaggerConnect" && daggerconnect.ForkUpdatesSupported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "dagger"
+			}
 		}
 	}
 	writeJSON(w, append(engines, out...))
@@ -87,8 +90,11 @@ func relayEngineChecks(parent context.Context) []healthRow {
 	dagger := healthRow{Group: group, Name: "DaggerConnect", Level: "ok",
 		Version: daggerconnect.CoreVersion,
 		Detail:  "Configured core version. Official launcher " + daggerconnect.LauncherVersion + " verified."}
-	if daggerconnect.FreeStatus() == nil {
-		dagger.Version, dagger.Detail = daggerconnect.FreeVersion, "Verified supplied Free core · 30 Mbit/s"
+	if version, managed := daggerconnect.InstalledFreeVersion(); version != "" {
+		dagger.Version, dagger.Detail = version, "Verified supplied Free core · 30 Mbit/s"
+		if managed {
+			dagger.Detail = "Verified Free core from Alfred-1313/DaggerConnect"
+		}
 	} else if err := daggerconnect.LauncherStatus(); err != nil {
 		dagger.Level, dagger.Version, dagger.Detail = "fail", "", "Official launcher missing or unusable"
 		if !os.IsNotExist(err) {

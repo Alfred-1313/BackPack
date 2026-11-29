@@ -8,12 +8,64 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/control"
+	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/omni"
 )
 
-const jobOmniCore = "omni-core"
+type releaseCoreCheck struct {
+	Installed    string `json:"installed"`
+	Latest       string `json:"latest"`
+	Asset        string `json:"asset"`
+	NeedsInstall bool   `json:"needsInstall,omitempty"`
+	Command      string `json:"command,omitempty"`
+}
+
+type releaseCore struct {
+	name    string
+	repo    string
+	jobKind string
+	check   func(context.Context) (releaseCoreCheck, error)
+	command func(string) string
+	install func(context.Context, string) error
+}
+
+var omniCore = releaseCore{
+	name: "OmniTunnel", repo: "Alfred-1313/OmniTunnel", jobKind: "omni-core",
+	check: func(ctx context.Context) (releaseCoreCheck, error) {
+		c, err := omni.CheckUpdate(ctx)
+		return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset}, err
+	},
+	command: omni.UpdateCommand,
+	install: omni.InstallUpdate,
+}
+
+var daggerCore = releaseCore{
+	name: "DaggerConnect Free", repo: "Alfred-1313/DaggerConnect", jobKind: "dagger-core",
+	check: func(ctx context.Context) (releaseCoreCheck, error) {
+		c, err := daggerconnect.CheckUpdate(ctx)
+		return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset, NeedsInstall: c.NeedsInstall}, err
+	},
+	command: daggerconnect.UpdateCommand,
+	install: daggerconnect.InstallUpdate,
+}
 
 func (s *server) handleOmniUpdate(w http.ResponseWriter, r *http.Request) {
+	serveReleaseCoreCheck(w, r, omniCore)
+}
+
+func (s *server) handleOmniCore(w http.ResponseWriter, r *http.Request) {
+	s.serveReleaseCore(w, r, omniCore)
+}
+
+func (s *server) handleDaggerUpdate(w http.ResponseWriter, r *http.Request) {
+	serveReleaseCoreCheck(w, r, daggerCore)
+}
+
+func (s *server) handleDaggerCore(w http.ResponseWriter, r *http.Request) {
+	s.serveReleaseCore(w, r, daggerCore)
+}
+
+func serveReleaseCoreCheck(w http.ResponseWriter, r *http.Request, core releaseCore) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
@@ -22,25 +74,21 @@ func (s *server) handleOmniUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
-	check, err := omni.CheckUpdate(ctx)
+	check, err := core.check(ctx)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	command := ""
-	if check.Installed == check.Latest {
-		command = omni.UpdateCommand(check.Latest)
+	if check.Installed == check.Latest && !check.NeedsInstall {
+		check.Command = core.command(check.Latest)
 	}
-	writeJSON(w, struct {
-		omni.UpdateCheck
-		Command string `json:"command,omitempty"`
-	}{check, command})
+	writeJSON(w, check)
 }
 
-func writeOmniUpdateJob(w http.ResponseWriter, job control.Job) {
+func (core releaseCore) writeJob(w http.ResponseWriter, job control.Job) {
 	command := ""
 	if job.State == control.Succeeded {
-		command = omni.UpdateCommand(job.Target)
+		command = core.command(job.Target)
 	}
 	writeJSON(w, map[string]any{
 		"id": job.ID, "target": job.Target, "step": job.Step, "error": job.Err,
@@ -49,58 +97,58 @@ func writeOmniUpdateJob(w http.ResponseWriter, job control.Job) {
 	})
 }
 
-func (s *server) handleOmniCore(w http.ResponseWriter, r *http.Request) {
+func (s *server) serveReleaseCore(w http.ResponseWriter, r *http.Request, core releaseCore) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
 		id := r.URL.Query().Get("id")
 		if id == "" {
-			job, ok := s.jobs.Latest(jobOmniCore)
+			job, ok := s.jobs.Latest(core.jobKind)
 			if ok && job.State == control.Running {
-				writeOmniUpdateJob(w, job)
+				core.writeJob(w, job)
 			} else {
 				writeJSON(w, nil)
 			}
 			return
 		}
 		job, ok := s.jobs.Get(id)
-		if !ok || job.Kind != jobOmniCore {
-			http.Error(w, "OmniTunnel update status expired", http.StatusNotFound)
+		if !ok || job.Kind != core.jobKind {
+			http.Error(w, core.name+" update status expired", http.StatusNotFound)
 			return
 		}
-		writeOmniUpdateJob(w, job)
+		core.writeJob(w, job)
 	case http.MethodPost:
 		var req struct {
 			Version string `json:"version"`
 		}
-		if err := decodeJSON(w, r, &req); err != nil || omni.UpdateCommand(req.Version) == "" {
-			http.Error(w, "invalid OmniTunnel release tag", http.StatusBadRequest)
+		if err := decodeJSON(w, r, &req); err != nil || core.command(req.Version) == "" {
+			http.Error(w, "invalid "+core.name+" release tag", http.StatusBadRequest)
 			return
 		}
-		job, err := s.jobs.Start(s.jobCtx(), jobOmniCore, req.Version, func(ctx context.Context, p *control.Progress) (any, error) {
+		job, err := s.jobs.Start(s.jobCtx(), core.jobKind, req.Version, func(ctx context.Context, p *control.Progress) (any, error) {
 			ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			defer cancel()
-			p.Step("Checking Alfred-1313/OmniTunnel releases…")
-			check, err := omni.CheckUpdate(ctx)
+			p.Step("Checking %s releases…", core.repo)
+			check, err := core.check(ctx)
 			if err != nil {
 				return nil, err
 			}
 			if check.Latest != req.Version {
-				return nil, fmt.Errorf("the latest OmniTunnel release is now %s; check again before updating", check.Latest)
+				return nil, fmt.Errorf("the latest %s release is now %s; check again before updating", core.name, check.Latest)
 			}
 			p.Step("Downloading and verifying %s…", check.Asset)
-			return nil, omni.InstallUpdate(ctx, req.Version)
+			return nil, core.install(ctx, req.Version)
 		})
 		var busy control.ErrBusy
 		if errors.As(err, &busy) {
-			http.Error(w, "OmniTunnel "+busy.Running.Target+" is already being installed", http.StatusConflict)
+			http.Error(w, core.name+" "+busy.Running.Target+" is already being installed", http.StatusConflict)
 			return
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		writeOmniUpdateJob(w, job)
+		core.writeJob(w, job)
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

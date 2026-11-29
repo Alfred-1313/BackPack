@@ -181,6 +181,9 @@ export const waterWallCoreUpdate = version => post('/api/waterwall/core', { vers
 export const omniUpdateCheck = () => get('/api/omni/update');
 export const omniCoreStatus = (id = '') => get('/api/omni/core?id=' + encodeURIComponent(id));
 export const omniCoreUpdate = version => post('/api/omni/core', { version });
+export const daggerUpdateCheck = () => get('/api/dagger/update');
+export const daggerCoreStatus = (id = '') => get('/api/dagger/core?id=' + encodeURIComponent(id));
+export const daggerCoreUpdate = version => post('/api/dagger/core', { version });
 const mtProxyPath = (name, mode) => '/api/mtproxy?' + new URLSearchParams({ name, mode });
 export const mtProxySetup = (name, mode = 'native') => get(mtProxyPath(name, mode));
 export const mtProxyAction = (name, body, mode = 'native', signal) => post(mtProxyPath(name, mode), body, signal);

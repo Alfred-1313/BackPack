@@ -135,7 +135,7 @@ export function healthView(ctx) {
         body.querySelector('[data-core="xray"]')?.addEventListener('click', ev => {
           xrayCoreDialog(ev.currentTarget.dataset.version, load);
         });
-        for (const core of ['waterwall', 'omni']) {
+        for (const core of ['waterwall', 'omni', 'dagger']) {
           body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
         }
         /* The footer counted the preview's own example run. */
@@ -273,11 +273,23 @@ function xrayCoreDialog(current, reload) {
 }
 
 function releaseCoreDialog(reload, core) {
-  const isOmni = core === 'omni';
-  const name = isOmni ? 'OmniTunnel' : 'WaterWall';
-  const releases = isOmni ? api.omniUpdateCheck : api.waterWallUpdateCheck;
-  const coreStatus = isOmni ? api.omniCoreStatus : api.waterWallCoreStatus;
-  const update = isOmni ? api.omniCoreUpdate : api.waterWallCoreUpdate;
+  const { name, source, restartNote, releases, coreStatus, update } = {
+    waterwall: {
+      name: 'WaterWall', source: 'the official WaterWall',
+      restartNote: 'Running WaterWall tunnels use the updated core the next time they start.',
+      releases: api.waterWallUpdateCheck, coreStatus: api.waterWallCoreStatus, update: api.waterWallCoreUpdate,
+    },
+    omni: {
+      name: 'OmniTunnel', source: 'Alfred-1313/OmniTunnel',
+      restartNote: 'New OmniTunnel tunnels use this release. Existing services keep the release they were created with.',
+      releases: api.omniUpdateCheck, coreStatus: api.omniCoreStatus, update: api.omniCoreUpdate,
+    },
+    dagger: {
+      name: 'DaggerConnect Free', source: 'Alfred-1313/DaggerConnect',
+      restartNote: 'DaggerConnect Free tunnels use this release the next time they start.',
+      releases: api.daggerUpdateCheck, coreStatus: api.daggerCoreStatus, update: api.daggerCoreUpdate,
+    },
+  }[core];
   const dialog = document.createElement('dialog');
   dialog.className = 'dlg waterwall-core core-update';
   dialog.setAttribute('aria-labelledby', 'waterwall-core-title');
@@ -289,8 +301,9 @@ function releaseCoreDialog(reload, core) {
       </div>
       <div class="panes pane">
         <p class="xr-note waterwall-versions" hidden></p>
-        <p class="xr-status" role="status">${isOmni ? 'Checking Alfred-1313/OmniTunnel releases…' : 'Checking the official WaterWall releases…'}</p>
-        <p class="xr-note waterwall-restart" hidden>${isOmni ? 'New OmniTunnel tunnels use this release. Existing services keep the release they were created with.' : 'Running WaterWall tunnels use the updated core the next time they start.'}</p>
+        <p class="xr-status" role="status">Checking ${source} releases…</p>
+        <p class="xr-note waterwall-restart" hidden>${restartNote}</p>
+        ${core === 'dagger' ? `<p class="xr-note core-access" hidden><a href="https://github.com/Alfred-1313/BackPack/blob/main/docs/daggerconnect.md#github-access" target="_blank" rel="noopener noreferrer">Set up read-only GitHub access</a></p>` : ''}
         <div class="f waterwall-command" hidden>
           <label for="waterwall-kharej-update">Run on Kharej · Linux amd64</label>
           <div class="waterwall-copy">
@@ -309,6 +322,7 @@ function releaseCoreDialog(reload, core) {
   const versions = dialog.querySelector('.waterwall-versions');
   const status = dialog.querySelector('.xr-status');
   const restart = dialog.querySelector('.waterwall-restart');
+  const access = dialog.querySelector('.core-access');
   const command = dialog.querySelector('.waterwall-command');
   const input = command.querySelector('input');
   const submit = dialog.querySelector('[type="submit"]');
@@ -318,11 +332,13 @@ function releaseCoreDialog(reload, core) {
   function showStatus(message, error = false) {
     status.textContent = message;
     status.classList.toggle('error', error);
+    if (access) access.hidden = !error || !/token|access/i.test(message);
   }
 
   function showCommand(value) {
     input.value = value;
     command.hidden = !value;
+    if (value && access) access.hidden = false;
   }
 
   async function watch(job) {
@@ -355,12 +371,13 @@ function releaseCoreDialog(reload, core) {
       if (!dialog.open) return;
       versions.textContent = `Installed on Iran · ${result.installed || 'Missing'} · Latest · ${result.latest}`;
       versions.hidden = false;
-      if (result.installed === result.latest) {
+      if (result.installed === result.latest && !result.needsInstall) {
         showStatus(`${name} is up to date.`);
         showCommand(result.command);
         return;
       }
       confirmedVersion = result.latest;
+      submit.textContent = result.needsInstall ? 'Install core' : 'Update core';
       showStatus(`Install ${result.asset} for ${result.latest} on Iran?`);
       restart.hidden = submit.hidden = false;
       dismiss.textContent = 'Cancel';
