@@ -16,6 +16,9 @@ import (
 	"time"
 )
 
+// Label is the project name BackPack shows for its EasyTier-backed setup.
+const Label = "Easy-Mesh v2"
+
 // ReleaseVersion is the version pinned by the installer.
 const ReleaseVersion = "v2.6.4"
 

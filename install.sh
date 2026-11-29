@@ -69,7 +69,7 @@ report_order=(backpack backhaul waterwall daggerconnect dagger-free pengutunnel 
 declare -A report_names=(
   [backpack]=BackPack [backhaul]=Backhaul [waterwall]=WaterWall [daggerconnect]=DaggerConnect
   [dagger-free]='DaggerConnect Free' [pengutunnel]=PenguTunnel [udp-padder]='UDP Padder' [omni]=OmniTunnel [gost]='GOST 3' [gost-v2]='GOST 2' [xray]=Xray
-  [sing-box]=sing-box [naive]=NaiveProxy [matrix]='Matrix (Tinc)' [easytier]=EasyTier
+  [sing-box]=sing-box [naive]=NaiveProxy [matrix]='Matrix (Tinc)' [easytier]='Easy-Mesh v2'
 )
 declare -A report_status=() report_detail=()
 install_log=/var/log/backpack/install.log

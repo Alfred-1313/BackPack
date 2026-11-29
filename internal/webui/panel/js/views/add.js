@@ -1,4 +1,4 @@
-import { transportDisplay, transportOption } from '../lib/transports.js';
+import { easyMeshName, transportDisplay, transportOption } from '../lib/transports.js';
 /* Add a tunnel: pick the side, then the transport family, then the transport,
  * then the settings that side actually has.
  *
@@ -75,9 +75,9 @@ export function addView(ctx, replaceName = '') {
         ...daggerEntries('reverse'),
         ...penguEntries('reverse'),
         matrixEntry('reverse'),
-        ['easytier-reverse', { value: 'easytier-reverse', mode: 'easytier', label: 'EasyTier',
+        ['easytier-reverse', { value: 'easytier-reverse', mode: 'easytier', label: easyMeshName,
           port: true, forward: true, udp: true, setupFamilies: ['ipv4', 'ipv6'],
-          desc: 'Private EasyTier network. Needs root.' }],
+          desc: 'Private mesh network. Needs root.' }],
       ]);
       const managedDirect = new Map([
         ...omniEntries('direct'),
@@ -188,7 +188,7 @@ export function addView(ctx, replaceName = '') {
       const easyTierProtocol = el('select', { id: 'easyTierProtocol' },
         ['tcp', 'udp', 'ws', 'wss'].map(value => el('option', { value, text: value.toUpperCase() })));
       const easyTierProtocolRow = el('div', { class: 'f3 full', hidden: true },
-        el('label', { for: 'easyTierProtocol', text: 'EasyTier transport' }), easyTierProtocol);
+        el('label', { for: 'easyTierProtocol', text: 'Mesh transport' }), easyTierProtocol);
       const officialDagger = () => {
         const setup = reverseSetup() || directSetup();
         return setup?.dagger ? setup.mode : '';
@@ -756,7 +756,7 @@ export function addView(ctx, replaceName = '') {
             : chosen.carrier === 'l2tpv3'
               ? 'Direct: L2TPv3 carries Ethernet over IP protocol 115.'
               : chosen.carrier === 'easytier'
-                ? 'Direct: Iran connects to Kharej using an encrypted EasyTier network.'
+                ? 'Direct: Iran connects to Kharej using an encrypted mesh network.'
                 : officialDagger() === 'tun'
                   ? 'Direct: DaggerConnect pairs both IPv4 endpoints using the Setup command.'
                   : 'Direct: Iran connects to Kharej. Peer-to-peer carriers exchange packets in both directions.'
@@ -2275,7 +2275,7 @@ export function addView(ctx, replaceName = '') {
         if (easyTierSelected()) {
           const port = String(payload.tunnelPort || '2090').trim();
           if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
-            throw new Error('Enter an EasyTier port from 1 to 65535.');
+            throw new Error('Enter a mesh port from 1 to 65535.');
           }
           return createDestination('direct-peer', {
             ...payload, side: 'iran', carrier: 'easytier', tunnelPort: port, setupFamily,

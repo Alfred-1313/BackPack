@@ -1,5 +1,7 @@
 import { esc } from './dom.js';
 
+export const easyMeshName = 'Easy-Mesh v2';
+
 const sources = new Map([
   ['anytls', 'Backhaul'],
   ['native-xtcpmux', 'Backhaul'],
@@ -25,9 +27,12 @@ export function transportDisplay(id, label) {
       mode.startsWith('xhttp') ? mode : mode.startsWith('num') ? 'PGprotocol-' + mode.toUpperCase() : 'TUN / IPX ' + mode.toUpperCase();
     return { name, source: 'PenguTunnel' };
   }
-  if (id === 'easytier' || id === 'easytier-reverse') return { name: label || 'EasyTier', source: 'Easy-Mesh' };
+  if (id === 'easytier' || id === 'easytier-reverse') {
+    const protocol = label?.match(/\/\s*(TCP|UDP|WS|WSS)$/i);
+    return { name: protocol ? easyMeshName + ' / ' + protocol[1].toUpperCase() : easyMeshName, source: 'EasyTier' };
+  }
   const easyTier = id?.match(/^easytier-(?:direct|reverse)-(tcp|udp|ws|wss)$/);
-  if (easyTier) return { name: 'EasyTier / ' + easyTier[1].toUpperCase(), source: 'Easy-Mesh' };
+  if (easyTier) return { name: easyMeshName + ' / ' + easyTier[1].toUpperCase(), source: 'EasyTier' };
   if (id === 'matrix') return { name: 'Matrix', source: 'Tinc' };
   if (id === 'matrix-direct') return { name: 'Matrix', source: 'Tinc · Direct' };
   if (id === 'matrix-reverse') return { name: 'Matrix', source: 'Tinc · Reverse' };

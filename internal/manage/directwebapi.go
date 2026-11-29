@@ -13,6 +13,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
 	"github.com/backpack/backpack/internal/optimize"
 	"github.com/backpack/backpack/internal/tunnel/l3"
@@ -206,8 +207,8 @@ func PanelDirectCarriers() []map[string]string {
 		"value": l3.CarrierL2TPv3, "label": "L2TPv3 (IP)", "needsRoot": "1", "kernel": "1",
 		"desc": "Ethernet over IPv4 using IP protocol 115 · unencrypted",
 	}, map[string]string{
-		"value": l3.CarrierEasyTier, "label": "EasyTier", "needsRoot": "1",
-		"desc": "Encrypted private EasyTier network",
+		"value": l3.CarrierEasyTier, "label": easytier.Label, "needsRoot": "1",
+		"desc": "Encrypted private mesh network",
 	}, map[string]string{
 		"value": l3.CarrierWaterWall, "label": "Packet Tunnel", "needsRoot": "1", "kernel": "1",
 		"desc": "WaterWall Packet Tunnel between IPv4 peers",

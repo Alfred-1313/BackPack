@@ -36,8 +36,8 @@ export function setupLinkHTML(info) {
       fields.push(['Local tunnel ID', peer.l2tpTunnelId], ['Peer tunnel ID', peer.l2tpPeerTunnelId],
         ['Local session ID', peer.l2tpSessionId], ['Peer session ID', peer.l2tpPeerSessionId]);
     } else if (easyTier) {
-      fields.push(['Tunnel port', peer.tunnelPort], ['EasyTier network name', peer.easytierNetwork],
-        ['EasyTier network secret', peer.token]);
+      fields.push(['Tunnel port', peer.tunnelPort], ['Mesh network name', peer.easytierNetwork],
+        ['Mesh network secret', peer.token]);
     } else {
       fields.push(['GRE key', String(peer.greKey || 0)]);
     }

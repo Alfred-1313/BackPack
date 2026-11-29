@@ -143,9 +143,9 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		omniRow.Level, omniRow.Version, omniRow.Detail = "ok", version, source
 	}
 	checks = append(checks, omniRow)
-	easy := healthRow{Group: group, Name: "EasyTier", Level: "fail", Detail: "Not installed"}
+	easy := healthRow{Group: group, Name: easytier.Label, Level: "fail", Detail: "EasyTier core not installed"}
 	if _, err := easytier.Binary(); err == nil {
-		easy.Level, easy.Version, easy.Detail = "ok", easytier.ReleaseVersion, "Installed"
+		easy.Level, easy.Version, easy.Detail = "ok", easytier.ReleaseVersion, "EasyTier core"
 	}
 	checks = append(checks, easy)
 

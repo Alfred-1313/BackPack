@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
@@ -36,7 +37,7 @@ var ctTransportNames = map[string]string{
 	"tcp": "TCP", "tcpmux": "TCP MUX", "stealth": "Stealth", "pck": "PCK",
 	"ws": "WS", "wss": "WSS", "wsmux": "WS MUX", "wssmux": "WSS MUX",
 	"kcp": "KCP FEC", "quic": "QUIC", "udp": "UDP", "udp-padder": "UDP Padder", "xdi": "xDi", ctXdiFEC: "xDi + FEC", "sni": "SNI", "gre": "GRE",
-	"waterwall-packet": "Packet Tunnel / 17", "gretap": "GRETAP", "l2tpv3": "L2TPv3 (IP)", "easytier": "EasyTier / TCP",
+	"waterwall-packet": "Packet Tunnel / 17", "gretap": "GRETAP", "l2tpv3": "L2TPv3 (IP)", "easytier": easytier.Label + " / TCP",
 	"naive": "Naive / HTTP2", "anytls": "AnyTLS", "xhttp": "XHTTP / TLS", "reality": "REALITY / Vision", "gost": "GOST 3",
 	ctSpoofToKharej: "Iran→Kharej", ctSpoofToIran: "Kharej→Iran",
 }
@@ -46,7 +47,7 @@ func ctName(tr string) string {
 		return mode.Label
 	}
 	if _, scheme, ok := ctEasyTierMode(tr); ok {
-		return "EasyTier / " + strings.ToUpper(scheme)
+		return easytier.Label + " / " + strings.ToUpper(scheme)
 	}
 	if version := gostdirect.ModeVersion(tr); version != 0 {
 		return fmt.Sprintf("GOST %d", version)
