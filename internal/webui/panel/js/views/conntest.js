@@ -193,10 +193,11 @@ function waitPane(v) {
 }
 
 function runPane(v) {
+  const preparing = (v.rows || []).some(r => setupPhase.has(r.phase));
   return `<div class="ct-l-in fade">
-    <span class="ct-kick">Step 3 · testing</span>
+    <span class="ct-kick">Step 3 · ${preparing ? 'setup' : 'testing'}</span>
     ${clock('left')}
-    <div class="ct-wtitle"><b>Testing against ${esc(v.kharej || 'the kharej')}</b><i class="ct-dots"><i></i><i></i><i></i></i></div>
+    <div class="ct-wtitle"><b>${preparing ? 'Preparing test tunnels' : `Testing against ${esc(v.kharej || 'the kharej')}`}</b><i class="ct-dots"><i></i><i></i><i></i></i></div>
     <p class="ct-wsub" id="ctSettled">${esc(settled(v))}</p>
     <span class="sp"></span>
     <div class="ct-foot"><span class="tl-meta">From <b>${esc(v.host || '')}</b> · ${esc(title(v.preset))}</span>
@@ -207,25 +208,26 @@ function runPane(v) {
 function settled(v) {
   const live = (v.rows || []).filter(r => r.status !== 'skipped');
   const waiting = live.filter(r => r.phase === 'transport-queued').length;
-  const queue = waiting ? ` ${waiting} transport checks queued.` : '';
-  const speed = live.find(r => r.phase === 'speed');
-  if (speed) return `Measuring download and upload on ${speed.name}.${queue}`;
-  const checking = live.filter(r => r.phase === 'transport-echo' || (r.status === 'testing' && !r.phase && r.tried > 0)).length;
-  const preparing = live.filter(r => ['transport-setup', 'transport-connect'].includes(r.phase)).length;
-  if (checking || preparing) return [
-    checking && `${checking} checking stability`,
+  const preparing = live.filter(r => r.phase === 'transport-setup').length;
+  const ready = live.filter(r => r.phase === 'stability-ready').length;
+  if (waiting || preparing || ready) return [
+    ready && `${ready} ready`,
     preparing && `${preparing} setting up`,
     waiting && `${waiting} awaiting setup`,
+  ].filter(Boolean).join(' · ') + '. Ready transports start together after setup.';
+  const speed = live.find(r => r.phase === 'speed');
+  if (speed) return `Measuring download and upload on ${speed.name}.`;
+  const checking = live.filter(r => r.phase === 'transport-echo' || (r.status === 'testing' && !r.phase && r.tried > 0)).length;
+  const connecting = live.filter(r => r.phase === 'transport-connect').length;
+  if (checking || connecting) return [
+    checking && `${checking} checking stability`,
+    connecting && `${connecting} connecting`,
   ].filter(Boolean).join(' · ');
-  const active = live.find(r => ['transport-setup', 'transport-initial', 'transport-connect', 'transport-echo', 'transport-cleanup'].includes(r.phase));
-  if (active) return `${rowPhase[active.phase]} ${active.name}.${queue}`;
-  if (waiting) {
-    const next = live.find(r => r.phase === 'transport-queued');
-    return `Waiting for the current checks to finish. Next in the transport queue is ${next.name}.${queue}`;
-  }
-  if (!live.length) return 'The kharej is building its end of each test tunnel.';
+  const active = live.find(r => ['transport-initial', 'transport-cleanup'].includes(r.phase));
+  if (active) return `${rowPhase[active.phase]} ${active.name}.`;
+  if (!live.length) return 'See the setup log for transports that could not be tested.';
   const done = live.filter(r => r.status !== 'testing' && !r.phase).length;
-  return `${done} of ${live.length} transports judged.${queue}`;
+  return `${done} of ${live.length} transports judged.`;
 }
 
 const title = s => (s ? s[0].toUpperCase() + s.slice(1) : 'Turbo');
@@ -313,6 +315,19 @@ const rowPhase = {
 const statusWord = st => ({ ok: 'Held', unstable: 'Unstable', down: 'Down', skipped: 'Skipped', stopped: 'Stopped', testing: 'Testing' }[st] || st);
 const failureWord = { timeout: 'Timeout', setup: 'Setup failed' };
 const keyOf = r => `${r.kind}:${r.tr}`;
+const setupPhase = new Set(['transport-queued', 'transport-setup', 'stability-ready']);
+
+function setupLogRows(rows) {
+  return rows.filter(r => r.failure === 'setup' || (r.status === 'skipped' && r.detail)).map(r => {
+    const { name, source } = transportDisplay(r.tr, r.name);
+    const kind = KINDS.find(group => group.k === r.kind)?.label || r.kind;
+    return `<li>
+      <div class="ct-setup-log-meta"><b>${esc(name)}</b> ${transportKey(source)} <small>${esc(kind)}</small>
+        <span class="tl-pill ${r.failure === 'setup' ? 'er' : ''}">${r.failure === 'setup' ? 'Setup failed' : 'Skipped'}</span></div>
+      <p>${esc(r.detail || 'The server did not provide a setup reason.')}</p>
+    </li>`;
+  }).join('');
+}
 
 function rowHTML() {
   return `<span class="dot"></span>
@@ -335,7 +350,7 @@ function fillRow(n, r) {
   const received = r.ok || 0;
   const attempts = r.tried || 0;
   const done = r.status === 'testing' ? attempts : received;
-  const waiting = ['stage-queued', 'transport-queued', 'transport-initial', 'transport-verified',
+  const waiting = ['stage-queued', 'transport-queued', 'stability-ready', 'transport-initial', 'transport-verified',
     'transport-retry', 'transport-setup', 'transport-connect'].includes(r.phase);
   const share = Math.max(0, Math.min(1, done / total));
   const failed = !r.phase && failureWord[r.failure];
@@ -389,13 +404,19 @@ export function connTestView(ctx) {
         <div class="ct-rf" id="ctRFoot" hidden></div>
       </section>
     </div>
+    <section class="tl-card ct-setup-log" id="ctSetupLog" aria-labelledby="ctSetupLogTitle" hidden>
+      <h3 id="ctSetupLogTitle">Setup log</h3>
+      <ul id="ctSetupLogRows"></ul>
+    </section>
   </div>`;
   const steps = $('#ctSteps', view), stateEl = $('#ctState', view);
   const left = $('#ctLeft', view), rHead = $('#ctRHead', view), list = $('#ctList', view), rFoot = $('#ctRFoot', view);
+  const setupLog = $('#ctSetupLog', view), setupLogList = $('#ctSetupLogRows', view);
   let last = null, fresh = false, timer = null, tick = null, alive = true;
   let leftSig = '', rightMode = '', headSig = '';
   let selectedPath = -1, pathsSig = '';
   let pollGeneration = 0;
+  let setupLogHTML = '';
   const rows = new Map();
 
   const dockDot = st => {
@@ -422,7 +443,8 @@ export function connTestView(ctx) {
   };
 
   const paintLeft = (v, st) => {
-    const sig = JSON.stringify([fresh, st, v.command, v.error, v.kharej, v.best, v.host, v.suiteActive, st === 'idle' || fresh ? [v.root, v.reverseOptions, v.directOptions] : 0]);
+    const preparing = st === 'running' && (v.rows || []).some(r => setupPhase.has(r.phase));
+    const sig = JSON.stringify([fresh, st, preparing, v.command, v.error, v.kharej, v.best, v.host, v.suiteActive, st === 'idle' || fresh ? [v.root, v.reverseOptions, v.directOptions] : 0]);
     if (sig === leftSig) {
       if (st === 'running') { const s = $('#ctSettled', left); if (s) s.textContent = settled(v); }
       return;
@@ -566,6 +588,12 @@ export function connTestView(ctx) {
     }
     paintLeft(detail, phase(detail));
     paintRight(detail, phase(detail));
+    const log = fresh ? '' : setupLogRows(detail.rows || []);
+    if (log !== setupLogHTML) {
+      setupLogHTML = log;
+      setupLogList.innerHTML = log;
+      setupLog.hidden = !log;
+    }
   };
 
   const load = async () => {

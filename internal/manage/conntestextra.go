@@ -594,12 +594,12 @@ func (s *ConnTestIran) removeExtraLocal(ctx context.Context, c *connTestCase) er
 	return err
 }
 
-func (s *ConnTestIran) prepareExtra(ctx context.Context, c *connTestCase, report func(ConnTestResult)) (ConnTestResult, bool) {
+func (s *ConnTestIran) prepareExtra(ctx context.Context, c *connTestCase, report func(ConnTestResult)) bool {
 	row := ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: connTestSoak}
 	if ctx.Err() != nil {
 		row.Status, row.Detail = ctStopped, "test stopped before tunnel setup"
 		report(row)
-		return row, false
+		return false
 	}
 	c.name = ctExtraName()
 	c.peerFailure = func() string { return s.coord.extra.helperFailure(c.name) }
@@ -613,49 +613,30 @@ func (s *ConnTestIran) prepareExtra(ctx context.Context, c *connTestCase, report
 			row.Failure = ctFailureSetup
 		}
 		report(row)
-		return row, false
+		return false
 	}
-	return row, true
+	row.Phase, row.Detail = ctPhaseStabilityReady, "setup complete"
+	report(row)
+	return true
 }
 
-func (s *ConnTestIran) probeStageExtras(ctx context.Context, indices []int, workers int, retain bool, report func(int, ConnTestResult)) {
+func (s *ConnTestIran) prepareExtraCases(ctx context.Context, indices []int, workers int, ready []bool, report func(int, ConnTestResult)) {
 	queue := make(chan int, len(indices))
 	for _, i := range indices {
 		queue <- i
 	}
 	close(queue)
-	var setups, probes sync.WaitGroup
+	var setups sync.WaitGroup
 	for worker := range min(workers, len(indices)) {
 		setups.Go(func() {
 			for i := range queue {
 				c := s.cases[i]
 				c.extraWorker = worker
-				update := func(row ConnTestResult) { report(i, row) }
-				row, ok := s.prepareExtra(ctx, c, update)
-				if retain {
-					if ok {
-						probes.Go(func() { s.extraStability(ctx, c, update) })
-					}
-					continue
-				}
-				if ok {
-					row = s.extraStability(ctx, c, update)
-				}
-				s.cleanupExtra(ctx, c, row, update)
+				ready[i] = s.prepareExtra(ctx, c, func(row ConnTestResult) { report(i, row) })
 			}
 		})
 	}
 	setups.Wait()
-	probes.Wait()
-}
-
-func (s *ConnTestIran) extraStability(ctx context.Context, c *connTestCase, report func(ConnTestResult)) ConnTestResult {
-	return ctProbe(ctx, c, s.link.L3, func(r ConnTestResult) {
-		if r.Status == ctTesting && r.Phase == "" {
-			r.Phase, r.Detail = ctPhaseTransportEcho, "checking stability through the tunnel"
-		}
-		report(r)
-	})
 }
 
 const ctCleanupUnconfirmed = "temporary tunnel cleanup could not be confirmed"
@@ -665,7 +646,10 @@ func (s *ConnTestIran) cleanupExtra(ctx context.Context, c *connTestCase, row Co
 		return
 	}
 	cleaning := row
-	cleaning.Phase, cleaning.Detail = ctPhaseTransportCleanup, "removing temporary tunnel on both servers"
+	cleaning.Phase = ctPhaseTransportCleanup
+	if row.Failure != ctFailureSetup {
+		cleaning.Detail = "removing temporary tunnel on both servers"
+	}
 	report(cleaning)
 	row.Detail = strings.TrimSuffix(strings.TrimSuffix(row.Detail, ctCleanupUnconfirmed), "; ")
 	if err := s.removeExtra(ctx, c); err != nil && ctx.Err() == nil {
@@ -712,16 +696,4 @@ func (s *ConnTestIran) cleanupLocalExtras(rows []ConnTestResult, report func(int
 		})
 	}
 	removals.Wait()
-}
-
-// Rebuild a helper that was cleaned up after stability to measure bandwidth.
-func (s *ConnTestIran) speedRebuiltExtra(ctx context.Context, c *connTestCase) (ctSpeedResult, error) {
-	if c.localStarted || c.peerStarted {
-		return ctSpeedResult{}, errors.New("the previous temporary tunnel was not fully removed")
-	}
-	c.name = ctExtraName()
-	if err := s.setupExtra(ctx, c, strings.TrimPrefix(c.tr, ctOmniPrefix)); err != nil {
-		return ctSpeedResult{}, err
-	}
-	return ctSpeed(ctx, func() (net.Conn, error) { return ctDial(ctx, c, s.link.L3) })
 }

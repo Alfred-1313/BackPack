@@ -130,6 +130,14 @@ body[data-accent]:not([data-accent="signal"]) .panel .ct-steps li.on .n{backgrou
 .panel .ct-rf{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:11px 18px;border-top:1px solid var(--ln);
   background:var(--glass-solid)}
 .panel .ct-rf .tl-meta{font-size:11px}
+.panel .ct-setup-log h3{margin:0 0 10px;font-size:14px;font-weight:620;text-wrap:balance}
+.panel .ct-setup-log ul{list-style:none;margin:0;padding:0}
+.panel .ct-setup-log li{padding:10px 0;border-top:1px solid var(--ln)}
+.panel .ct-setup-log li:last-child{padding-bottom:0}
+.panel .ct-setup-log-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:12px}
+.panel .ct-setup-log-meta small{color:var(--dim)}
+.panel .ct-setup-log-meta .tl-pill{margin-inline-start:auto}
+.panel .ct-setup-log p{margin:5px 0 0;font-size:12px;line-height:1.5;color:var(--mu);overflow-wrap:anywhere;text-wrap:pretty}
 
 /* before there is anything to list */
 .panel .ct-empty{height:100%;min-height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;

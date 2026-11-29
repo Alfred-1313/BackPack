@@ -1278,8 +1278,6 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 			results[i] = c.skippedResult(results[i])
 		} else if c.extra {
 			results[i].Phase, results[i].Detail = ctPhaseTransportQueued, "waiting for temporary tunnel setup"
-		} else if c.kind == "reverse" {
-			results[i].Phase, results[i].Detail = ctPhaseTransportConnect, "waiting for the first verified echo"
 		} else {
 			results[i].Phase, results[i].Detail = ctPhaseTransportSetup, "preparing the test"
 		}
@@ -1297,7 +1295,7 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 	}
 
 	s.runStability(ctx, kharej, setupWorkers, parallelExtra, results, reportRow)
-	if parallelExtra && ctx.Err() == nil {
+	if ctx.Err() == nil {
 		s.cleanupExtraCases(ctx, setupWorkers, results, reportRow, false)
 	}
 	var failed []string
@@ -1326,14 +1324,7 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 		}
 		r.Phase, r.Detail = "speed", "measuring download and upload"
 		reportRow(i, r)
-		rebuildHelper := c.extra && !parallelExtra
-		var speed ctSpeedResult
-		var err error
-		if rebuildHelper {
-			speed, err = s.speedRebuiltExtra(ctx, c)
-		} else {
-			speed, err = ctSpeed(ctx, func() (net.Conn, error) { return ctDial(ctx, c, s.link.L3) })
-		}
+		speed, err := ctSpeed(ctx, func() (net.Conn, error) { return ctDial(ctx, c, s.link.L3) })
 		r.Phase, r.Detail = "", ""
 		if ctx.Err() != nil {
 			r.Status, r.Detail = ctStopped, "stopped during speed test"
@@ -1343,9 +1334,6 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 			ctPutSpeed(&r, speed)
 		}
 		reportRow(i, r)
-		if rebuildHelper && ctx.Err() == nil {
-			s.cleanupExtra(ctx, c, r, func(row ConnTestResult) { reportRow(i, row) })
-		}
 	}
 	var cleanup sync.WaitGroup
 	cleanup.Go(s.closeTestEngines)
@@ -1375,8 +1363,9 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 
 func (s *ConnTestIran) runStability(ctx context.Context, kharej string, workers int, retainHelpers bool, rows []ConnTestResult, report func(int, ConnTestResult)) {
 	s.startDirectTestEngines(ctx, kharej)
-	var running sync.WaitGroup
 	var helpers, spoof []int
+	ready := make([]bool, len(s.cases))
+	var setup sync.WaitGroup
 	for i, c := range s.cases {
 		r := rows[i]
 		if r.Status == ctSkipped {
@@ -1391,12 +1380,56 @@ func (s *ConnTestIran) runStability(ctx context.Context, kharej string, workers 
 		case c.extra:
 			helpers = append(helpers, i)
 		case c.kind == "spoof":
-			r.Detail = "waiting for the Kharej receiver"
+			r.Phase, r.Detail = ctPhaseStabilityReady, "waiting for transport setup to finish"
 			report(i, r)
 			spoof = append(spoof, i)
 		default:
+			setup.Go(func() {
+				detail := ""
+				if c.kind == "direct" && c.l3.Carrier != l3.CarrierPck && c.l3.Iface != "" {
+					detail = ctWaitTestInterface(ctx, c.engine, c.l3.Iface)
+				}
+				if detail != "" {
+					detail = "Iran: " + detail
+				} else {
+					detail = ctCaseSetupFailure(c)
+				}
+				switch {
+				case ctx.Err() != nil:
+					r.Status, r.Phase, r.Detail = ctStopped, "", "stopped during tunnel setup"
+				case detail != "":
+					r.Status, r.Phase, r.Detail, r.Failure = ctSkipped, "", detail, ctFailureSetup
+				default:
+					r.Phase, r.Detail = ctPhaseStabilityReady, "setup complete"
+					ready[i] = true
+				}
+				report(i, r)
+			})
+		}
+	}
+	// Some old peers can only keep one helper alive. The native cases still
+	// run, and a single helper remains compatible with those peers.
+	if !retainHelpers && len(helpers) > 1 {
+		for _, i := range helpers {
+			r := rows[i]
+			r.Status, r.Phase, r.Detail = ctSkipped, "", "update BackPack on Kharej to prepare multiple helper transports together"
+			report(i, r)
+		}
+	} else {
+		s.prepareExtraCases(ctx, helpers, workers, ready, report)
+	}
+	setup.Wait()
+
+	var running sync.WaitGroup
+	for i, c := range s.cases {
+		if ready[i] {
 			running.Go(func() {
-				ctProbe(ctx, c, s.link.L3, func(r ConnTestResult) { report(i, r) })
+				ctProbe(ctx, c, s.link.L3, func(r ConnTestResult) {
+					if c.extra && r.Status == ctTesting && r.Phase == "" {
+						r.Phase, r.Detail = ctPhaseTransportEcho, "checking stability through the tunnel"
+					}
+					report(i, r)
+				})
 			})
 		}
 	}
@@ -1420,14 +1453,8 @@ func (s *ConnTestIran) runStability(ctx context.Context, kharej string, workers 
 			probes.Wait()
 		})
 	}
-	// A single queue keeps the worker IDs shared by Direct and Reverse unique.
-	s.probeStageExtras(ctx, helpers, workers, retainHelpers, report)
 	running.Wait()
 }
-
-// A row's phases in the second speed pass: measured once and waiting for it,
-// with the first pass's figures already in it, then being measured again.
-const ()
 
 // ctPutSpeed writes a passed speed test into its row.
 func ctPutSpeed(r *ConnTestResult, speed ctSpeedResult) {
@@ -1674,19 +1701,24 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 			report(r)
 		}
 	}
-	r.Phase, r.Detail = ctPhaseTransportConnect, "waiting for the first verified echo"
-	say("")
+	setupFailed := func(detail string) ConnTestResult {
+		r.Status, r.Phase, r.Detail, r.Failure = ctSkipped, "", detail, ctFailureSetup
+		say("")
+		return r
+	}
+	if ctx.Err() == nil {
+		if detail := ctCaseSetupFailure(c); detail != "" {
+			return setupFailed(detail)
+		}
+		r.Phase, r.Detail = ctPhaseTransportConnect, "waiting for the first verified echo"
+		say("")
+	}
 	// Up: the first echo that comes back.
 	start := time.Now()
 	wait := connectWaitFor(c)
 	deadline := start.Add(wait)
 	connectCtx, cancelConnect := context.WithDeadline(ctx, deadline)
 	defer cancelConnect()
-	setupFailed := func(detail string) ConnTestResult {
-		r.Status, r.Phase, r.Detail, r.Failure = ctSkipped, "", detail, ctFailureSetup
-		say("")
-		return r
-	}
 	var conn net.Conn
 	for conn == nil {
 		if ctx.Err() != nil {
@@ -1694,24 +1726,8 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 			say("")
 			return r
 		}
-		if c.helper != nil {
-			if exited, detail := c.helper.startupFailure(); exited {
-				return setupFailed(detail)
-			}
-		}
-		if c.engine != nil {
-			if exited, detail := c.engine.exited(); exited {
-				message := "test engine exited before carrying traffic"
-				if detail != "" {
-					message += ": " + ctExtraError(errors.New(detail))
-				}
-				return setupFailed(message)
-			}
-		}
-		if c.peerFailure != nil {
-			if detail := c.peerFailure(); detail != "" {
-				return setupFailed(detail)
-			}
+		if detail := ctCaseSetupFailure(c); detail != "" {
+			return setupFailed(detail)
 		}
 		if connectCtx.Err() != nil {
 			r.Status, r.Phase, r.Failure = ctDown, "", ctFailureTimeout
@@ -2045,6 +2061,49 @@ func (e *ctEngine) exited() (bool, string) {
 	default:
 		return false, ""
 	}
+}
+
+func ctEngineSetupFailure(e *ctEngine) string {
+	if exited, detail := e.exited(); exited {
+		if detail != "" {
+			return "test engine exited: " + ctExtraError(errors.New(detail))
+		}
+		return "test engine exited before carrying traffic"
+	}
+	return ""
+}
+
+func ctCaseSetupFailure(c *connTestCase) string {
+	if c.helper != nil {
+		if exited, detail := c.helper.startupFailure(); exited {
+			return "Iran: " + detail
+		}
+	}
+	if c.engine != nil {
+		if detail := ctEngineSetupFailure(c.engine); detail != "" {
+			return "Iran: " + detail
+		}
+	}
+	if c.peerFailure != nil {
+		return c.peerFailure()
+	}
+	return ""
+}
+
+// Wait for the local interface without sending a measurement through it.
+func ctWaitTestInterface(ctx context.Context, e *ctEngine, name string) string {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	for ctx.Err() == nil {
+		if detail := ctEngineSetupFailure(e); detail != "" {
+			return detail
+		}
+		if dev, err := net.InterfaceByName(name); err == nil && dev.Flags&net.FlagUp != 0 {
+			return ""
+		}
+		ctSleep(ctx, 125*time.Millisecond)
+	}
+	return "test interface " + name + " did not come up"
 }
 
 // ctStopAll stops engines the way systemd would — asked first, so each takes
@@ -2660,6 +2719,8 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 	}()
 	local := map[string]string{}  // kind/transport → why this side could not run it
 	caseOf := map[string]string{} // engine name → kind/transport
+	interfaces := map[string]string{}
+	echoTargets := map[string]string{}
 	usedDirectPorts := map[int]bool{link.TCP: true, link.UDP: true, link.L3: true}
 	for i, c := range link.Cases {
 		if err := context.Cause(ctx); err != nil {
@@ -2759,8 +2820,10 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 				// No TUN address: the Iran side's forwarded port reaches the
 				// echo on this server's loopback.
 				echoIP = "127.0.0.1"
+			} else {
+				interfaces[name] = spec.Iface
 			}
-			echoes.l3(ctx, echoIP, link.L3)
+			echoTargets[name] = echoIP
 		}
 		e, err := startCTEngine(dir, name, body, waterWallTestEnv(ctDirectCarrier(c.Tr), link.L3)...)
 		if err != nil {
@@ -2772,6 +2835,29 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 		}
 		engines = append(engines, e)
 	}
+	var setup sync.WaitGroup
+	var setupMu sync.Mutex
+	for _, e := range engines {
+		setup.Go(func() {
+			var detail string
+			if name := interfaces[e.name]; name != "" {
+				detail = ctWaitTestInterface(ctx, e, name)
+			} else {
+				detail = ctEngineSetupFailure(e)
+			}
+			if ip := echoTargets[e.name]; detail == "" && ip != "" {
+				if err := echoes.l3(ctx, ip, link.L3); err != nil {
+					detail = "cannot bind the tunnel echo: " + err.Error()
+				}
+			}
+			if detail != "" {
+				setupMu.Lock()
+				local[caseOf[e.name]] = detail
+				setupMu.Unlock()
+			}
+		})
+	}
+	setup.Wait()
 	fmt.Fprintf(out, "Started %d test tunnels to %s (preset %s). Checking in with the Iran server...\n",
 		len(engines), link.Host, link.Preset)
 	// Setup failures belong in skipped rows on both machines. Older Iran
@@ -2900,22 +2986,25 @@ func ctStartEchoes(ctx context.Context, link ConnTestLink) (*ctEchoes, error) {
 	return e, nil
 }
 
-// l3 starts an echo on a direct tunnel's own address, once its interface is
-// up to bind it.
-func (e *ctEchoes) l3(ctx context.Context, ip string, port int) {
-	go func() {
-		for ctx.Err() == nil {
-			// The download's sender: BBR as on the Iran side (see ctDial).
-			lc := net.ListenConfig{Control: network.CongestionControl}
-			l, err := lc.Listen(ctx, "tcp", net.JoinHostPort(ip, strconv.Itoa(port)))
-			if err == nil {
-				e.add(l)
-				ctServeTCPEcho(l, e)
-				return
-			}
-			ctSleep(ctx, time.Second)
+// l3 confirms that the direct tunnel's private echo address can be bound.
+func (e *ctEchoes) l3(ctx context.Context, ip string, port int) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	// The download's sender: BBR as on the Iran side (see ctDial).
+	lc := net.ListenConfig{Control: network.CongestionControl}
+	address := net.JoinHostPort(ip, strconv.Itoa(port))
+	for {
+		l, err := lc.Listen(ctx, "tcp", address)
+		if err == nil {
+			e.add(l)
+			go ctServeTCPEcho(l, e)
+			return nil
 		}
-	}()
+		if ctx.Err() != nil {
+			return err
+		}
+		ctSleep(ctx, 125*time.Millisecond)
+	}
 }
 
 func (e *ctEchoes) add(c io.Closer) {
