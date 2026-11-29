@@ -161,10 +161,13 @@ func TestTheMainMenuNumbersEveryEntry(t *testing.T) {
 	if i0, i1 := strings.Index(out, " 0) Connection Test"), strings.Index(out, " 1) Setup Iran"); i0 < 0 || i1 < 0 || i0 > i1 {
 		t.Errorf("Connection Test is not entry 0, above Setup Iran; the menu drew:\n%s", out)
 	}
-	for i := 1; i <= 8; i++ {
+	for i := 1; i <= 9; i++ {
 		if !strings.Contains(out, itoa(i)+")") {
 			t.Errorf("the main menu has no entry %d; it drew:\n%s", i, out)
 		}
+	}
+	if !strings.Contains(out, "10) Exit") || strings.Contains(out, "11) OmniTunnel") {
+		t.Errorf("unexpected entries after Uninstall; the menu drew:\n%s", out)
 	}
 }
 

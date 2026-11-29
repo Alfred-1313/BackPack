@@ -16,8 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/backpack/backpack/internal/tui"
 )
 
 const revision = "acf4e6e5bacc4aa841320e39cff4b51e3f2a9eec"
@@ -331,85 +329,4 @@ func run(ctx context.Context, args []string, input io.Reader, stdout, stderr io.
 		return removeServiceTuning(ctx, op.args[1])
 	}
 	return nil
-}
-
-// Menu keeps the original Setup, Manage and Connection Test numbering intact.
-func Menu() {
-	for {
-		if _, err := helperPath(); err != nil {
-			tui.Warn(err.Error())
-			tui.PressEnter()
-			return
-		}
-		choice := tui.ChooseOpt("OmniTunnel", []tui.Option{
-			{Title: "Create Iran End"},
-			{Title: "Apply Setup Token On Kharej"},
-			{Title: "List Tunnels"},
-			{Title: "Tunnel Status"},
-			{Title: "Start Or Restart"},
-			{Title: "Stop"},
-			{Title: "Add TCP/UDP Forward"},
-			{Title: "Remove Forward"},
-			{Title: "Add Reverse Mux Forward"},
-			{Title: "Apply Reverse Mux Token"},
-			{Title: "Remove Reverse Mux Forward"},
-			{Title: "Remove Local Tunnel"},
-		})
-		var args []string
-		var input io.Reader = os.Stdin
-		switch choice {
-		case 0:
-			carriers := Options()
-			opts := make([]tui.Option, len(carriers))
-			for i, carrier := range carriers {
-				opts[i] = tui.Option{Title: carrier["label"], Desc: carrier["desc"]}
-			}
-			i := tui.ChooseOpt("OmniTunnel Transport", opts)
-			if i < 0 {
-				continue
-			}
-			mode := carriers[i]["value"]
-			args = []string{"setup", mode, tui.PromptDefault("Tunnel Name", mode),
-				tui.Prompt("Iran IPv4: "), tui.Prompt("Kharej IPv4: ")}
-		case 1, 9:
-			command := "join"
-			if choice == 9 {
-				command = "mux-join"
-			}
-			token, ok := tui.PromptOrEnd("Setup Token: ")
-			if !ok || token == "" {
-				continue
-			}
-			args, input = []string{command}, strings.NewReader(token)
-		case 2:
-			args = []string{"list"}
-		case 3, 4, 5, 11:
-			command := map[int]string{3: "status", 4: "start", 5: "stop", 11: "remove"}[choice]
-			name := tui.Prompt("Tunnel Name: ")
-			if choice == 11 && !tui.Confirm("Remove This Local Tunnel", false) {
-				continue
-			}
-			args = []string{command, name}
-		case 6:
-			args = []string{"forward", tui.Prompt("Tunnel Name: "), tui.PromptDefault("Protocol", "tcp"),
-				tui.Prompt("Public Port Or Public:Target: ")}
-		case 7:
-			name, port := tui.Prompt("Tunnel Name: "), tui.Prompt("Public Port: ")
-			if !tui.Confirm("Remove Forward On Port "+port+" From "+name, false) {
-				continue
-			}
-			args = []string{"remove-forward", name, port, "--force"}
-		case 10:
-			args = []string{"mux-remove", tui.Prompt("Tunnel Name: "), tui.Prompt("Public Port: ")}
-		case 8:
-			args = []string{"mux-forward", tui.Prompt("Tunnel Name: "), tui.Prompt("Public Port: "),
-				tui.PromptDefault("Service Host On Kharej", "127.0.0.1"), tui.Prompt("Service Port: ")}
-		default:
-			return
-		}
-		if err := Run(args, input, os.Stdout, os.Stderr); err != nil {
-			tui.Error(err.Error())
-		}
-		tui.PressEnter()
-	}
 }

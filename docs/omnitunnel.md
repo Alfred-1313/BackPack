@@ -1,6 +1,6 @@
 # OmniTunnel transports
 
-The **OmniTunnel** menu in the fork provides the [OmniTunnel engines at
+BackPack bundles the [OmniTunnel engines at
 acf4e6e](https://github.com/Free-Guy-IR/OmniTunnel/tree/acf4e6e5bacc4aa841320e39cff4b51e3f2a9eec).
 
 | OmniTunnel mode | What it carries |
@@ -48,8 +48,7 @@ and Python 3 for TCP forwarding. Reverse Mux uses OpenSSL and ssh-keygen for its
    For **Reverse Mux**, use **Add Reverse Mux Forward** and apply the
    resulting token with **Apply Reverse Mux Token** on Kharej.
 
-The OmniTunnel CLI menu and **Manage → Routed tunnels** in the panel list
-and manage existing helper tunnels. Their systemd units start with `backpack-omni-` and its configurations live in
+**Manage → Routed tunnels** in the web panel lists and manages existing helper tunnels. Their systemd units start with `backpack-omni-` and its configurations live in
 `/etc/backpack/omnitunnel`. ICMP, FoU and VXLAN carry traffic in the clear.
 Reverse Mux protects forwarded TCP streams through Chisel. Route any other
 sensitive traffic through encryption of its own.
@@ -57,7 +56,7 @@ sensitive traffic through encryption of its own.
 Use **Start Or Restart** to start the tunnel and its configured forwarding
 services. You can also paste the same setup token again on Kharej to resume an
 existing tunnel with its forwards. The CLI requires `--force` to remove the
-last forward. The menu asks you to confirm the removal.
+last forward.
 
 ## Connection Test
 
@@ -86,9 +85,9 @@ production application already owns the port.
 
 ## خلاصهٔ فارسی
 
-روی هر دو سرور نسخهٔ BackPack را که OmniTunnel داخل آن است نصب کن. از منوی اصلی گزینهٔ
-**۱۱. OmniTunnel** را باز کن. اول سمت ایران را بساز و توکن را در سمت خارج
-وارد کن. وضعیت و فورواردها در همان منوی OmniTunnel هستند.
+روی هر دو سرور نسخهٔ BackPack را که OmniTunnel داخل آن است نصب کن. از **Add a tunnel**
+در وب‌پنل سمت ایران را بساز و توکن را در سمت خارج وارد کن. وضعیت و فورواردها
+در **Manage → Routed tunnels** هستند.
 
 </div>
 
