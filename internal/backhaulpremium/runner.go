@@ -53,6 +53,18 @@ func BinaryStatus() error {
 	return err
 }
 
+// InstalledCore reports the provenance of the executable selected at runtime.
+func InstalledCore() (source string, err error) {
+	path, err := verifiedBinary()
+	if err != nil {
+		return "", err
+	}
+	if strings.HasSuffix(filepath.Base(filepath.Dir(path)), "-local") {
+		return "Local core · checksum verified", nil
+	}
+	return "Official core · checksum verified", nil
+}
+
 func verifiedBinary() (string, error) {
 	if runtime.GOOS != "linux" {
 		return "", fmt.Errorf("Backhaul Premium %s requires Linux amd64 or arm64", Version)

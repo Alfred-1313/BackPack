@@ -22,23 +22,36 @@ import (
 const ctBackhaulPrefix = "native-"
 const ctBackhaulIPX = backhaulpremium.Prefix + "tun-ipx"
 
+func ctBackhaulMode(id string) (backhaulpremium.Option, bool, bool) {
+	if value, native := strings.CutPrefix(id, ctBackhaulPrefix); native {
+		option, ok := nativebackhaul.Find(value)
+		return option, true, ok
+	}
+	if value, external := strings.CutPrefix(id, backhaulpremium.Prefix); external {
+		option, ok := backhaulpremium.Find(value)
+		return option, false, ok
+	}
+	return backhaulpremium.Option{}, false, false
+}
+
 func ctBackhaulTransport(id string) bool {
-	return id == ctBackhaulIPX || strings.HasPrefix(id, ctBackhaulPrefix)
+	_, _, ok := ctBackhaulMode(id)
+	return ok
 }
 
 func ctBackhaulCases() []*connTestCase {
 	var cases []*connTestCase
-	for _, item := range nativebackhaul.Options() {
-		cases = append(cases, &connTestCase{kind: item.Direction, tr: ctBackhaulPrefix + item.Value, extra: true})
+	for _, item := range BackhaulOptions() {
+		cases = append(cases, &connTestCase{kind: item.Direction, tr: item.ID, extra: true})
 	}
-	return append(cases, &connTestCase{kind: "direct", tr: ctBackhaulIPX, extra: true})
+	return cases
 }
 
 func ctBackhaulLabel(tr string) string {
 	if tr == ctBackhaulIPX {
 		return "TUN / IPX (" + strings.ToUpper(defaultBackhaulIPXProfile) + ")"
 	}
-	item, ok := nativebackhaul.Find(strings.TrimPrefix(tr, ctBackhaulPrefix))
+	item, _, ok := ctBackhaulMode(tr)
 	if !ok {
 		return tr
 	}
@@ -75,12 +88,14 @@ func (p *ctHelperProcess) startBackhaul(ctx context.Context, name string, c conf
 			return err
 		}
 		validate = backhaulpremium.Validate
-		local := c.IranHost
-		if c.Role == "client" {
-			local = c.KharejIP
-		}
-		if _, err := backhaulpremium.LocalInterface(local); err != nil {
-			return err
+		if c.Mode == "tun-ipx" {
+			local := c.IranHost
+			if c.Role == "client" {
+				local = c.KharejIP
+			}
+			if _, err := backhaulpremium.LocalInterface(local); err != nil {
+				return err
+			}
 		}
 	}
 	if err := validate(c); err != nil {
@@ -105,34 +120,44 @@ func (p *ctHelperProcess) startBackhaul(ctx context.Context, name string, c conf
 }
 
 func (s *ConnTestIran) setupBackhaul(ctx context.Context, c *connTestCase, tr string) error {
-	mode := strings.TrimPrefix(tr, ctBackhaulPrefix)
-	ipx := tr == ctBackhaulIPX
-	if ipx {
-		mode = "tun-ipx"
+	option, native, ok := ctBackhaulMode(tr)
+	if !ok {
+		return errors.New("unknown Backhaul test transport")
 	}
+	mode := option.Value
+	ipx := mode == "tun-ipx"
 	tun := backhaulpremium.IsTUN(mode)
 	token, err := backhaulToken()
 	if err != nil {
 		return err
 	}
-	cfg := config.BackhaulConfig{Native: !ipx, Role: "server", Mode: mode, IranHost: s.link.Host, Token: token}
+	cfg := config.BackhaulConfig{Native: native, Role: "server", Mode: mode, IranHost: s.link.Host, Token: token}
 	s.mu.Lock()
 	port := uint16(ctPickPort(s.helperPorts, true))
 	if ipx {
 		cfg.HealthPort = port
 	} else {
 		cfg.Port = port
+		if tun && !native {
+			cfg.HealthPort = uint16(ctPickPort(s.helperPorts, true))
+		}
 	}
 	if !tun {
 		c.entry = ctPickPort(s.helperPorts, false)
 	}
 	s.mu.Unlock()
-	if ipx {
-		cfg.KharejIP = s.Kharej()
-		cfg.IPXProfile = defaultBackhaulIPXProfile
-		cfg.MTU, err = setupTuningValue(ctBackhaulIPX, SetupTuning{Preset: s.link.Preset})
+	if !native {
+		value, err := setupTuningValue(tr, SetupTuning{Preset: s.link.Preset})
 		if err != nil {
 			return err
+		}
+		switch mode {
+		case "tun-ipx":
+			cfg.KharejIP, cfg.IPXProfile, cfg.MTU = s.Kharej(), defaultBackhaulIPXProfile, value
+		case "tun-tcp":
+			cfg.PacketQueue = value
+		default:
+			cfg.Lanes = value
 		}
 	}
 	if tun {
@@ -176,13 +201,10 @@ func (w *ctExtraInstance) joinBackhaul(ctx context.Context, link ConnTestLink, j
 		return errors.New("invalid Backhaul test setup")
 	}
 	c := peer.Side
-	mode := strings.TrimPrefix(job.Mode, ctBackhaulPrefix)
-	ipx := job.Mode == ctBackhaulIPX
-	if ipx {
-		mode = "tun-ipx"
-	}
-	if c.Native == ipx || c.Role != "client" || c.Mode != mode || c.IranHost != link.Host || len(c.Ports) != 0 ||
-		ipx && (c.Port != 0 || c.IPXProfile != defaultBackhaulIPXProfile) {
+	option, native, ok := ctBackhaulMode(job.Mode)
+	mode := option.Value
+	if !ok || c.Native != native || c.Role != "client" || c.Mode != mode || c.IranHost != link.Host || len(c.Ports) != 0 ||
+		mode == "tun-ipx" && (c.Port != 0 || c.IPXProfile != defaultBackhaulIPXProfile) {
 		return errors.New("unexpected Backhaul test configuration")
 	}
 	if backhaulpremium.IsTUN(mode) {
@@ -221,7 +243,7 @@ func (w *ctExtraInstance) joinBackhaul(ctx context.Context, link ConnTestLink, j
 		}
 		ctSleep(echoCtx, 250*time.Millisecond)
 	}
-	return errors.New("BackPack did not bring up the Kharej TUN interface")
+	return fmt.Errorf("%s did not bring up the Kharej TUN interface", w.helper.label)
 }
 
 func ctBackhaulStartupCheck(ctx context.Context, process *ctHelperProcess) error {

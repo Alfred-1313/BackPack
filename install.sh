@@ -853,8 +853,8 @@ record_backpack() {
   output="$("$BIN_PATH" -v)" || return 1
   report_status[backpack]="$1"
   report_detail[backpack]="${output%%$'\n'*}"
-  report_status[backhaul]='Built in'
-  report_detail[backhaul]='Native BackPack transports'
+  report_status[backhaul]='On demand'
+  report_detail[backhaul]='Backhaul Premium core used by its transports'
 }
 
 # Select the engine build independently of optional helper installation.

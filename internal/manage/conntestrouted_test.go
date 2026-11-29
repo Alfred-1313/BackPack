@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/backpack/backpack/internal/matrix"
-	"github.com/backpack/backpack/internal/nativebackhaul"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/tunnel/l3"
@@ -46,10 +45,9 @@ func TestConnectionTestCoversEveryPanelTransport(t *testing.T) {
 	for _, option := range PanelDirectCarriers() {
 		assertTest("direct", option["value"])
 	}
-	for _, option := range nativebackhaul.Options() {
-		assertTest(option.Direction, ctBackhaulPrefix+option.Value)
+	for _, option := range BackhaulOptions() {
+		assertTest(option.Direction, option.ID)
 	}
-	assertTest("direct", ctBackhaulIPX)
 	for _, option := range omni.Options() {
 		assertTest(option["direction"], ctOmniPrefix+option["value"])
 	}

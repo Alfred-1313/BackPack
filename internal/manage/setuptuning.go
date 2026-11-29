@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/nativebackhaul"
@@ -57,6 +58,9 @@ func buildSetupPerformance() map[string]SetupPerformance {
 			p.MTU = true
 		}
 		m["native-"+mode.Value] = p
+		if _, ok := backhaulpremium.Find(mode.Value); ok {
+			m[backhaulpremium.Prefix+mode.Value] = p
+		}
 	}
 	m["backhaul-tun-ipx"] = performance("TUN MTU (bytes)", 1280, 1320, 1400, 576, 1500)
 	for _, mode := range DaggerOptions() {

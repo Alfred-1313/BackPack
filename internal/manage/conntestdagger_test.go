@@ -6,7 +6,6 @@ import (
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/daggerconnect"
-	"github.com/backpack/backpack/internal/nativebackhaul"
 )
 
 func TestEveryDaggerPanelTransportHasAConnectionTest(t *testing.T) {
@@ -17,8 +16,11 @@ func TestEveryDaggerPanelTransportHasAConnectionTest(t *testing.T) {
 		}
 		rows[c.tr] = c
 	}
-	for _, option := range nativebackhaul.Options() {
-		c := rows[ctBackhaulPrefix+option.Value]
+	for _, option := range BackhaulOptions() {
+		if !strings.HasPrefix(option.ID, "native-dagger-") {
+			continue
+		}
+		c := rows[option.ID]
 		if c == nil || c.kind != option.Direction || ctBackhaulLabel(c.tr) != option.Label {
 			t.Errorf("%s has no matching Connection Test", option.Label)
 		}

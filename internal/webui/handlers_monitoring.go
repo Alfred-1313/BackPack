@@ -11,6 +11,7 @@ import (
 
 	"github.com/backpack/backpack/internal/alerthist"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/control"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
@@ -70,8 +71,15 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 func relayEngineChecks(parent context.Context) []healthRow {
 	const group = "Tunnel engines"
 	checks := []healthRow{
-		{Group: group, Name: "BackPack", Level: "ok", Version: app.Version, Detail: "Includes built-in Backhaul transports"},
+		{Group: group, Name: "BackPack", Level: "ok", Version: app.Version, Detail: "BackPack runtime and web panel"},
 	}
+	backhaul := healthRow{Group: group, Name: "Backhaul", Level: "fail", Detail: "Verified Backhaul core missing"}
+	if source, err := backhaulpremium.InstalledCore(); err == nil {
+		backhaul.Level, backhaul.Version, backhaul.Detail = "ok", backhaulpremium.Version, source
+	} else {
+		backhaul.Detail = err.Error()
+	}
+	checks = append(checks, backhaul)
 	water := healthRow{Group: group, Name: waterwall.Label, Level: "fail", Detail: "Official core not installed"}
 	version := waterwall.InstalledVersion(true)
 	if version == "" {

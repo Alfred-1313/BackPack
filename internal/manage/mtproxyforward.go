@@ -43,7 +43,7 @@ func mtProxyForwardBody(raw []byte, t Tunnel, rule string, remove bool) (string,
 	switch {
 	case t.Role == "iran":
 		table, ports = "l3", cfg.L3.Ports
-	case t.Role == "server" && cfg.Backhaul.Native:
+	case t.Role == "server" && cfg.Backhaul.Present():
 		table, ports = "backhaul", cfg.Backhaul.Ports
 	case t.Role != "server":
 		return "", fmt.Errorf("MTProxy forwards belong on the Iran endpoint")

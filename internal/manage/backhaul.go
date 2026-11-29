@@ -69,20 +69,38 @@ func backhaulToken() (string, error) {
 	return base64.StdEncoding.EncodeToString(buf[:]), nil
 }
 
-func BackhaulOptions() []backhaulpremium.Option {
-	ipx, _ := backhaulpremium.Find("tun-ipx")
-	return append(nativebackhaul.Options(), ipx)
+type BackhaulOption struct {
+	backhaulpremium.Option
+	ID string `json:"id"`
 }
 
-func CreateBackhaul(ctx context.Context, f BackhaulForm) (BackhaulSetup, error) {
-	value, err := setupTuningValue("native-"+f.Mode, f.Tuning)
+func BackhaulOptions() []BackhaulOption {
+	var options []BackhaulOption
+	for _, option := range backhaulpremium.Options() {
+		options = append(options, BackhaulOption{option, backhaulpremium.Prefix + option.Value})
+	}
+	for _, option := range nativebackhaul.Options() {
+		if _, external := backhaulpremium.Find(option.Value); !external {
+			options = append(options, BackhaulOption{option, ctBackhaulPrefix + option.Value})
+		}
+	}
+	return options
+}
+
+func backhaulReverseConfig(f BackhaulForm) (config.BackhaulConfig, error) {
+	_, external := backhaulpremium.Find(f.Mode)
+	prefix := ctBackhaulPrefix
+	if external {
+		prefix = backhaulpremium.Prefix
+	}
+	value, err := setupTuningValue(prefix+f.Mode, f.Tuning)
 	if err != nil {
-		return BackhaulSetup{}, err
+		return config.BackhaulConfig{}, err
 	}
 	host := strings.Trim(strings.TrimSpace(f.IranHost), "[]")
 	if f.Mux != nil {
 		if !nativebackhaul.HasMuxOptions(f.Mode) {
-			return BackhaulSetup{}, errors.New("these options apply to XTcpMux and XWsMux")
+			return config.BackhaulConfig{}, errors.New("these options apply to XTcpMux and XWsMux")
 		}
 		if dial := strings.Trim(strings.TrimSpace(f.Mux.KharejDial), "[]"); dial != "" {
 			host = dial
@@ -90,17 +108,17 @@ func CreateBackhaul(ctx context.Context, f BackhaulForm) (BackhaulSetup, error) 
 	}
 	if f.SetupFamily != "" {
 		if err := validateSetupFamily(f.SetupFamily, dualSetupFamilies); err != nil {
-			return BackhaulSetup{}, err
+			return config.BackhaulConfig{}, err
 		}
 		if host == "" {
 			host, err = setupPublicAddress(f.SetupFamily)
 			if err != nil {
-				return BackhaulSetup{}, err
+				return config.BackhaulConfig{}, err
 			}
 		}
 	}
 	if f.SetupFamily == "ipv6" && net.ParseIP(host).To4() != nil {
-		return BackhaulSetup{}, errors.New("the Kharej dial address must be IPv6 or a DNS name for the IPv6 setup")
+		return config.BackhaulConfig{}, errors.New("the Kharej dial address must be IPv6 or a DNS name for the IPv6 setup")
 	}
 	if host == "" {
 		host = linkHost()
@@ -111,14 +129,14 @@ func CreateBackhaul(ctx context.Context, f BackhaulForm) (BackhaulSetup, error) 
 		}
 	}
 	if host == "" {
-		return BackhaulSetup{}, errors.New("could not detect the Iran address; enter an Iran IP or hostname")
+		return config.BackhaulConfig{}, errors.New("could not detect the Iran address; enter an Iran IP or hostname")
 	}
 	token, err := backhaulFormToken(f.Secret)
 	if err != nil {
-		return BackhaulSetup{}, err
+		return config.BackhaulConfig{}, err
 	}
 	c := config.BackhaulConfig{
-		Native: true, Role: "server", Mode: f.Mode, Port: f.Port, Token: token,
+		Native: !external, Role: "server", Mode: f.Mode, Port: f.Port, Token: token,
 		IranHost: host, KharejIP: strings.TrimSpace(f.KharejIP),
 		IranTunnel: strings.TrimSpace(f.IranTunnel), KharejTunnel: strings.TrimSpace(f.KharejTunnel),
 		HTTPHost: strings.TrimSpace(f.HTTPHost), HTTPPath: strings.TrimSpace(f.HTTPPath),
@@ -132,7 +150,7 @@ func CreateBackhaul(ctx context.Context, f BackhaulForm) (BackhaulSetup, error) 
 		}
 		backups, err := nativebackhaul.BackupAddresses(strings.Fields(strings.ReplaceAll(f.Mux.KharejBackups, ",", " ")), host, f.Port)
 		if err != nil {
-			return BackhaulSetup{}, err
+			return config.BackhaulConfig{}, err
 		}
 		c.Mux = &config.BackhaulMuxOptions{
 			Backups: backups, HeartbeatSeconds: f.Mux.HeartbeatSeconds, TimeoutSeconds: f.Mux.TimeoutSeconds,
@@ -143,6 +161,12 @@ func CreateBackhaul(ctx context.Context, f BackhaulForm) (BackhaulSetup, error) 
 	c.Preset = strings.ToLower(strings.TrimSpace(f.Tuning.Preset))
 	if c.Mode == "tun-tcp" {
 		c.PacketQueue = value
+		if external {
+			c.HealthPort = f.HealthPort
+			if c.HealthPort == 0 {
+				c.HealthPort = uint16(ctPickPort(map[int]bool{int(c.Port): true}, true))
+			}
+		}
 		if f.Tuning.MTU != nil {
 			c.MTU = *f.Tuning.MTU
 		}
@@ -151,8 +175,20 @@ func CreateBackhaul(ctx context.Context, f BackhaulForm) (BackhaulSetup, error) 
 	}
 	if c.Mode == "tun-tcp" {
 		if err := allocateBackhaulTUN(f.Name, &c); err != nil {
-			return BackhaulSetup{}, err
+			return config.BackhaulConfig{}, err
 		}
+	}
+	check := nativebackhaul.Validate
+	if external {
+		check = backhaulpremium.Validate
+	}
+	return c, check(c)
+}
+
+func CreateBackhaul(ctx context.Context, f BackhaulForm) (BackhaulSetup, error) {
+	c, err := backhaulReverseConfig(f)
+	if err != nil {
+		return BackhaulSetup{}, err
 	}
 	setup, err := importedSetupLink(backhaulShare(f.Name, c))
 	if err != nil {

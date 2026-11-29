@@ -68,8 +68,8 @@ export function addView(ctx, replaceName = '') {
           forward: true, udp: true, needsRoot: true, setupFamilies: ['ipv4', 'ipv6'] }];
       };
       const managedReverse = new Map([
-        ...backhaulChoices.filter(item => item.direction === 'reverse').map(item => ['native-' + item.value, {
-          ...item, native: true, port: true, value: 'native-' + item.value, mode: item.value,
+        ...backhaulChoices.filter(item => item.direction === 'reverse').map(item => [item.id, {
+          ...item, backhaul: true, port: true, value: item.id, mode: item.value,
         }]),
         ...omniEntries('reverse'),
         ...daggerEntries('reverse'),
@@ -136,7 +136,7 @@ export function addView(ctx, replaceName = '') {
           return chosen.carrier === 'pck' ? ['native', 'web'] : ['native'];
         }
         if (chosen.transport === 'easytier-reverse') return ['native'];
-        const carrier = (chosen.transport || '').replace(/^native-/, 'native/');
+        const carrier = (chosen.transport || '').replace(/^(native|backhaul)-/, '$1/');
         return (opts.mtProxyReverse || []).includes(carrier) ||
           ['stealth', 'naive', 'xhttp', 'reality'].includes(carrier) ? ['native', 'web'] : [];
       }
@@ -169,7 +169,7 @@ export function addView(ctx, replaceName = '') {
           el('option', { value, selected: value === 'icmp', text: value.toUpperCase() })));
       const backhaulProfileRow = el('div', { class: 'f3 full' },
         el('label', { for: backhaulProfile.id, text: 'IPX profile' }), backhaulProfile,
-        el('div', { class: 'hint', text: 'Uses the official Backhaul Premium core on both servers.' }));
+        el('div', { class: 'hint', text: 'Uses the Backhaul core on both servers.' }));
       const backhaulIranTUN = el('input', { id: 'backhaulIranTUN', type: 'text', placeholder: 'Automatically assigned' });
       const backhaulKharejTUN = el('input', { id: 'backhaulKharejTUN', type: 'text', placeholder: 'Automatically assigned' });
       const backhaulHealthPort = el('input', { id: 'backhaulHealthPort', type: 'number',
@@ -255,7 +255,7 @@ export function addView(ctx, replaceName = '') {
       const setupFamilies = () => {
         const direct = chosen.direction === 'direct';
         const setup = direct ? directSetup() : reverseSetup();
-        if (setup) return setup.setupFamilies || (setup.native ? ['ipv4', 'ipv6'] : ['ipv4']);
+        if (setup) return setup.setupFamilies || (setup.backhaul ? ['ipv4', 'ipv6'] : ['ipv4']);
         return direct
           ? opts.directSetupFamilies?.[chosen.carrier] || ['ipv4']
           : opts.reverseSetupFamilies?.[chosen.transport] || ['ipv4', 'ipv6'];
@@ -738,7 +738,8 @@ export function addView(ctx, replaceName = '') {
         const tunAnchor = (direct ? directForward : reverseForward).closest('.f3');
         if (backhaulTUNFields.previousElementSibling !== tunAnchor) tunAnchor.after(backhaulTUNFields);
         backhaulTUNFields.hidden = !tunMode;
-        backhaulProfileRow.hidden = backhaulHealthRow.hidden = !ipx;
+        backhaulProfileRow.hidden = !ipx;
+        backhaulHealthRow.hidden = !tunMode;
         const isEasyTier = easyTierSelected();
         const isWaterWall = waterWallSelected();
         waterWallOptions.hidden = !isWaterWall;
@@ -1518,7 +1519,6 @@ export function addView(ctx, replaceName = '') {
         };
         const dial = address('kharejDial', 'nativeMuxDial');
         dial.row.querySelector('.hint').textContent = 'A hostname or an IP address. Empty uses this server’s detected address.';
-        const backups = address('kharejBackups', 'nativeMuxBackups');
         const field = (id, name, min, max, placeholder) => {
           const f = tuningField(id, name);
           f.input.min = min;
@@ -1526,24 +1526,19 @@ export function addView(ctx, replaceName = '') {
           f.input.placeholder = placeholder;
           return f;
         };
-        const heartbeat = field('nativeMuxHeartbeat', 'Heartbeat interval (seconds)', 1, 300, '5');
-        const timeout = field('nativeMuxTimeout', 'Heartbeat timeout (seconds)', 1, 900, '16');
+        const heartbeat = field('nativeMuxHeartbeat', 'Heartbeat interval (seconds)', 1, 300, '10');
+        const timeout = field('nativeMuxTimeout', 'Heartbeat timeout (seconds)', 1, 900, '25');
         timeout.row.append(el('div', { class: 'hint', text: 'Must be longer than the heartbeat interval.' }));
-        const conns = field('nativeMuxMaxConnections', 'Maximum simultaneous connections', 0, 65535, '0');
-        const bandwidth = field('nativeMuxBandwidth', 'Bandwidth limit (Mbit/s)', 0, 100000, '0');
-        const fine = tuningDrawer('Fine Tune', [heartbeat.row, timeout.row], 'preset defaults');
-        const limits = tuningDrawer('Connection & limits', [
-          el('div', { class: 'fnote', text: 'Caps for the whole tunnel. 0 means no limit.' }), conns.row, bandwidth.row,
-        ]);
+        const fine = tuningDrawer('Fine Tune', [heartbeat.row, timeout.row], 'core defaults');
         const ipv6 = tuningSwitch('Listen on IPv6 as well', 'Bind the v6 address too, where this server has one.');
         const proxy = tuningSwitch('PROXY protocol', 'Sends the real client IP. Turn on only if the forwarded service accepts PROXY protocol v2.');
         const group = el('div', { class: 'grp3', hidden: true, 'data-native-mux-optional': '' }, [
           el('div', { class: 'gl3', text: 'Optional' }),
-          el('div', { class: 'fgrid kharejgrid' }, [dial.row, backups.row]),
-          fine, limits, ipv6.row, proxy.row,
+          el('div', { class: 'fgrid kharejgrid' }, [dial.row]),
+          fine, ipv6.row, proxy.row,
         ]);
         opt.append(group);
-        return { group, dial, backups, heartbeat, timeout, conns, bandwidth, ipv6, proxy };
+        return { group, dial, heartbeat, timeout, ipv6, proxy };
       }
 
       function addSetupTuning(tunnelFields, perf, opt) {
@@ -1609,7 +1604,7 @@ export function addView(ctx, replaceName = '') {
           value, greMTUHint, delay, mtu, httpPath, httpHost, mux, waterWallFields, wwIranMTU, wwPeerMTU } = setupGroups;
         const nativeMux = !!profile && nativeMuxOptional();
         const hasDaggerRoute = daggerRoute();
-        const showAddress = !!reverseSetup()?.native && !nativeMux && !hasDaggerRoute;
+        const showAddress = !!reverseSetup()?.backhaul && !nativeMux && !hasDaggerRoute;
         const sameKnob = !!profile && profile.label === profile.overrideLabel;
         const valueInPerformance = sameKnob || greSelected();
         group.hidden = !profile;
@@ -1694,12 +1689,10 @@ export function addView(ctx, replaceName = '') {
         const m = setupGroups.mux;
         return {
           kharejDial: m.dial.input.value.trim(),
-          kharejBackups: m.backups.input.value.trim(),
           heartbeatSeconds: readTuningField(m.heartbeat),
           timeoutSeconds: readTuningField(m.timeout),
           ipv6: m.ipv6.checked(),
           proxyProtocol: m.proxy.checked(),
-          limits: { maxConnections: readTuningField(m.conns), bandwidthMbps: readTuningField(m.bandwidth) },
         };
       }
 
@@ -2325,7 +2318,8 @@ export function addView(ctx, replaceName = '') {
             iranTunnel: backhaulIranTUN.value.trim(), kharejTunnel: backhaulKharejTUN.value.trim(),
           }, api.backhaulCreate, r => r.setup);
         }
-        if (setup?.native) {
+        if (setup?.backhaul) {
+          if (backhaulTUN() && !backhaulHealthPort.checkValidity()) throw new Error('Enter a health port from 1 to 65535.');
           if (!/^\d+$/.test(payload.tunnelPort || '') || Number(payload.tunnelPort) < 1 || Number(payload.tunnelPort) > 65535) {
             throw new Error('Enter a tunnel port from 1 to 65535.');
           }
@@ -2335,6 +2329,7 @@ export function addView(ctx, replaceName = '') {
             tuning, setupFamily, mux: backhaulMuxPayload(),
             iranTunnel: backhaulTUN() ? backhaulIranTUN.value.trim() : undefined,
             kharejTunnel: backhaulTUN() ? backhaulKharejTUN.value.trim() : undefined,
+            healthPort: backhaulTUN() ? Number(backhaulHealthPort.value || 0) : undefined,
             httpPath: daggerRoute() ? setupGroups.httpPath.input.value.trim() : undefined,
             httpHost: daggerUpgrade() ? setupGroups.httpHost.input.value.trim() : undefined,
           }, api.backhaulCreate);

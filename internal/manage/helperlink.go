@@ -115,7 +115,7 @@ func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 		Preset: l.Preset, Lanes: l.TunnelLanes, PacketQueue: l.PacketQueue, MTU: l.MTU,
 		HTTPHost: l.HelperHost, HTTPPath: l.HelperPath,
 	}
-	if native && (len(l.Hosts) != 0 || l.TunnelHeartbeat != 0 || l.TunnelTimeout != 0) {
+	if len(l.Hosts) != 0 || l.TunnelHeartbeat != 0 || l.TunnelTimeout != 0 {
 		backups, err := nativebackhaul.BackupAddresses(l.Hosts, c.IranHost, c.Port)
 		if err != nil {
 			return LinkApplied{}, err
@@ -143,14 +143,14 @@ func applyBackhaulPeer(ctx context.Context, name string, c config.BackhaulConfig
 		local, _, _ := strings.Cut(c.KharejTunnel, "/")
 		peer, _, _ := strings.Cut(c.IranTunnel, "/")
 		out.AwaitPeer = routedPeerProbe(local, peer)
-		if c.Mode == "tun-ipx" && out.AwaitPeer != nil {
+		if out.AwaitPeer != nil {
 			out.AwaitPeer = awaitBackhaulIPX(app.ServiceName(name), out.AwaitPeer)
 		}
 	}
 	done, err := installLinkedHelper(out, func(cfg config.Config) bool {
 		return cfg.Backhaul.Role == "client" && reflect.DeepEqual(backhaulShare(name, cfg.Backhaul), link)
 	}, func() (string, bool, error) { return installBackhaul(ctx, name, c) })
-	if err == nil && c.Mode == "tun-ipx" && !done.Active && helperExitedWith(done.Service, backhaulpremium.LicenseExitCode) {
+	if err == nil && !c.Native && !done.Active && helperExitedWith(done.Service, backhaulpremium.LicenseExitCode) {
 		err = backhaulpremium.ErrLicenseRejected
 	}
 	return done, err

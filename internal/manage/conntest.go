@@ -773,11 +773,11 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 				if mode.IPX && ctFamily(host) != "IPv4" {
 					c.skip = "PenguTunnel IPX requires an IPv4 path"
 				}
-			} else if c.tr == ctBackhaulIPX {
-				if ip := net.ParseIP(host); ip.To4() == nil {
+			} else if _, native, ok := ctBackhaulMode(c.tr); ok && !native {
+				if c.tr == ctBackhaulIPX && net.ParseIP(host).To4() == nil {
 					c.skip = "Backhaul IPX requires an IPv4 path"
 				} else if err := backhaulpremium.BinaryStatus(); err != nil {
-					c.skip = "official Backhaul Premium core is not ready"
+					c.skip = err.Error()
 				}
 			} else if ctFamily(host) != "IPv4" && !ctBackhaulTransport(c.tr) {
 				c.skip = "this transport setup requires an IPv4 path"

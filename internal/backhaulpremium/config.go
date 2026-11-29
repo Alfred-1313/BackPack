@@ -102,6 +102,28 @@ func Validate(c config.BackhaulConfig) error {
 			return errors.New("enter distinct IPv4/CIDR tunnel addresses in the same subnet and a health port")
 		}
 	}
+	if !c.Native && c.Mode == "tun-tcp" && (c.Lanes != 0 || c.HealthPort == c.Port ||
+		c.PacketQueue < 0 || c.PacketQueue > 1024 || c.MTU != 0 && (c.MTU < 576 || c.MTU > 1500)) {
+		return errors.New("invalid Backhaul TUN/TCP buffer, MTU or health port")
+	}
+	if !c.Native && !IsTUN(c.Mode) && (c.Lanes < 0 || c.Lanes > 16) {
+		return errors.New("Backhaul connection pool must be from 1 to 16")
+	}
+	if m := c.Mux; !c.Native && m != nil {
+		if IsTUN(c.Mode) || len(m.Backups) > 0 || m.MaxConnections != 0 || m.BandwidthMbps != 0 {
+			return errors.New("this Backhaul core only accepts heartbeat, IPv6 and PROXY options for its mux transports")
+		}
+		interval, timeout := 10, 25
+		if m.HeartbeatSeconds != 0 {
+			interval = m.HeartbeatSeconds
+		}
+		if m.TimeoutSeconds != 0 {
+			timeout = m.TimeoutSeconds
+		}
+		if interval < 1 || interval > 300 || timeout <= interval || timeout > 900 {
+			return errors.New("Backhaul heartbeat timeout must exceed the interval")
+		}
+	}
 	if c.Role == "client" && len(c.Ports) != 0 {
 		return errors.New("Backhaul port mappings belong to Iran")
 	}
@@ -135,15 +157,36 @@ func Build(name string, c config.BackhaulConfig, iface string) ([]byte, error) {
 		transport["nodelay"], transport["keepalive_period"] = true, 40
 		port := strconv.Itoa(int(c.Port))
 		if server {
-			doc["listener"] = map[string]any{"bind_addr": ":" + port}
+			bind := ""
+			if c.Mux != nil {
+				if c.Mux.IPv6 != nil && !*c.Mux.IPv6 {
+					bind = "0.0.0.0"
+				}
+				if c.Mux.ProxyProtocol {
+					transport["proxy_protocol"] = true
+				}
+			}
+			doc["listener"] = map[string]any{"bind_addr": net.JoinHostPort(bind, port)}
 		} else {
 			doc["dialer"] = map[string]any{"remote_addr": net.JoinHostPort(c.IranHost, port),
 				"dial_timeout": 10, "retry_interval": 3}
 		}
 	}
+	if m := c.Mux; m != nil {
+		if m.HeartbeatSeconds > 0 {
+			transport["heartbeat_interval"] = m.HeartbeatSeconds
+		}
+		if m.TimeoutSeconds > 0 {
+			transport["heartbeat_timeout"] = m.TimeoutSeconds
+		}
+	}
 	if IsTUN(c.Mode) {
 		transport["type"] = "tun"
-		tuning["channel_size"] = 128
+		queue := c.PacketQueue
+		if queue == 0 {
+			queue = 128
+		}
+		tuning["channel_size"] = queue
 		local, remote, mtu := c.IranTunnel, c.KharejTunnel, 1500
 		encap := "tcp"
 		if !server {
@@ -174,7 +217,11 @@ func Build(name string, c config.BackhaulConfig, iface string) ([]byte, error) {
 			"remote_addr": remote, "health_port": c.HealthPort, "mtu": mtu}
 	} else {
 		if !server {
-			transport["connection_pool"] = 8
+			pool := c.Lanes
+			if pool == 0 {
+				pool = 8
+			}
+			transport["connection_pool"] = pool
 		}
 		doc["mux"] = map[string]any{"mux_version": 2, "mux_concurrency": 8, "mux_framesize": 32768,
 			"mux_recievebuffer": 4194304, "mux_streambuffer": 2097152}
