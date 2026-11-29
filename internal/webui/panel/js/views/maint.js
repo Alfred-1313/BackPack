@@ -10,6 +10,7 @@ import { openScreen } from '../ui/screen.js';
 import { oops, toast } from '../ui/toast.js';
 import { confirmBox } from '../ui/confirm.js';
 import { svg } from '../lib/icons.js';
+import { go } from '../router.js';
 
 export async function maintView(ctx) {
   /* Opened straight from a link, this runs before the first poll, so the
@@ -19,6 +20,11 @@ export async function maintView(ctx) {
   openScreen('maint', {
     pick: '.dlg[data-d="maint"]',
     bind: async (root, close) => {
+      const from = ctx.query.get('from');
+      root.querySelector('.maint-back').addEventListener('click', () => {
+        if (from === 'health' || from === 'settings') go('/' + from);
+        else close();
+      });
       dialogSubtitle(root, store.get().stats, (store.get().stats || {}).version);
       const s = store.get().stats || {};
       const now = root.querySelector('.now6');

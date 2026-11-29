@@ -129,7 +129,7 @@ export function healthView(ctx) {
                     ${(c.Fix || c.fix) ? `<i class="hcfix">${esc(c.Fix || c.fix)}</i>` : ''}
                   </div>
                   ${c.coreUpdate ? `<button type="button" class="bt hcupdate" data-core="xray" data-version="${esc(c.version || '')}">Update core</button>` : ''}
-                  ${c.coreUpdateId === 'backpack' ? `<a class="bt hcupdate" href="#/maintenance">Check update</a>`
+                  ${c.coreUpdateId === 'backpack' ? `<a class="bt hcupdate" href="#/maintenance?from=health">Check update</a>`
                     : c.coreCheckUpdate ? `<button type="button" class="bt hcupdate" data-core="${esc(c.coreUpdateId || 'waterwall')}">Check update</button>` : ''}
                 </div>`).join('')}
             </div>`).join('');

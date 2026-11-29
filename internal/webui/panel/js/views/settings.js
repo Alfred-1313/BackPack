@@ -705,7 +705,7 @@ export function settingsView(ctx) {
               }).join('')
             : `<div class="arow"><div class="tx"><b>None yet</b>
                  <span>One is taken automatically before every update.</span></div></div>`) +
-            `<div class="hint">Roll back to one from <a href="#/maintenance">Maintenance → Restore points</a>.</div>`;
+            `<div class="hint">Roll back to one from <a href="#/maintenance?from=settings">Maintenance → Restore points</a>.</div>`;
         }
       }
 
