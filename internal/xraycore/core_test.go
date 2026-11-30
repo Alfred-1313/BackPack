@@ -47,7 +47,7 @@ func TestInstallPublishesOnlyVerifiedXray(t *testing.T) {
 	http.DefaultClient = &http.Client{Transport: releaseFixture(func(req *http.Request) (*http.Response, error) {
 		var payload io.Reader
 		switch req.URL.String() {
-		case releasesURL + "/tags/" + tag:
+		case releasesURL + "/tags/" + tag, releasesURL + "/latest":
 			metadata, err := json.Marshal(release)
 			if err != nil {
 				return nil, err
@@ -79,6 +79,22 @@ func TestInstallPublishesOnlyVerifiedXray(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	latestRoot := t.TempDir()
+	if err := installLatest(t.Context(), latestRoot, arch, name, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkVersion(t.Context(), activePath(latestRoot, arch), tag); err != nil {
+		t.Fatal(err)
+	}
+	release.Prerelease = true
+	rejectedRoot := t.TempDir()
+	if err := installLatest(t.Context(), rejectedRoot, arch, name, func(string) {}); err == nil {
+		t.Fatal("installed a pre-release as the latest stable Xray")
+	}
+	if entries, err := os.ReadDir(rejectedRoot); err != nil || len(entries) != 0 {
+		t.Fatalf("pre-release left installation files: %v, %v", entries, err)
+	}
+	release.Prerelease = false
 	release.Assets[0].Digest = "sha256:" + strings.Repeat("0", 64)
 	if err := install(t.Context(), root, arch, tag, name, func(string) {}); err == nil {
 		t.Fatal("installed a release with the wrong checksum")

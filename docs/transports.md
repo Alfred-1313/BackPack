@@ -1,9 +1,9 @@
 # Transports
 
 The optional managed Naive HTTP/2 wrapper runs with the existing TCP Reverse
-engine, configured using `[server.naive]` and `[client.naive]`. Install its pinned
+engine, configured using `[server.naive]` and `[client.naive]`. Install its
 official helpers with `BP_HELPERS=naive bash install.sh` on Linux glibc amd64 or
-arm64; the installer prints their versioned absolute paths. Certificate/key
+arm64. The installer prints their versions. Certificate/key
 renewal remains external, and valid file replacements reload the tunnel without
 a TOML edit. Invalid or incomplete replacements keep the current generation.
 The terminal's Reverse setup and Edit → Transport menus offer an HTTPS family
@@ -12,9 +12,11 @@ settings on each machine; these remain outside automatic transport selection.
 Each side owns its helper under the tunnel context; TCP forwarding
 and one endpoint are currently supported.
 
-`BP_HELPERS=xray` installs the pinned official Xray helper in a versioned
-directory; `BP_HELPERS=naive,xray` installs both sets. Existing helper directories
-are retained. No helper is started by the installer. Xray transport settings
+Fresh online BackPack installations install the latest stable Xray and sing-box
+releases from their official repositories. To install these two cores on an
+existing BackPack, run `sudo env BP_HELPERS_ONLY=1 BP_HELPERS=xray,sing-box bash install.sh`.
+The installer keeps an existing core version. Use **Health Check → Update core**
+to choose another version. Xray transport settings
 require a Backpack build that implements the managed Xray wrapper.
 
 ## GOST v3 Relay over TLS
@@ -48,7 +50,7 @@ existing `transport = "tcp"` reverse settings. See the
 
 Use a build containing these changes on both machines. From its source checkout,
 `BP_BUILD_FROM_SOURCE=1 BP_HELPERS=naive,xray bash install.sh` builds that checkout
-and installs the pinned helpers. Without the source flag the installer prefers
+and installs those helpers. Without the source flag the installer prefers
 the latest published BackPack release, which may predate these carriers.
 
 These optional Linux helpers carry the existing **TCP reverse engine**. Keep
@@ -77,7 +79,7 @@ fills SNI automatically; custom endpoints remain editable and are tested
 before saving. See [the REALITY setup guide](reality-setup.md). UDP forwarding, proxy
 and routing bindings, address and transport fallbacks are excluded from this
 wizard because these wrappers cannot carry them. The helper binaries must be
-installed on both machines; the wizard suggests their pinned installer paths.
+installed on both machines. The wizard suggests their managed paths.
 
 The engine owns each helper, stores generated configuration with owner-only
 permissions, restarts a crashed process, and removes its process group and
@@ -120,7 +122,7 @@ certificate verification or select an unverified SNI as a purported fix.
 
 ### Naive HTTP/2
 
-Install with `BP_HELPERS=naive bash install.sh`. The pinned versions are
+Install with `BP_HELPERS=naive bash install.sh`. The tested versions are
 NaiveProxy `v154.0.8037.49-5` and sing-box `v1.14.2`. On amd64, for example:
 
 ```toml

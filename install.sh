@@ -208,8 +208,6 @@ helper_spec() {
     daggerconnect/arm64) helper_sha=81d41e64a5979e13158bf2fa78229d181e1616f869c72d87bf318675dff21eea ;;
     naive/amd64) helper_sha=80214dfea1767f6ecf63a3a79dc9f48b203460f51abc609357fff48dd5844c7d; helper_arch=x64 ;;
     naive/arm64) helper_sha=8f4d917fa39a5d8cf1c17fc12ffd99ba84c015b62b43461d09cc074ca4114d8d ;;
-    xray/amd64) helper_sha=23cd9af937744d97776ee35ecad4972cf4b2109d1e0fe6be9930467608f7c8ae; helper_arch=64 ;;
-    xray/arm64) helper_sha=4d30283ae614e3057f730f67cd088a42be6fdf91f8639d82cb69e48cde80413c; helper_arch=arm64-v8a ;;
     *) return 1 ;;
   esac
   case "$helper_tool" in
@@ -221,9 +219,6 @@ helper_spec() {
       helper_version=v154.0.8037.49-5; helper_repo=klzgrad/naiveproxy
       helper_stem="naiveproxy-$helper_version-linux-$helper_arch"
       helper_asset="$helper_stem.tar.xz"; helper_member="$helper_stem/naive"; helper_kind=xz ;;
-    xray)
-      helper_version=v26.3.27; helper_repo=XTLS/Xray-core
-      helper_asset="Xray-linux-$helper_arch.zip"; helper_member=xray; helper_kind=zip ;;
   esac
 }
 
@@ -242,6 +237,10 @@ executable_file() { [[ -f "$1" && ! -L "$1" && -x "$1" && -s "$1" ]]; }
 
 helper_present() (
   case "$1" in
+    xray)
+      root="/usr/local/lib/backpack/helpers/xray"
+      executable_file "$root/current-$ARCH" || executable_file "$root/v26.3.27-$ARCH/xray"
+      ;;
     sing-box) "$BIN_PATH" sing-box installed >/dev/null 2>&1 ;;
     gost) "$BIN_PATH" gost-3 installed >/dev/null 2>&1 ;;
     gost-v2) "$BIN_PATH" gost-2 installed >/dev/null 2>&1 ;;
@@ -290,9 +289,6 @@ install_helper() (
       getconf GNU_LIBC_VERSION >/dev/null 2>&1 || { err 'NaiveProxy requires glibc'; exit 1; }
       command -v xz >/dev/null || { err 'xz is required for the NaiveProxy archive'; exit 1; }
       ;;
-    xray)
-      command -v unzip >/dev/null || { err 'unzip is required for the Xray archive'; exit 1; }
-      ;;
   esac
   mkdir -p "$root" || exit 1
   stage="$(mktemp -d "$root/.stage.XXXXXX")" || exit 1
@@ -304,7 +300,6 @@ install_helper() (
   mkdir "$stage/payload" || exit 1
   case "$helper_kind" in
     raw) mv -- "$archive" "$stage/payload/$helper_exec" || exit 1 ;;
-    zip) unzip -p "$archive" "$helper_member" > "$stage/payload/$helper_tool" || exit 1 ;;
     xz) tar -xJf "$archive" -C "$stage/payload" --strip-components=1 "$helper_member" || exit 1 ;;
   esac
   [[ -f "$stage/payload/$helper_exec" && ! -L "$stage/payload/$helper_exec" && -s "$stage/payload/$helper_exec" ]] || exit 1
@@ -343,10 +338,11 @@ helper_requested() {
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
           helper_platform_supported "$1" && "$BIN_PATH" daggerconnect supported >/dev/null 2>&1; }
       ;;
-    sing-box)
-      [[ "$list" == *,sing-box,* || "$list" == *,naive,* || "$list" == *,anytls,* ]] ||
+    xray|sing-box)
+      [[ "$list" == *,"$1",* ]] ||
+        { [[ "$1" == sing-box && ( "$list" == *,naive,* || "$list" == *,anytls,* ) ]]; } ||
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
-          "$BIN_PATH" sing-box supported >/dev/null 2>&1; }
+          "$BIN_PATH" "$1" supported </dev/null >/dev/null 2>&1; }
       ;;
     omni)
       [[ "$list" == *,omni,* ]] ||
@@ -411,8 +407,8 @@ install_requested_helper() {
     "$BIN_PATH" "$tool" install
     return
   fi
-  if [[ "$tool" == sing-box ]]; then
-    "$BIN_PATH" sing-box install
+  if [[ "$tool" == xray || "$tool" == sing-box ]]; then
+    "$BIN_PATH" "$tool" install
     return
   fi
   if [[ "$tool" == gost || "$tool" == gost-v2 ]]; then
@@ -463,7 +459,7 @@ install_requested_helper() {
 }
 
 install_helpers() {
-  local tool pid omni_version dagger_version backhaul_version waterwall_version pengu_version padder_version easy_mesh_version matrix_version gost_version sing_box_version failed=0
+  local tool pid omni_version dagger_version backhaul_version waterwall_version pengu_version padder_version easy_mesh_version matrix_version gost_version core_version failed=0
   for tool in "${report_order[@]:1}"; do
     if helper_requested "$tool"; then
       info "Checking ${report_names[$tool]}..."
@@ -485,7 +481,7 @@ install_helpers() {
       report_status[$tool]=Present
     else
       case "$tool" in
-        sing-box|gost|gost-v2|matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel|udp-padder) report_status[$tool]='On demand' ;;
+        xray|sing-box|gost|gost-v2|matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel|udp-padder) report_status[$tool]='On demand' ;;
         *) report_status[$tool]='Not selected' ;;
       esac
     fi
@@ -508,10 +504,13 @@ install_helpers() {
   elif [[ "${report_status[pengutunnel]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[pengutunnel]='Signed releases from Alfred-1313/PenguTunnel.'
   fi
-  if [[ "${report_status[sing-box]}" == Ready || "${report_status[sing-box]}" == Present ]] &&
-     sing_box_version="$("$BIN_PATH" sing-box installed 2>/dev/null)"; then
-    report_detail[sing-box]="$sing_box_version"
-  fi
+  for tool in xray sing-box; do
+    if [[ "${report_status[$tool]}" == Ready || "${report_status[$tool]}" == Present ]] &&
+       core_version="$("$BIN_PATH" "$tool" installed </dev/null 2>/dev/null)" &&
+       [[ "$core_version" == v[0-9]* && "$core_version" != *$'\n'* ]]; then
+      report_detail[$tool]="$core_version"
+    fi
+  done
   if [[ "${report_status[gost]}" == Ready || "${report_status[gost]}" == Present ]] &&
      gost_version="$("$BIN_PATH" gost-3 installed 2>/dev/null)"; then
     report_detail[gost]="$gost_version"

@@ -21,10 +21,11 @@ import (
 )
 
 const (
+	Repository  = "XTLS/Xray-core"
 	helperRoot  = "/usr/local/lib/backpack/helpers/xray"
 	pinnedTag   = "v26.3.27"
-	releasesURL = "https://api.github.com/repos/XTLS/Xray-core/releases"
-	downloadURL = "https://github.com/XTLS/Xray-core/releases/download/"
+	releasesURL = "https://api.github.com/repos/" + Repository + "/releases"
+	downloadURL = "https://github.com/" + Repository + "/releases/download/"
 	maxArchive  = 64 << 20
 )
 
@@ -106,6 +107,45 @@ func releaseAsset() (string, error) {
 	return "", fmt.Errorf("Xray core updates are unavailable on %s/%s", runtime.GOOS, runtime.GOARCH)
 }
 
+func UpdatesSupported() bool {
+	_, err := releaseAsset()
+	return err == nil
+}
+
+func InstalledVersion(ctx context.Context) (string, error) {
+	if _, err := releaseAsset(); err != nil {
+		return "", err
+	}
+	return binaryVersion(ctx, Resolve(DefaultPath()))
+}
+
+// InstallLatest selects the newest stable release published by XTLS.
+func InstallLatest(ctx context.Context, step func(string)) error {
+	name, err := releaseAsset()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	return installLatest(ctx, helperRoot, runtime.GOARCH, name, step)
+}
+
+func installLatest(ctx context.Context, root, arch, name string, step func(string)) error {
+	step("Looking up the latest stable Xray")
+	var release githubRelease
+	if err := readGitHub(ctx, releasesURL+"/latest", &release); err != nil {
+		return err
+	}
+	if release.Prerelease {
+		return errors.New("the latest Xray release is a pre-release")
+	}
+	tag, err := NormalizeTag(release.Tag)
+	if err != nil {
+		return fmt.Errorf("invalid tag in the latest Xray release: %w", err)
+	}
+	return installRelease(ctx, root, arch, tag, name, release, step)
+}
+
 // Releases reads the recent official releases that have a build for this host.
 func Releases(ctx context.Context) ([]Release, error) {
 	name, err := releaseAsset()
@@ -173,6 +213,10 @@ func install(ctx context.Context, root, arch, tag, name string, step func(string
 	if err := readGitHub(ctx, releasesURL+"/tags/"+tag, &release); err != nil {
 		return err
 	}
+	return installRelease(ctx, root, arch, tag, name, release, step)
+}
+
+func installRelease(ctx context.Context, root, arch, tag, name string, release githubRelease, step func(string)) error {
 	a, ok := release.binaryAsset(name)
 	if !ok || release.Tag != tag {
 		return fmt.Errorf("%s has no official Xray build for %s", tag, arch)
@@ -295,17 +339,28 @@ func unpack(archive, binary string) error {
 }
 
 func checkVersion(ctx context.Context, binary, tag string) error {
+	version, err := binaryVersion(ctx, binary)
+	if err != nil {
+		return err
+	}
+	if version != tag {
+		return fmt.Errorf("the downloaded executable reported Xray %s, expected %s", version, tag)
+	}
+	return nil
+}
+
+func binaryVersion(ctx context.Context, binary string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, "version")
 	cmd.WaitDelay = time.Second
 	output, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("run downloaded Xray: %w", err)
+		return "", fmt.Errorf("run Xray: %w", err)
 	}
 	fields := strings.Fields(string(output))
-	if len(fields) < 2 || fields[0] != "Xray" || "v"+strings.TrimPrefix(fields[1], "v") != tag {
-		return fmt.Errorf("the downloaded executable did not report Xray %s", tag)
+	if len(fields) < 2 || fields[0] != "Xray" {
+		return "", errors.New("could not read the Xray version")
 	}
-	return nil
+	return NormalizeTag(fields[1])
 }
