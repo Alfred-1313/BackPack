@@ -186,8 +186,8 @@ OMNI_REVISION=acf4e6e5bacc4aa841320e39cff4b51e3f2a9eec
 
 helpers_validate() {
   [[ -z "${BP_HELPERS:-}" ]] && return 0
-  if ! [[ "$BP_HELPERS" =~ ^((naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder|easytier|matrix),)*(naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder|easytier|matrix)$ ]]; then
-    err 'BP_HELPERS accepts a comma-separated list of naive, xray, gost, gost-v2, omni, anytls, dagger-free, backhaul, waterwall, pengutunnel, udp-padder, easytier and matrix'
+  if ! [[ "$BP_HELPERS" =~ ^((naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder|easytier|matrix|sing-box),)*(naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder|easytier|matrix|sing-box)$ ]]; then
+    err 'BP_HELPERS accepts a comma-separated list of naive, xray, gost, gost-v2, omni, anytls, dagger-free, backhaul, waterwall, pengutunnel, udp-padder, easytier, matrix and sing-box'
     return 2
   fi
 }
@@ -202,14 +202,12 @@ helper_platform_supported() {
 
 # Exact immutable archive pins, obtained from each official release API digest.
 helper_spec() {
-  helper_tool="$1"; helper_arch="$2"; helper_extra=""
+  helper_tool="$1"; helper_arch="$2"
   case "$helper_tool/$helper_arch" in
     daggerconnect/amd64) helper_sha=0de6ce630b92f06cdb7046561bf328b99d621a4e25cccc014e0552a3139ae929 ;;
     daggerconnect/arm64) helper_sha=81d41e64a5979e13158bf2fa78229d181e1616f869c72d87bf318675dff21eea ;;
     naive/amd64) helper_sha=80214dfea1767f6ecf63a3a79dc9f48b203460f51abc609357fff48dd5844c7d; helper_arch=x64 ;;
     naive/arm64) helper_sha=8f4d917fa39a5d8cf1c17fc12ffd99ba84c015b62b43461d09cc074ca4114d8d ;;
-    sing-box/amd64) helper_sha=a684484d7477d1437282ee411f4d131d0340aaad60a7868841ebd5d87dd8a0c6 ;;
-    sing-box/arm64) helper_sha=b43a1fb1bda131c6653576741ce527eb2bdeab7c9308ca90ee8b972abb7e4a7f ;;
     xray/amd64) helper_sha=23cd9af937744d97776ee35ecad4972cf4b2109d1e0fe6be9930467608f7c8ae; helper_arch=64 ;;
     xray/arm64) helper_sha=4d30283ae614e3057f730f67cd088a42be6fdf91f8639d82cb69e48cde80413c; helper_arch=arm64-v8a ;;
     *) return 1 ;;
@@ -223,10 +221,6 @@ helper_spec() {
       helper_version=v154.0.8037.49-5; helper_repo=klzgrad/naiveproxy
       helper_stem="naiveproxy-$helper_version-linux-$helper_arch"
       helper_asset="$helper_stem.tar.xz"; helper_member="$helper_stem/naive"; helper_kind=xz ;;
-    sing-box)
-      helper_version=v1.14.2; helper_repo=SagerNet/sing-box
-      helper_stem="sing-box-${helper_version#v}-linux-$helper_arch"
-      helper_asset="$helper_stem.tar.gz"; helper_member="$helper_stem/sing-box"; helper_extra="$helper_stem/libcronet.so"; helper_kind=gz ;;
     xray)
       helper_version=v26.3.27; helper_repo=XTLS/Xray-core
       helper_asset="Xray-linux-$helper_arch.zip"; helper_member=xray; helper_kind=zip ;;
@@ -248,6 +242,7 @@ executable_file() { [[ -f "$1" && ! -L "$1" && -x "$1" && -s "$1" ]]; }
 
 helper_present() (
   case "$1" in
+    sing-box) "$BIN_PATH" sing-box installed >/dev/null 2>&1 ;;
     gost) "$BIN_PATH" gost-3 installed >/dev/null 2>&1 ;;
     gost-v2) "$BIN_PATH" gost-2 installed >/dev/null 2>&1 ;;
     matrix)
@@ -272,7 +267,6 @@ helper_present() (
       [[ ! -L "$final" ]] && executable_file "$final/$helper_exec" || return 1
       case "$1" in
         daggerconnect) [[ "$(helper_sha256 "$final/$helper_exec")" == "$helper_sha" ]] ;;
-        sing-box) [[ -f "$final/libcronet.so" && ! -L "$final/libcronet.so" ]] ;;
         *) return 0 ;;
       esac
       ;;
@@ -312,11 +306,9 @@ install_helper() (
     raw) mv -- "$archive" "$stage/payload/$helper_exec" || exit 1 ;;
     zip) unzip -p "$archive" "$helper_member" > "$stage/payload/$helper_tool" || exit 1 ;;
     xz) tar -xJf "$archive" -C "$stage/payload" --strip-components=1 "$helper_member" || exit 1 ;;
-    gz) tar -xzf "$archive" -C "$stage/payload" --strip-components=1 "$helper_member" "$helper_extra" || exit 1 ;;
   esac
   [[ -f "$stage/payload/$helper_exec" && ! -L "$stage/payload/$helper_exec" && -s "$stage/payload/$helper_exec" ]] || exit 1
   chmod 0755 "$stage/payload" "$stage/payload/$helper_exec" || exit 1
-  if [[ -f "$stage/payload/libcronet.so" ]]; then chmod 0644 "$stage/payload/libcronet.so" || exit 1; fi
   # GNU mv's no-clobber protects simultaneous installers too. Confirm that the
   # directory really moved: mv -n itself reports success when it skipped it.
   mv -Tn -- "$stage/payload" "$final" || exit 1
@@ -351,7 +343,11 @@ helper_requested() {
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
           helper_platform_supported "$1" && "$BIN_PATH" daggerconnect supported >/dev/null 2>&1; }
       ;;
-    sing-box) [[ "$list" == *,naive,* || "$list" == *,anytls,* ]] ;;
+    sing-box)
+      [[ "$list" == *,sing-box,* || "$list" == *,naive,* || "$list" == *,anytls,* ]] ||
+        { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
+          "$BIN_PATH" sing-box supported >/dev/null 2>&1; }
+      ;;
     omni)
       [[ "$list" == *,omni,* ]] ||
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$ARCH" == amd64 ]] && "$BIN_PATH" omni installed >/dev/null 2>&1; }
@@ -415,6 +411,10 @@ install_requested_helper() {
     "$BIN_PATH" "$tool" install
     return
   fi
+  if [[ "$tool" == sing-box ]]; then
+    "$BIN_PATH" sing-box install
+    return
+  fi
   if [[ "$tool" == gost || "$tool" == gost-v2 ]]; then
     local command=gost-3
     [[ "$tool" != gost-v2 ]] || command=gost-2
@@ -463,7 +463,7 @@ install_requested_helper() {
 }
 
 install_helpers() {
-  local tool pid omni_version dagger_version backhaul_version waterwall_version pengu_version padder_version easy_mesh_version matrix_version gost_version failed=0
+  local tool pid omni_version dagger_version backhaul_version waterwall_version pengu_version padder_version easy_mesh_version matrix_version gost_version sing_box_version failed=0
   for tool in "${report_order[@]:1}"; do
     if helper_requested "$tool"; then
       info "Checking ${report_names[$tool]}..."
@@ -485,7 +485,7 @@ install_helpers() {
       report_status[$tool]=Present
     else
       case "$tool" in
-        gost|gost-v2|matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel|udp-padder) report_status[$tool]='On demand' ;;
+        sing-box|gost|gost-v2|matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel|udp-padder) report_status[$tool]='On demand' ;;
         *) report_status[$tool]='Not selected' ;;
       esac
     fi
@@ -507,6 +507,10 @@ install_helpers() {
     report_detail[pengutunnel]="$pengu_version"
   elif [[ "${report_status[pengutunnel]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[pengutunnel]='Signed releases from Alfred-1313/PenguTunnel.'
+  fi
+  if [[ "${report_status[sing-box]}" == Ready || "${report_status[sing-box]}" == Present ]] &&
+     sing_box_version="$("$BIN_PATH" sing-box installed 2>/dev/null)"; then
+    report_detail[sing-box]="$sing_box_version"
   fi
   if [[ "${report_status[gost]}" == Ready || "${report_status[gost]}" == Present ]] &&
      gost_version="$("$BIN_PATH" gost-3 installed 2>/dev/null)"; then

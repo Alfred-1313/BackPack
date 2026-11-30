@@ -136,7 +136,7 @@ export function healthView(ctx) {
         body.querySelector('[data-core="xray"]')?.addEventListener('click', ev => {
           xrayCoreDialog(ev.currentTarget.dataset.version, load);
         });
-        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh', 'matrix', 'gost-2', 'gost-3']) {
+        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh', 'matrix', 'gost-2', 'gost-3', 'sing-box']) {
           body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
         }
         /* The footer counted the preview's own example run. */
@@ -285,6 +285,11 @@ function releaseCoreDialog(reload, core) {
     };
   };
   const { name, source, restartNote, platform = 'Linux amd64', releases, coreStatus, update } = {
+    'sing-box': {
+      name: 'sing-box', source: 'Alfred-1313/sing-box', platform: 'Linux amd64 / arm64',
+      restartNote: 'AnyTLS and Naive / HTTP2 tunnels use this release the next time they start.',
+      releases: api.singBoxUpdateCheck, coreStatus: api.singBoxCoreStatus, update: api.singBoxCoreUpdate,
+    },
     'gost-2': gostDialog(2),
     'gost-3': gostDialog(3),
     waterwall: {

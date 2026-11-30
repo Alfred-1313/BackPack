@@ -14,6 +14,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/omni"
+	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/tui"
 	"github.com/backpack/backpack/internal/tunnel/naive"
 	"github.com/backpack/backpack/internal/utils/network"
@@ -134,9 +135,12 @@ func managedHelperPath(tool string) string {
 	if tool == "xray" {
 		return xraycore.DefaultPath()
 	}
+	if tool == "sing-box" {
+		return singboxcore.DefaultPath()
+	}
 	version := map[string]string{
-		"naive": "v154.0.8037.49-5", "sing-box": "v1.14.2",
-		"gost": "v3.2.6", "gost-v2": "v2.12.0",
+		"naive": "v154.0.8037.49-5",
+		"gost":  "v3.2.6", "gost-v2": "v2.12.0",
 	}[tool]
 	binary := tool
 	if tool == "gost-v2" {

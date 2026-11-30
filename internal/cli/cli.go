@@ -100,6 +100,7 @@ const usage = `backpack — non-interactive commands
   backpack easy-mesh install
   backpack matrix update <version>
   backpack matrix install
+  backpack sing-box install | update <version>
   backpack gost-2 install | update <version>
   backpack gost-3 install | update <version>
   backpack version [--json]
@@ -144,6 +145,8 @@ func Run(args []string) Result {
 		return runEasyMesh(args[1:])
 	case "matrix":
 		return runMatrix(args[1:])
+	case "sing-box":
+		return runSingBox(args[1:])
 	case "gost-2":
 		return runGostCore(gostcore.V2, args[1:])
 	case "gost-3":
@@ -532,7 +535,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3":
+	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3", "sing-box":
 		return true
 	}
 	return false

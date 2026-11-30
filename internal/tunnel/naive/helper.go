@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/xraycore"
 	"github.com/sirupsen/logrus"
 )
@@ -60,7 +61,11 @@ func StartClient(ctx context.Context, c *config.ClientConfig, log *logrus.Logger
 	if c.Naive.CAFile != "" && mode == "client" {
 		env = replaceEnv(env, "SSL_CERT_FILE", c.Naive.CAFile)
 	}
-	return startManaged(ctx, c.Naive.Binary, mode, body, addr, env, log, l.Close)
+	binary := c.Naive.Binary
+	if mode == "anytls-client" {
+		binary = singboxcore.Resolve(binary)
+	}
+	return startManaged(ctx, binary, mode, body, addr, env, log, l.Close)
 }
 
 func StartServer(ctx context.Context, c *config.ServerConfig, log *logrus.Logger) (*Helper, error) {
@@ -82,7 +87,7 @@ func StartServer(ctx context.Context, c *config.ServerConfig, log *logrus.Logger
 	if c.Naive.Mode == "anytls" {
 		mode = "anytls-server"
 	}
-	return startManaged(ctx, c.Naive.Binary, mode, body, c.Naive.Listen, os.Environ(), log, l.Close)
+	return startManaged(ctx, singboxcore.Resolve(c.Naive.Binary), mode, body, c.Naive.Listen, os.Environ(), log, l.Close)
 }
 
 func StartXrayClient(ctx context.Context, c *config.ClientConfig, log *logrus.Logger) (*Helper, error) {

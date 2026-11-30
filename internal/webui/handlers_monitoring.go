@@ -21,6 +21,7 @@ import (
 	"github.com/backpack/backpack/internal/node"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/pengutunnel"
+	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/tunhist"
 	"github.com/backpack/backpack/internal/udppadder"
 	"github.com/backpack/backpack/internal/waterwall"
@@ -74,6 +75,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 				case gostcore.V3.Label():
 					engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, gostcore.V3.ID()
 				}
+			}
+			if engines[i].Name == singboxcore.Label && singboxcore.UpdatesSupported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "sing-box"
 			}
 			if engines[i].Name == matrix.Label && matrix.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "matrix"
@@ -171,7 +175,6 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		tool string
 	}{
 		{"Xray", "xray"},
-		{"sing-box", "sing-box"},
 		{"NaiveProxy", "naive"},
 	}
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
@@ -183,6 +186,13 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		tinc.Detail = err.Error()
 	}
 	checks = append(checks, tinc)
+	sing := healthRow{Group: group, Name: singboxcore.Label, Level: "fail", Detail: "Not installed"}
+	if version, source, err := singboxcore.InstalledVersion(ctx); err == nil {
+		sing.Level, sing.Version, sing.Detail = "ok", version, source
+	} else if !errors.Is(err, os.ErrNotExist) {
+		sing.Detail = err.Error()
+	}
+	checks = append(checks, sing)
 	for _, engine := range []gostcore.Engine{gostcore.V3, gostcore.V2} {
 		row := healthRow{Group: group, Name: engine.Label(), Level: "fail", Detail: "Not installed"}
 		if version, source, err := engine.InstalledVersion(ctx); err == nil {

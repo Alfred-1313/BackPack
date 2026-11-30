@@ -478,6 +478,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/matrix/core", s.requireAdmin(s.handleMatrixCore))
 	s.registerGostCore(mux, gostcore.V2)
 	s.registerGostCore(mux, gostcore.V3)
+	mux.HandleFunc("/api/sing-box/update", s.requireAdmin(s.handleSingBoxUpdate))
+	mux.HandleFunc("/api/sing-box/core", s.requireAdmin(s.handleSingBoxCore))
 	mux.HandleFunc("/api/waterwall/core", s.requireAdmin(s.handleWaterWallCore))
 	mux.HandleFunc("/api/mtproxy", s.requireAdmin(s.handleMTProxy))
 	mux.HandleFunc("/api/alerts", s.requireReadAuth(s.handleAlerts))
