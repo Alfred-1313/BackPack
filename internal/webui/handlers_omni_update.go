@@ -185,23 +185,14 @@ func (s *server) registerGostCore(mux *http.ServeMux, engine gostcore.Engine) {
 	}))
 }
 
-var singBoxCore = releaseCore{
-	name: singboxcore.Label, repo: singboxcore.Repository, jobKind: "sing-box-core",
-	installTimeout: 3 * time.Minute,
-	check: func(ctx context.Context) (releaseCoreCheck, error) {
-		c, err := singboxcore.CheckUpdate(ctx)
-		return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset, NeedsInstall: c.NeedsInstall}, err
-	},
-	command: singboxcore.UpdateCommand,
-	install: singboxcore.InstallUpdate,
-}
-
 func (s *server) handleSingBoxUpdate(w http.ResponseWriter, r *http.Request) {
-	serveReleaseCoreCheck(w, r, singBoxCore)
-}
-
-func (s *server) handleSingBoxCore(w http.ResponseWriter, r *http.Request) {
-	s.serveReleaseCore(w, r, singBoxCore)
+	serveReleaseCoreCheck(w, r, releaseCore{
+		check: func(ctx context.Context) (releaseCoreCheck, error) {
+			c, err := singboxcore.CheckUpdate(ctx)
+			return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset, NeedsInstall: c.NeedsInstall}, err
+		},
+		command: singboxcore.UpdateCommand,
+	})
 }
 
 func serveReleaseCoreCheck(w http.ResponseWriter, r *http.Request, core releaseCore) {

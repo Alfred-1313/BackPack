@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,15 +26,16 @@ import (
 )
 
 const Label = "sing-box"
-const Repository = "Alfred-1313/sing-box"
+const Repository = "SagerNet/sing-box"
 const legacyTag = "v1.14.2"
 const helperRoot = "/usr/local/lib/backpack/helpers/sing-box"
 const releasePath = "/" + Repository + "/releases"
 const installedSource = "Installed from " + Repository
+const forkSource = "Installed from Alfred-1313/sing-box"
 const maxArchive = 80 << 20
 const maxUnpacked = 256 << 20
 
-var tagPattern = regexp.MustCompile("^v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}$")
+var tagPattern = regexp.MustCompile("^v[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$")
 var revisionPattern = regexp.MustCompile("^[a-f0-9]{64}-[0-9]{1,10}$")
 var installMu sync.Mutex
 
@@ -75,8 +77,17 @@ func archiveStem(tag, arch string) string {
 
 func archiveName(tag, arch string) string { return archiveStem(tag, arch) + ".tar.gz" }
 
+func NormalizeTag(version string) (string, error) {
+	tag := "v" + strings.TrimPrefix(strings.TrimSpace(version), "v")
+	if len(tag) > 64 || !tagPattern.MatchString(tag) {
+		return "", errors.New("enter a sing-box version such as v1.14.2")
+	}
+	return tag, nil
+}
+
 func UpdateCommand(tag string) string {
-	if !tagPattern.MatchString(tag) {
+	tag, err := NormalizeTag(tag)
+	if err != nil {
 		return ""
 	}
 	return "sudo backpack sing-box update " + tag
@@ -87,12 +98,43 @@ type UpdateCheck struct {
 	NeedsInstall             bool
 }
 
+type Release struct {
+	Tag        string `json:"tag"`
+	Prerelease bool   `json:"prerelease"`
+}
+
+type asset struct {
+	Name   string `json:"name"`
+	Digest string `json:"digest"`
+	Size   int64  `json:"size"`
+}
+
+type githubRelease struct {
+	Tag        string  `json:"tag_name"`
+	Prerelease bool    `json:"prerelease"`
+	Draft      bool    `json:"draft"`
+	Assets     []asset `json:"assets"`
+}
+
+func (r githubRelease) bundle(arch string) (asset, bool) {
+	if tag, err := NormalizeTag(r.Tag); err != nil || tag != r.Tag || r.Draft {
+		return asset{}, false
+	}
+	for _, a := range r.Assets {
+		digest, ok := strings.CutPrefix(a.Digest, "sha256:")
+		if a.Name == archiveName(r.Tag, arch) && a.Size > 0 && a.Size <= maxArchive && ok && validDigest(digest) {
+			return a, true
+		}
+	}
+	return asset{}, false
+}
+
 var releaseClient = &http.Client{
 	Timeout: 90 * time.Second,
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) <= 5 && req.URL.Scheme == "https" && req.URL.User == nil {
 			switch req.URL.Host {
-			case "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com":
+			case "api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com":
 				return nil
 			}
 		}
@@ -100,46 +142,71 @@ var releaseClient = &http.Client{
 	},
 }
 
-func request(ctx context.Context, path string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://github.com"+releasePath+path, nil)
+func request(ctx context.Context, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", "BackPack sing-box core updater")
 	resp, err := releaseClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach GitHub for sing-box: %w", err)
 	}
+	if resp.StatusCode == http.StatusNotFound {
+		resp.Body.Close()
+		return nil, errors.New("official sing-box release or file not found on GitHub")
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("sing-box GitHub request returned HTTP %d", resp.StatusCode)
+	}
 	return resp, nil
 }
 
+func readReleases(ctx context.Context, path string, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	resp, err := request(ctx, "https://api.github.com/repos"+releasePath+path)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out)
+}
+
+func Releases(ctx context.Context) ([]Release, error) {
+	if !UpdatesSupported() {
+		return nil, errors.New("sing-box repository updates require Linux amd64 or arm64")
+	}
+	var releases []githubRelease
+	if err := readReleases(ctx, "?per_page=20", &releases); err != nil {
+		return nil, err
+	}
+	result := make([]Release, 0, len(releases))
+	for _, release := range releases {
+		if _, ok := release.bundle(runtime.GOARCH); ok {
+			result = append(result, Release{release.Tag, release.Prerelease})
+		}
+	}
+	return result, nil
+}
+
+// CheckUpdate supports the installer and older panel sessions. Explicit
+// updates use the official release matching the version selected by the user.
 func CheckUpdate(ctx context.Context) (UpdateCheck, error) {
 	if !UpdatesSupported() {
 		return UpdateCheck{}, errors.New("sing-box repository updates require Linux amd64 or arm64")
 	}
-	resp, err := request(ctx, "/latest")
-	if err != nil {
+	var release githubRelease
+	if err := readReleases(ctx, "/latest", &release); err != nil {
 		return UpdateCheck{}, err
 	}
-	defer resp.Body.Close()
-	u := resp.Request.URL
-	tag, found := strings.CutPrefix(u.Path, releasePath+"/tag/")
-	if resp.StatusCode != http.StatusOK || u.Scheme != "https" || u.Host != "github.com" || !found || !tagPattern.MatchString(tag) {
-		return UpdateCheck{}, fmt.Errorf("could not find a stable release in %s", Repository)
+	bundle, ok := release.bundle(runtime.GOARCH)
+	if !ok || release.Prerelease {
+		return UpdateCheck{}, errors.New("the latest stable sing-box release has no verified build for this server")
 	}
 	installed, source, _ := InstalledVersion(ctx)
-	return UpdateCheck{installed, tag, archiveName(tag, runtime.GOARCH), source != installedSource}, nil
-}
-
-func fetch(ctx context.Context, tag, asset string) (io.ReadCloser, error) {
-	resp, err := request(ctx, "/download/"+tag+"/"+asset)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("sing-box %s returned HTTP %d for %s", tag, resp.StatusCode, asset)
-	}
-	return resp.Body, nil
+	return UpdateCheck{installed, release.Tag, bundle.Name, source != installedSource}, nil
 }
 
 func readSmall(open func(string) (io.ReadCloser, error), name string, limit int64) ([]byte, error) {
@@ -158,27 +225,33 @@ func readSmall(open func(string) (io.ReadCloser, error), name string, limit int6
 	return body, nil
 }
 
-type manifest struct {
-	sums, sig []byte
-	digests   map[string]string
+type bundleRecord struct {
+	Tag     string
+	Archive string
+	Files   map[string]string
 }
 
-func readManifest(open func(string) (io.ReadCloser, error), tag, arch string) (manifest, error) {
+func validDigest(digest string) bool {
+	b, err := hex.DecodeString(digest)
+	return err == nil && len(b) == sha256.Size && hex.EncodeToString(b) == digest
+}
+
+func readForkManifest(open func(string) (io.ReadCloser, error), tag, arch string) (bundleRecord, error) {
 	sums, err := readSmall(open, "SHA256SUMS", 16<<10)
 	if err != nil {
-		return manifest{}, err
+		return bundleRecord{}, err
 	}
 	sig, err := readSmall(open, "SHA256SUMS.sig", 1<<10)
 	if err != nil {
-		return manifest{}, err
+		return bundleRecord{}, err
 	}
 	key, err := base64.StdEncoding.DecodeString(app.ReleasePublicKey)
 	if err != nil || len(key) != ed25519.PublicKeySize {
-		return manifest{}, errors.New("invalid BackPack release verification key")
+		return bundleRecord{}, errors.New("invalid BackPack release verification key")
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig)))
 	if err != nil || !ed25519.Verify(key, app.ReleaseSignedMessage("sing-box/"+tag, sums), raw) {
-		return manifest{}, errors.New("invalid sing-box release signature")
+		return bundleRecord{}, errors.New("invalid sing-box release signature")
 	}
 	asset := archiveName(tag, arch)
 	digests := make(map[string]string)
@@ -193,113 +266,123 @@ func readManifest(open func(string) (io.ReadCloser, error), tag, arch string) (m
 		default:
 			continue
 		}
-		b, err := hex.DecodeString(digest)
-		if err != nil || len(b) != sha256.Size || hex.EncodeToString(b) != digest || digests[name] != "" {
-			return manifest{}, fmt.Errorf("invalid checksum for %s", name)
+		if !validDigest(digest) || digests[name] != "" {
+			return bundleRecord{}, fmt.Errorf("invalid checksum for %s", name)
 		}
 		digests[name] = digest
 	}
 	for _, name := range []string{asset, releaseFiles[0].name, releaseFiles[1].name} {
 		if digests[name] == "" {
-			return manifest{}, fmt.Errorf("missing checksum for %s", name)
+			return bundleRecord{}, fmt.Errorf("missing checksum for %s", name)
 		}
 	}
-	return manifest{sums, sig, digests}, nil
+	archive := digests[asset]
+	delete(digests, asset)
+	return bundleRecord{tag, archive, digests}, nil
 }
 
-func checkFile(dir, arch string, file releaseFile, digest string) error {
+func fileDigest(dir, arch string, file releaseFile) (string, error) {
 	path := filepath.Join(dir, file.name)
 	st, err := os.Lstat(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !st.Mode().IsRegular() || st.Mode().Perm() != file.mode || st.Size() < 64 || st.Size() > file.size {
-		return fmt.Errorf("invalid sing-box bundle member %s", file.name)
+		return "", fmt.Errorf("invalid sing-box bundle member %s", file.name)
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer f.Close()
 	var header [20]byte
 	machine := map[string]byte{"amd64": 62, "arm64": 183}[arch]
 	if _, err := io.ReadFull(f, header[:]); err != nil {
-		return err
+		return "", err
 	}
 	if machine == 0 || string(header[:6]) != "\x7fELF\x02\x01" || header[18] != machine || header[19] != 0 {
-		return fmt.Errorf("%s is not a Linux %s ELF file", file.name, arch)
+		return "", fmt.Errorf("%s is not a Linux %s ELF file", file.name, arch)
 	}
 	h := sha256.New()
 	h.Write(header[:])
 	if _, err := io.Copy(h, io.LimitReader(f, file.size+1)); err != nil {
-		return err
+		return "", err
 	}
-	if hex.EncodeToString(h.Sum(nil)) != digest {
-		return fmt.Errorf("sing-box checksum mismatch for %s", file.name)
-	}
-	return nil
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func activeVersion(root, arch string) (string, error) {
+func activeVersion(root, arch string) (version, source string, err error) {
 	path := entry(root, arch)
 	st, err := os.Lstat(path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if st.Mode().IsRegular() && st.Mode().Perm()&0111 != 0 {
-		return "", nil
+		return "", "", nil
 	}
 	if st.Mode()&os.ModeSymlink == 0 {
-		return "", errors.New("invalid sing-box executable")
+		return "", "", errors.New("invalid sing-box executable")
 	}
 	target, err := os.Readlink(path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	parts := strings.Split(target, string(filepath.Separator))
 	if len(parts) != 4 || parts[0] != ".." || parts[3] != "sing-box" || !revisionPattern.MatchString(parts[2]) {
-		return "", errors.New("invalid sing-box release link")
+		return "", "", errors.New("invalid sing-box release link")
 	}
 	tag, ok := strings.CutPrefix(parts[1], "release-"+arch+"-")
-	if !ok || !tagPattern.MatchString(tag) {
-		return "", errors.New("invalid sing-box release link")
+	if !ok || len(tag) > 64 || !tagPattern.MatchString(tag) {
+		return "", "", errors.New("invalid sing-box release link")
 	}
 	dir := filepath.Join(root, parts[1], parts[2])
-	manifest, err := readManifest(func(name string) (io.ReadCloser, error) {
-		return os.Open(filepath.Join(dir, name))
-	}, tag, arch)
-	if err != nil {
-		return "", fmt.Errorf("verify installed sing-box bundle: %v", err)
+	open := func(name string) (io.ReadCloser, error) { return os.Open(filepath.Join(dir, name)) }
+	var record bundleRecord
+	source = installedSource
+	body, err := readSmall(open, "release.json", 4<<10)
+	if errors.Is(err, os.ErrNotExist) {
+		record, err = readForkManifest(open, tag, arch)
+		source = forkSource
+	} else if err == nil {
+		err = json.Unmarshal(body, &record)
 	}
-	if !strings.HasPrefix(parts[2], manifest.digests[archiveName(tag, arch)]+"-") {
-		return "", errors.New("invalid sing-box archive checksum in release link")
+	if err != nil {
+		return "", "", fmt.Errorf("verify installed sing-box bundle: %v", err)
+	}
+	if record.Tag != tag || !validDigest(record.Archive) || !strings.HasPrefix(parts[2], record.Archive+"-") || !validDigest(record.Files["sing-box"]) {
+		return "", "", errors.New("invalid sing-box release record")
 	}
 	for _, file := range releaseFiles {
-		if err := checkFile(dir, arch, file, manifest.digests[file.name]); err != nil {
-			return "", fmt.Errorf("verify installed sing-box bundle: %v", err)
+		digest, err := fileDigest(dir, arch, file)
+		want := record.Files[file.name]
+		if file.name == "libcronet.so" && want == "" && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", "", fmt.Errorf("verify installed sing-box bundle: %v", err)
+		}
+		if digest != want {
+			return "", "", fmt.Errorf("sing-box checksum mismatch for %s", file.name)
 		}
 	}
-	return tag, nil
+	return tag, source, nil
 }
 
 func RepositoryInstalled() bool {
 	if !UpdatesSupported() {
 		return false
 	}
-	tag, err := activeVersion(helperRoot, runtime.GOARCH)
-	return err == nil && tag != ""
+	_, source, err := activeVersion(helperRoot, runtime.GOARCH)
+	return err == nil && source == installedSource
 }
 
 func InstalledVersion(ctx context.Context) (version, source string, err error) {
 	if !UpdatesSupported() {
 		return "", "", errors.New("sing-box requires Linux amd64 or arm64")
 	}
-	tag, err := activeVersion(helperRoot, runtime.GOARCH)
-	if err != nil {
-		return "", "", err
-	}
-	if tag != "" {
-		return tag, installedSource, nil
+	tag, source, err := activeVersion(helperRoot, runtime.GOARCH)
+	if err != nil || tag != "" {
+		return tag, source, err
 	}
 	cmd := exec.CommandContext(ctx, DefaultPath(), "version")
 	cmd.WaitDelay = 500 * time.Millisecond
@@ -315,29 +398,35 @@ func InstalledVersion(ctx context.Context) (version, source string, err error) {
 	return "", "Local sing-box executable", nil
 }
 
-func InstallUpdate(ctx context.Context, tag string) error {
+func Install(ctx context.Context, version string, step func(string)) error {
 	if !UpdatesSupported() || os.Geteuid() != 0 {
 		return errors.New("sing-box repository updates require root on Linux amd64 or arm64")
 	}
-	if !tagPattern.MatchString(tag) {
-		return errors.New("invalid sing-box release tag")
-	}
-	installMu.Lock()
-	defer installMu.Unlock()
-	if active, err := activeVersion(helperRoot, runtime.GOARCH); err == nil && active == tag {
-		return nil
-	}
-	return downloadAndActivate(ctx, helperRoot, runtime.GOARCH, tag)
-}
-
-func downloadAndActivate(ctx context.Context, root, arch, tag string) error {
-	open := func(name string) (io.ReadCloser, error) { return fetch(ctx, tag, name) }
-	signed, err := readManifest(open, tag, arch)
+	tag, err := NormalizeTag(version)
 	if err != nil {
 		return err
 	}
-	name := archiveName(tag, arch)
-	digest := signed.digests[name]
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	installMu.Lock()
+	defer installMu.Unlock()
+	if active, source, err := activeVersion(helperRoot, runtime.GOARCH); err == nil && active == tag && source == installedSource {
+		return nil
+	}
+	return downloadAndActivate(ctx, helperRoot, runtime.GOARCH, tag, step)
+}
+
+func downloadAndActivate(ctx context.Context, root, arch, tag string, step func(string)) error {
+	step("Looking up " + tag)
+	var release githubRelease
+	if err := readReleases(ctx, "/tags/"+tag, &release); err != nil {
+		return err
+	}
+	bundle, ok := release.bundle(arch)
+	if !ok || release.Tag != tag {
+		return fmt.Errorf("%s has no official sing-box build with a SHA-256 checksum for %s", tag, arch)
+	}
+	digest := strings.TrimPrefix(bundle.Digest, "sha256:")
 	parent := filepath.Join(root, "release-"+arch+"-"+tag)
 	if err := os.MkdirAll(parent, 0755); err != nil {
 		return err
@@ -358,32 +447,44 @@ func downloadAndActivate(ctx context.Context, root, arch, tag string) error {
 	}
 	defer os.Remove(raw.Name())
 	defer raw.Close()
-	response, err := open(name)
+
+	step("Downloading " + tag)
+	resp, err := request(ctx, "https://github.com"+releasePath+"/download/"+tag+"/"+bundle.Name)
 	if err != nil {
 		return err
 	}
 	hash := sha256.New()
-	size, err := io.Copy(io.MultiWriter(raw, hash), io.LimitReader(response, maxArchive+1))
-	response.Close()
+	size, err := io.Copy(io.MultiWriter(raw, hash), io.LimitReader(resp.Body, bundle.Size+1))
+	resp.Body.Close()
 	if err != nil {
 		return err
 	}
-	if size > maxArchive || hex.EncodeToString(hash.Sum(nil)) != digest {
-		return errors.New("sing-box archive checksum mismatch")
+	if size != bundle.Size || hex.EncodeToString(hash.Sum(nil)) != digest {
+		return errors.New("sing-box archive failed its size or SHA-256 check")
 	}
+
+	step("Verifying " + tag)
 	if _, err := raw.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	if err := unpack(raw, dir, tag, arch, signed); err != nil {
+	files, err := unpack(raw, dir, tag, arch)
+	if err != nil {
 		return err
 	}
-	if err := app.WriteFileAtomic(filepath.Join(dir, "SHA256SUMS"), signed.sums, 0644); err != nil {
+	if err := checkVersion(ctx, filepath.Join(dir, "sing-box"), tag); err != nil {
 		return err
 	}
-	if err := app.WriteFileAtomic(filepath.Join(dir, "SHA256SUMS.sig"), signed.sig, 0644); err != nil {
+	body, err := json.Marshal(bundleRecord{tag, digest, files})
+	if err != nil {
+		return err
+	}
+	if err := app.WriteFileAtomic(filepath.Join(dir, "release.json"), body, 0644); err != nil {
 		return err
 	}
 	if err := os.Chmod(dir, 0755); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := activate(root, arch, dir); err != nil {
@@ -393,15 +494,33 @@ func downloadAndActivate(ctx context.Context, root, arch, tag string) error {
 	return nil
 }
 
-func unpack(archive io.Reader, dir, tag, arch string, signed manifest) error {
+func checkVersion(ctx context.Context, binary, tag string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, "version")
+	cmd.WaitDelay = time.Second
+	body, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("run downloaded sing-box: %w", err)
+	}
+	line, _, _ := strings.Cut(string(body), "\n")
+	v, ok := strings.CutPrefix(line, "sing-box version ")
+	if !ok || "v"+strings.TrimPrefix(strings.TrimSpace(v), "v") != tag {
+		return fmt.Errorf("the downloaded executable did not report sing-box %s", tag)
+	}
+	return nil
+}
+
+func unpack(archive io.Reader, dir, tag, arch string) (map[string]string, error) {
 	gz, err := gzip.NewReader(archive)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer gz.Close()
 	limit := &io.LimitedReader{R: gz, N: maxUnpacked}
 	reader := tar.NewReader(limit)
 	expected := make(map[string]releaseFile, len(releaseFiles))
+	files := make(map[string]string, len(releaseFiles))
 	for _, file := range releaseFiles {
 		expected[archiveStem(tag, arch)+"/"+file.name] = file
 	}
@@ -411,27 +530,28 @@ func unpack(archive io.Reader, dir, tag, arch string, signed manifest) error {
 			break
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		file, needed := expected[header.Name]
 		if !needed {
 			continue
 		}
-		if header.Typeflag != tar.TypeReg || header.Size < 64 || header.Size > file.size {
-			return fmt.Errorf("invalid sing-box bundle member %s", file.name)
+		if files[file.name] != "" || header.Typeflag != tar.TypeReg || header.Size < 64 || header.Size > file.size {
+			return nil, fmt.Errorf("invalid sing-box bundle member %s", file.name)
 		}
 		if err := extract(dir, file, reader); err != nil {
-			return err
+			return nil, err
 		}
-		if err := checkFile(dir, arch, file, signed.digests[file.name]); err != nil {
-			return err
+		digest, err := fileDigest(dir, arch, file)
+		if err != nil {
+			return nil, err
 		}
-		delete(expected, header.Name)
+		files[file.name] = digest
 	}
-	if limit.N == 0 || len(expected) != 0 {
-		return errors.New("incomplete or oversized sing-box bundle")
+	if limit.N == 0 || files["sing-box"] == "" {
+		return nil, errors.New("incomplete or oversized sing-box bundle")
 	}
-	return nil
+	return files, nil
 }
 
 func extract(dir string, file releaseFile, reader io.Reader) error {

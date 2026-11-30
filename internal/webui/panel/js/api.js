@@ -190,7 +190,7 @@ export const penguCoreUpdate = version => post('/api/pengu/core', { version });
 export const gostUpdateCheck = id => get('/api/' + id + '/update');
 export const gostCoreStatus = (id, job) => get('/api/' + id + '/core' + (job ? '?id=' + encodeURIComponent(job) : ''));
 export const gostCoreUpdate = (id, version) => post('/api/' + id + '/core', { version });
-export const singBoxUpdateCheck = () => get('/api/sing-box/update');
+export const singBoxReleases = () => get('/api/sing-box/releases');
 export const singBoxCoreStatus = id => get('/api/sing-box/core' + (id ? '?id=' + encodeURIComponent(id) : ''));
 export const singBoxCoreUpdate = version => post('/api/sing-box/core', { version });
 export const matrixUpdateCheck = () => get('/api/matrix/update');

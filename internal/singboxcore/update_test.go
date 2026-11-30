@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -34,7 +35,7 @@ func TestSingBoxReleaseActivatesExecutableAndLibraryTogether(t *testing.T) {
 	t.Cleanup(func() { app.ReleasePublicKey, releaseClient = key, client })
 	app.ReleasePublicKey = base64.StdEncoding.EncodeToString(public)
 
-	asset := archiveName(tag, arch)
+	archiveAsset := archiveName(tag, arch)
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
@@ -59,29 +60,32 @@ func TestSingBoxReleaseActivatesExecutableAndLibraryTogether(t *testing.T) {
 	}
 
 	archive := buf.Bytes()
-	sums := []byte(fmt.Sprintf("%x  %s\n", sha256.Sum256(archive), asset))
+	sums := []byte(fmt.Sprintf("%x  %s\n", sha256.Sum256(archive), archiveAsset))
 	for _, file := range releaseFiles {
-		sums = fmt.Appendf(sums, "# file-sha256 %s %s %x\n", asset, file.name, sha256.Sum256(members[file.name]))
+		sums = fmt.Appendf(sums, "# file-sha256 %s %s %x\n", archiveAsset, file.name, sha256.Sum256(members[file.name]))
 	}
 	sig := []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(private, app.ReleaseSignedMessage("sing-box/"+tag, sums))))
 	corrupt := false
-	assets := map[string][]byte{asset: archive, "SHA256SUMS": sums, "SHA256SUMS.sig": sig}
-	open := func(name string) (io.ReadCloser, error) {
-		if body, ok := assets[name]; ok {
-			if corrupt && name == asset {
-				body = []byte("modified archive")
-			}
-			return io.NopCloser(bytes.NewReader(body)), nil
-		}
-		return nil, fmt.Errorf("unexpected asset %s", name)
+	assets := map[string][]byte{archiveAsset: archive, "SHA256SUMS": sums, "SHA256SUMS.sig": sig}
+	release := githubRelease{Tag: tag, Assets: []asset{{Name: archiveAsset, Digest: "sha256:" + fmt.Sprintf("%x", sha256.Sum256(archive)), Size: int64(len(archive))}}}
+	metadata, err := json.Marshal(release)
+	if err != nil {
+		t.Fatal(err)
 	}
 	releaseClient = &http.Client{Transport: releaseTransportFunc(func(req *http.Request) (*http.Response, error) {
-		name, _ := strings.CutPrefix(req.URL.Path, releasePath+"/download/"+tag+"/")
-		body, err := open(name)
-		if err != nil {
-			return nil, err
+		var body []byte
+		switch {
+		case req.URL.Host == "api.github.com" && req.URL.Path == "/repos"+releasePath+"/tags/"+tag:
+			body = metadata
+		case req.URL.Host == "github.com" && req.URL.Path == releasePath+"/download/"+tag+"/"+archiveAsset:
+			body = archive
+			if corrupt {
+				body = []byte("modified archive")
+			}
+		default:
+			t.Fatalf("unexpected release request %s", req.URL)
 		}
-		return &http.Response{StatusCode: 200, Body: body}, nil
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(body))}, nil
 	})}
 
 	root := t.TempDir()
@@ -89,34 +93,58 @@ func TestSingBoxReleaseActivatesExecutableAndLibraryTogether(t *testing.T) {
 	if err := app.WriteFileAtomic(path, []byte("existing binary"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := downloadAndActivate(context.Background(), root, arch, tag); err != nil {
+	archiveDigest := fmt.Sprintf("%x", sha256.Sum256(archive))
+	dir := filepath.Join(root, "release-"+arch+"-"+tag, archiveDigest+"-1")
+	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if active, err := activeVersion(root, arch); err != nil || active != tag {
-		t.Fatalf("verified bundle not active: %q, %v", active, err)
-	}
-	target, err := filepath.EvalSymlinks(path)
+	files, err := unpack(bytes.NewReader(archive), dir, tag, arch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sibling := filepath.Join(filepath.Dir(target), "libcronet.so")
-	if got, err := os.ReadFile(sibling); err != nil || !bytes.Equal(got, members["libcronet.so"]) {
-		t.Fatalf("release lacks its matching shared library: %v", err)
+	for _, name := range []string{"SHA256SUMS", "SHA256SUMS.sig"} {
+		if err := os.WriteFile(filepath.Join(dir, name), assets[name], 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	corrupt = true
-	if err := downloadAndActivate(context.Background(), root, arch, tag); err == nil {
-		t.Fatal("modified archive was accepted")
-	}
-	if after, err := filepath.EvalSymlinks(path); err != nil || after != target {
-		t.Fatalf("failed install changed the active release: %q, %v", after, err)
-	}
-	if _, err := readManifest(open, "v1.14.3", arch); err == nil {
-		t.Fatal("signature matched a different version")
-	}
-	if err := os.WriteFile(sibling, []byte("damaged"), 0644); err != nil {
+	if err := activate(root, arch, dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := activeVersion(root, arch); err == nil {
+	if active, source, err := activeVersion(root, arch); err != nil || active != tag || source != forkSource {
+		t.Fatalf("existing signed bundle did not remain readable: %q, %q, %v", active, source, err)
+	}
+	record, err := json.Marshal(bundleRecord{tag, archiveDigest, files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.WriteFileAtomic(filepath.Join(dir, "release.json"), record, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if active, source, err := activeVersion(root, arch); err != nil || active != tag || source != installedSource {
+		t.Fatalf("official bundle did not become active: %q, %q, %v", active, source, err)
+	}
+	corrupt = true
+	if err := downloadAndActivate(context.Background(), root, arch, tag, func(string) {}); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("modified official archive was not rejected before activation: %v", err)
+	}
+	if after, err := filepath.EvalSymlinks(path); err != nil || after != filepath.Join(dir, "sing-box") {
+		t.Fatalf("failed install changed the active release: %q, %v", after, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "libcronet.so"), []byte("damaged"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := activeVersion(root, arch); err == nil {
 		t.Fatal("damaged shared library was accepted")
+	}
+}
+
+func TestSingBoxReleaseVersionChoices(t *testing.T) {
+	for input, want := range map[string]string{"1.14.2": "v1.14.2", "v1.15.0-alpha.15": "v1.15.0-alpha.15"} {
+		if tag, err := NormalizeTag(input); err != nil || tag != want {
+			t.Fatalf("normalize %q: %q, %v", input, tag, err)
+		}
+	}
+	if _, err := NormalizeTag("v1.2.3/elsewhere"); err == nil {
+		t.Fatal("accepted a version with a path separator")
 	}
 }

@@ -128,15 +128,17 @@ export function healthView(ctx) {
                     <span>${esc(c.Detail || c.detail || '')}</span>
                     ${(c.Fix || c.fix) ? `<i class="hcfix">${esc(c.Fix || c.fix)}</i>` : ''}
                   </div>
-                  ${c.coreUpdate ? `<button type="button" class="bt hcupdate" data-core="xray" data-version="${esc(c.version || '')}">Update core</button>` : ''}
+                  ${c.coreUpdate ? `<button type="button" class="bt hcupdate" data-core="${esc(c.coreUpdateId || 'xray')}" data-version="${esc(c.version || '')}">Update core</button>` : ''}
                   ${c.coreUpdateId === 'backpack' ? `<a class="bt hcupdate" href="#/maintenance?from=health">Check update</a>`
                     : c.coreCheckUpdate ? `<button type="button" class="bt hcupdate" data-core="${esc(c.coreUpdateId || 'waterwall')}">Check update</button>` : ''}
                 </div>`).join('')}
             </div>`).join('');
-        body.querySelector('[data-core="xray"]')?.addEventListener('click', ev => {
-          xrayCoreDialog(ev.currentTarget.dataset.version, load);
-        });
-        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh', 'matrix', 'gost-2', 'gost-3', 'sing-box']) {
+        for (const core of ['xray', 'sing-box']) {
+          body.querySelector('[data-core="' + core + '"]')?.addEventListener('click', ev => {
+            selectableCoreDialog(core, ev.currentTarget.dataset.version, load);
+          });
+        }
+        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh', 'matrix', 'gost-2', 'gost-3']) {
           body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
         }
         /* The footer counted the preview's own example run. */
@@ -160,7 +162,17 @@ export function healthView(ctx) {
   }).catch(oops);
 }
 
-function xrayCoreDialog(current, reload) {
+function selectableCoreDialog(core, current, reload) {
+  const { name, example, releases, coreStatus, update } = {
+    xray: {
+      name: 'Xray', example: '26.7.28',
+      releases: api.xrayReleases, coreStatus: api.xrayCoreStatus, update: api.xrayCoreUpdate,
+    },
+    'sing-box': {
+      name: 'sing-box', example: '1.14.2',
+      releases: api.singBoxReleases, coreStatus: api.singBoxCoreStatus, update: api.singBoxCoreUpdate,
+    },
+  }[core];
   const dialog = document.createElement('dialog');
   dialog.className = 'dlg xray-core core-update';
   dialog.setAttribute('aria-labelledby', 'xray-core-title');
@@ -168,7 +180,7 @@ function xrayCoreDialog(current, reload) {
     <form>
       <div class="dh">
         <div class="ttl">
-          <strong id="xray-core-title">Update Xray core</strong>
+          <strong id="xray-core-title">Update ${name} core</strong>
           <small>${current ? `Installed on this server · ${esc(current)}` : 'Installed version unavailable'}</small>
         </div>
         <button class="x" type="button" aria-label="Close">${svg('close')}</button>
@@ -183,12 +195,19 @@ function xrayCoreDialog(current, reload) {
         </div>
         <div class="f">
           <label for="xray-custom">Custom version</label>
-          <input id="xray-custom" type="text" placeholder="e.g. 26.7.28" maxlength="64"
+          <input id="xray-custom" type="text" placeholder="e.g. ${example}" maxlength="64"
             spellcheck="false" autocomplete="off" aria-describedby="xray-custom-note">
           <div class="hint" id="xray-custom-note">A custom version takes priority over the selected release.</div>
         </div>
         <p class="xr-note">Running tunnels will use the new core the next time they start.</p>
         <p class="xr-status" role="status" aria-live="polite"></p>
+        <div class="f waterwall-command" hidden>
+          <label for="selectable-core-kharej">Run on Kharej</label>
+          <div class="waterwall-copy">
+            <input id="selectable-core-kharej" type="text" readonly>
+            <button class="bt" type="button">Copy</button>
+          </div>
+        </div>
       </div>
       <div class="df">
         <span class="sp"></span>
@@ -198,7 +217,10 @@ function xrayCoreDialog(current, reload) {
     </form>`;
 
   const select = dialog.querySelector('select');
-  const custom = dialog.querySelector('input');
+  const custom = dialog.querySelector('#xray-custom');
+  const command = dialog.querySelector('.waterwall-command');
+  const commandInput = command.querySelector('input');
+  const copy = command.querySelector('button');
   const submit = dialog.querySelector('[type="submit"]');
   const dismiss = dialog.querySelector('.xr-dismiss');
   const status = dialog.querySelector('.xr-status');
@@ -210,7 +232,7 @@ function xrayCoreDialog(current, reload) {
     select.disabled = running || !loaded;
     custom.disabled = running;
     submit.disabled = running || !chosen();
-    dismiss.textContent = running ? 'Close' : 'Cancel';
+    dismiss.textContent = running || !command.hidden ? 'Close' : 'Cancel';
   };
   const showStatus = (message, error = false) => {
     status.textContent = message;
@@ -221,12 +243,18 @@ function xrayCoreDialog(current, reload) {
       showStatus(job.step || `Preparing ${job.target}…`);
       await new Promise(resolve => setTimeout(resolve, 1000));
       if (!dialog.open) return;
-      job = await api.xrayCoreStatus(job.id);
+      job = await coreStatus(job.id);
     }
     if (!dialog.open) return;
-    if (!job.succeeded) throw new Error(job.error || 'The Xray update was interrupted.');
-    dialog.close();
-    toast(`Xray ${job.target} installed`);
+    if (!job.succeeded) throw new Error(job.error || ('The ' + name + ' update was interrupted.'));
+    if (job.command) {
+      commandInput.value = job.command;
+      command.hidden = false;
+      showStatus(name + ' ' + job.target + ' installed');
+    } else {
+      dialog.close();
+    }
+    toast(name + ' ' + job.target + ' installed');
     await reload();
   };
   const run = async start => {
@@ -249,7 +277,11 @@ function xrayCoreDialog(current, reload) {
     const version = chosen();
     if (running || !version) return;
     showStatus(`Starting update to ${version}…`);
-    run(() => api.xrayCoreUpdate(version));
+    command.hidden = true;
+    run(() => update(version));
+  });
+  copy.addEventListener('click', async () => {
+    if (await copyText(commandInput.value, dialog)) flashCopied(copy);
   });
   dismiss.addEventListener('click', () => dialog.close());
   dialog.querySelector('.dh button').addEventListener('click', () => dialog.close());
@@ -259,8 +291,8 @@ function xrayCoreDialog(current, reload) {
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
-  run(() => api.xrayCoreStatus());
-  api.xrayReleases().then(releases => {
+  run(() => coreStatus());
+  releases().then(releases => {
     for (const release of releases) {
       select.add(new Option(release.tag + (release.prerelease ? ' (pre-release)' : ''), release.tag));
     }
@@ -285,11 +317,6 @@ function releaseCoreDialog(reload, core) {
     };
   };
   const { name, source, restartNote, platform = 'Linux amd64', releases, coreStatus, update } = {
-    'sing-box': {
-      name: 'sing-box', source: 'Alfred-1313/sing-box', platform: 'Linux amd64 / arm64',
-      restartNote: 'AnyTLS and Naive / HTTP2 tunnels use this release the next time they start.',
-      releases: api.singBoxUpdateCheck, coreStatus: api.singBoxCoreStatus, update: api.singBoxCoreUpdate,
-    },
     'gost-2': gostDialog(2),
     'gost-3': gostDialog(3),
     waterwall: {

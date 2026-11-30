@@ -77,7 +77,7 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if engines[i].Name == singboxcore.Label && singboxcore.UpdatesSupported() {
-				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "sing-box"
+				engines[i].CoreUpdate, engines[i].CoreUpdateID = true, "sing-box"
 			}
 			if engines[i].Name == matrix.Label && matrix.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "matrix"
