@@ -191,6 +191,7 @@ func (a *ctExtraPorts) take(mode string) (int, error) {
 }
 
 type ctExtraWorker struct {
+	cores     *ctCorePreparation
 	dir       string
 	parallel  bool
 	ports     *ctExtraPorts
@@ -242,6 +243,14 @@ func (w *ctExtraWorker) perform(ctx context.Context, link ConnTestLink, job ctEx
 	}
 	if !ctExtraTestName.MatchString(job.Name) {
 		return 0, errors.New("invalid test instance")
+	}
+	if job.Action == "port" || job.Action == "join" {
+		if w.cores == nil {
+			w.cores = &ctCorePreparation{}
+		}
+		if err := w.cores.prepare(ctx, job.Mode, link.CoreVersions); err != nil {
+			return 0, err
+		}
 	}
 	switch job.Action {
 	case "port":
@@ -336,9 +345,14 @@ func (w *ctExtraInstance) join(ctx context.Context, link ConnTestLink, job ctExt
 	}
 	// The real TUN/address is required. Bind the existing speed/echo protocol
 	// on it; a host-level probe cannot count as a successful tunnel test.
+	device, err := ctOmniTestDevice(job.Name)
+	if err != nil {
+		return err
+	}
+	listener := ctTestListener(device)
 	var l net.Listener
 	for attempt := 0; attempt < 12 && ctx.Err() == nil; attempt++ {
-		l, err = net.Listen("tcp", net.JoinHostPort(fields[6], strconv.Itoa(link.L3)))
+		l, err = listener.Listen(ctx, "tcp", net.JoinHostPort(fields[6], strconv.Itoa(link.L3)))
 		if err == nil {
 			break
 		}
@@ -361,7 +375,21 @@ func ctCheckOmniTestHelper(ctx context.Context) error {
 	return nil
 }
 
-func ctStartExtraWorker(ctx context.Context, link ConnTestLink, out io.Writer, dir string) func() {
+func ctStartExtraWorker(ctx context.Context, link ConnTestLink, out io.Writer, dir string, preparations ...*ctCorePreparation) func() {
+	cores := &ctCorePreparation{}
+	if len(preparations) != 0 {
+		cores = preparations[0]
+	}
+	// Install once before announcing readiness, outside individual TUN startup
+	// deadlines. A failed core stays cached and is reported by its own rows.
+	for _, id := range []string{"easy-mesh", "matrix", "gost-2", "gost-3", "backhaul", "pengutunnel", "dagger-free"} {
+		if version := link.CoreVersions[id]; version != "" {
+			fmt.Fprintf(out, "Preparing %s core %s...\n", id, version)
+			if err := cores.prepareCore(ctx, id, link.CoreVersions); err != nil {
+				fmt.Fprintf(out, "Core preparation failed: %s\n", ctExtraError(err))
+			}
+		}
+	}
 	key, err := ctExtraCipher(link.pairKey)
 	if err != nil {
 		return nil
@@ -395,17 +423,17 @@ func ctStartExtraWorker(ctx context.Context, link ConnTestLink, out io.Writer, d
 		fmt.Fprintln(out, "Temporary transport cleanup:", ctExtraError(err))
 	}
 	for worker := range workers {
-		workersDone.Go(func() { ctExtraWork(ctx, link, worker, ports, reportCleanup, dir) })
+		workersDone.Go(func() { ctExtraWork(ctx, link, worker, ports, reportCleanup, dir, cores) })
 	}
 	return func() { cancel(); workersDone.Wait() }
 }
 
-func ctExtraWork(ctx context.Context, link ConnTestLink, worker int, ports *ctExtraPorts, reportCleanup func(error), dir string) {
+func ctExtraWork(ctx context.Context, link ConnTestLink, worker int, ports *ctExtraPorts, reportCleanup func(error), dir string, cores *ctCorePreparation) {
 	key, err := ctExtraCipher(link.pairKey)
 	if err != nil {
 		return
 	}
-	w := &ctExtraWorker{dir: dir, parallel: link.ParallelExtra, ports: ports, instances: make(map[string]*ctExtraInstance)}
+	w := &ctExtraWorker{cores: cores, dir: dir, parallel: link.ParallelExtra, ports: ports, instances: make(map[string]*ctExtraInstance)}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), ctStoppedCleanupLimit)
 		defer cancel()
@@ -568,6 +596,12 @@ func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode str
 	fields, err := ctOmniTokenFields(token)
 	if err != nil || fields[0] != c.name || fields[1] != mode || fields[2] != far || fields[3] != near {
 		return errors.New("the helper returned settings for a different test tunnel")
+	}
+	if mode != "hysteria" && mode != "reverse-mux" {
+		c.testIface, err = ctOmniTestDevice(c.name)
+		if err != nil {
+			return err
+		}
 	}
 	job.Action, job.Token = "join", token
 	c.peerStarted = true

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"net"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -155,5 +156,52 @@ func TestConnTestPingOnlyDoesNotQueueBandwidth(t *testing.T) {
 	r := ctProbe(ctx, c, 0, nil)
 	if r.Status != ctOK || r.Phase != "" || r.OK != 1 || r.Mbps != 0 {
 		t.Fatalf("ping-only result: %+v", r)
+	}
+}
+
+// A real socket records the bytes the latency path sends, including its first
+// connection check. A bulk speed preamble or 512-byte soak fails this budget.
+func TestConnTestPingOnlyTrafficIsBounded(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var traffic atomic.Int64
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		b := make([]byte, 4096)
+		for {
+			n, err := conn.Read(b)
+			if n > 0 {
+				traffic.Add(int64(n))
+				if _, e := conn.Write(b[:n]); e != nil {
+					return
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	previous := connTestSoak
+	connTestSoak = 2
+	defer func() { connTestSoak = previous }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c := &connTestCase{kind: "direct", tr: "test", extra: true, entry: l.Addr().(*net.TCPAddr).Port, latencyOnly: true}
+	r := ctProbe(ctx, c, 0, nil)
+	<-done
+	if r.Status != ctOK || r.OK != 2 || r.Phase != "" || r.Mbps != 0 || r.UploadMbps != 0 {
+		t.Fatalf("latency result: %+v", r)
+	}
+	if got := traffic.Load(); got != 3*32 {
+		t.Fatalf("ping sent %d bytes, want 96 and no speed payload", got)
 	}
 }

@@ -244,7 +244,12 @@ for arg in "$@"; do
 				[ "$#" -eq 8 ] && [ "$2" = INPUT ] && [ "$3" = -s ] &&
 					[ "$5" = -j ] && [ "$6" = NFQUEUE ] && [ "$7" = --queue-num ] || exit 1
 				set -- -t raw "$1" PREROUTING -p 17 -s "$4" -d "$BACKPACK_WW_LEGACY_ENDPOINT" \
-					-m dscp --dscp "$BACKPACK_WW_DSCP" -j NFQUEUE --queue-num "$8" --queue-bypass
+					-j NFQUEUE --queue-num "$8" --queue-bypass
+                # Transit providers may rewrite DSCP. The test has its own
+                # port filter, so it does not depend on that mutable marker.
+                if [ -z "$BACKPACK_WW_TEST_FILTER" ]; then
+                    set -- "$@" -m dscp --dscp "$BACKPACK_WW_DSCP"
+                fi
 			fi
 			if [ -n "$BACKPACK_WW_TEST_FILTER" ]; then
 				set -- "$@" -m bpf --bytecode "$BACKPACK_WW_TEST_FILTER"

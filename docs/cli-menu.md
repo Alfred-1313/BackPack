@@ -16,7 +16,7 @@ long form. For *how to set a tunnel up*, use the
 
 | # | Option | What it does |
 |---|--------|--------------|
-| 0 | **Connection Test** | Runs every reverse transport and direct carrier between this server and another for real — started on the Iran server, joined on the kharej with the link it prints — and shows which ones carry traffic steadily, which drop, and which never come up, with round trip and speed. Nothing is installed; the test tunnels are gone when it ends. |
+| 0 | **Connection Test** | Runs every reverse transport and direct carrier between this server and another for real — started on the Iran server, joined on the kharej with the link it prints — and shows which ones carry traffic steadily, which drop, and which never come up, with round trip and speed. Required signed cores may be installed on Kharej to match Iran. Temporary test tunnels are removed when the test ends. |
 | 1 | **Setup Iran** | Create the **Iran-side** tunnel that exposes ports. Asks the direction first — reverse or direct. |
 | 2 | **Setup Kharej** | Create the **kharej-side** tunnel that holds the real service. Asks the direction first. |
 | 3 | **Manage** | Everything about existing tunnels, plus the diagnostics. [↓](#3-manage) |
@@ -36,7 +36,7 @@ TLS 1.3 and HTTP/2 support; no cover question is asked. If no candidate is
 reachable, only REALITY is skipped with its reason. Naive and XHTTP use a temporary certificate verified
 by the peer; private keys remain on Iran and all temporary files are removed
 when the test ends. Use matching Backpack builds on both sides. An **OK** row
-requires every scheduled echo and the checked bulk transfer to complete;
+requires every scheduled echo and, when bandwidth is selected, the checked bulk transfer to complete;
 interruption, corruption and setup failures cannot pass as steady traffic.
 
 Managed HTTPS tunnels created on Iran also export a **Setup Link** for Kharej's

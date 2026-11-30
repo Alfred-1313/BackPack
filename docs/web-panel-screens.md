@@ -77,6 +77,23 @@ sequence so their bandwidth tests do not interfere. An unreachable coordinator
 is reported as an unavailable path, without a protocol verdict, and the other
 family continues. All paths can be stopped together.
 
+Choose Direct, Reverse, Spoof, or All and select protocols for each direction.
+All selected transports finish setup before their stability probes start together.
+For managed external cores, Kharej prepares the same signed release selected on
+Iran. Preparation is shared by protocols using that core, including failures;
+a missing download is reported as a setup failure with its actual diagnostic.
+Installed cores remain available for real tunnels after temporary tests are removed.
+
+**Ping only** sends a 32-byte probe once per second through each configured tunnel,
+plus the initial connectivity check. It measures the tunnel's round-trip time and
+loss without running download, upload or path-MTU tests. Tunnel handshakes,
+keepalives and the test control channel also generate traffic. **Ping + bandwidth**
+adds the existing verified speed measurements after stability checks finish.
+WaterWall protocol 17 test capture matches the peer IPs and dedicated test port;
+it does not require a DSCP value to survive the network path. OmniTunnel probe
+and echo sockets are bound to their own test interface so an existing tunnel
+with the same private address cannot redirect the measurement.
+
 Use the path buttons to inspect separate results and compare recommendations.
 The overall recommendation identifies both the winning address and transport.
 Failed and skipped rows remain visible, including the reason for each skip.

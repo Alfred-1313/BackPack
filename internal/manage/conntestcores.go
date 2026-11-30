@@ -1,0 +1,188 @@
+package manage
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/daggerconnect"
+	"github.com/backpack/backpack/internal/easytier"
+	"github.com/backpack/backpack/internal/gostcore"
+	"github.com/backpack/backpack/internal/gostdirect"
+	"github.com/backpack/backpack/internal/matrix"
+	"github.com/backpack/backpack/internal/pengutunnel"
+	"github.com/backpack/backpack/internal/tunnel/l3"
+)
+
+// Only versions verified against the owner's release manifest are sent to the
+// peer. A legacy publisher binary must not silently replace the selected core.
+func ctCoreID(tr string) string {
+	switch {
+	case tr == l3.CarrierEasyTier:
+		return "easy-mesh"
+	case matrix.IsDirectionalMode(tr):
+		return "matrix"
+	case gostdirect.ModeVersion(tr) != 0:
+		return fmt.Sprintf("gost-%d", gostdirect.ModeVersion(tr))
+	}
+	if _, _, ok := ctEasyTierMode(tr); ok {
+		return "easy-mesh"
+	}
+	if _, _, ok := ctPenguMode(tr); ok {
+		return "pengutunnel"
+	}
+	if _, native, ok := ctBackhaulMode(tr); ok && !native {
+		return "backhaul"
+	}
+	if len(tr) >= len(ctDaggerPrefix) && tr[:len(ctDaggerPrefix)] == ctDaggerPrefix {
+		return "dagger-free"
+	}
+	return ""
+}
+
+func ctInstalledTestCore(ctx context.Context, id string) string {
+	switch id {
+	case "easy-mesh":
+		v, _, err := easytier.InstalledVersion()
+		if err == nil && easytier.RepositoryInstalled() {
+			return v
+		}
+	case "matrix":
+		v, _, err := matrix.InstalledVersion(ctx)
+		if err == nil && matrix.RepositoryInstalled() {
+			return v
+		}
+	case "pengutunnel":
+		v, _, err := pengutunnel.InstalledVersion()
+		if err == nil && pengutunnel.RepositoryInstalled() {
+			return v
+		}
+	case "backhaul":
+		v, _, err := backhaulpremium.InstalledVersion()
+		if err == nil && backhaulpremium.RepositoryInstalled() {
+			return v
+		}
+	case "dagger-free":
+		v, managed := daggerconnect.InstalledFreeVersion()
+		if managed && daggerconnect.FreeStatus() == nil {
+			return v
+		}
+	case "gost-2", "gost-3":
+		g := gostcore.V3
+		if id == "gost-2" {
+			g = gostcore.V2
+		}
+		v, _, err := g.InstalledVersion(ctx)
+		if err == nil && g.RepositoryInstalled() {
+			return v
+		}
+	}
+	return ""
+}
+
+func ctInstallTestCore(ctx context.Context, id, version string) error {
+	switch id {
+	case "easy-mesh":
+		if version != "" {
+			return easytier.InstallUpdate(ctx, version)
+		}
+		return easytier.Ensure(ctx)
+	case "matrix":
+		if version != "" {
+			return matrix.InstallUpdate(ctx, version)
+		}
+		return matrix.Ensure(ctx)
+	case "pengutunnel":
+		if version != "" {
+			return pengutunnel.InstallUpdate(ctx, version)
+		}
+		return pengutunnel.Ensure(ctx)
+	case "backhaul":
+		if version != "" {
+			return backhaulpremium.InstallUpdate(ctx, version)
+		}
+		return backhaulpremium.Ensure(ctx)
+	case "dagger-free":
+		// An older coordinator with no version request may use the licensed launcher.
+		if version != "" {
+			return daggerconnect.InstallUpdate(ctx, version)
+		}
+		return nil
+	case "gost-2", "gost-3":
+		g := gostcore.V3
+		if id == "gost-2" {
+			g = gostcore.V2
+		}
+		if version == "" {
+			if v, _, err := g.InstalledVersion(ctx); err == nil && v != "" {
+				return nil
+			}
+			release, err := g.CheckUpdate(ctx)
+			if err != nil {
+				return err
+			}
+			version = release.Latest
+		}
+		return g.InstallUpdate(ctx, version)
+	}
+	return nil
+}
+
+type ctCorePreparation struct {
+	mu   sync.Mutex
+	jobs map[string]*ctCoreReady
+}
+type ctCoreReady struct {
+	done chan struct{}
+	err  error
+}
+
+// Shared by all setup lanes in one test. An unavailable core is tried once,
+// rather than downloading again for every carrier or consuming setup workers.
+func (p *ctCorePreparation) prepare(ctx context.Context, tr string, versions map[string]string) error {
+	id := ctCoreID(tr)
+	if id == "" {
+		return nil
+	}
+	return p.prepareCore(ctx, id, versions)
+}
+
+func (p *ctCorePreparation) prepareCore(ctx context.Context, id string, versions map[string]string) error {
+	return p.once(ctx, id, func() error {
+		ctx, cancel := context.WithTimeout(ctx, 150*time.Second)
+		defer cancel()
+		version := versions[id]
+		if version != "" && ctInstalledTestCore(ctx, id) == version {
+			return nil
+		}
+		if err := ctInstallTestCore(ctx, id, version); err != nil {
+			return fmt.Errorf("prepare %s core: %w", id, err)
+		}
+		return nil
+	})
+}
+
+func (p *ctCorePreparation) once(ctx context.Context, id string, install func() error) error {
+	p.mu.Lock()
+	if p.jobs == nil {
+		p.jobs = make(map[string]*ctCoreReady)
+	}
+	job, exists := p.jobs[id]
+	if !exists {
+		job = &ctCoreReady{done: make(chan struct{})}
+		p.jobs[id] = job
+	}
+	p.mu.Unlock()
+	if !exists {
+		job.err = install()
+		close(job.done)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-job.done:
+		return job.err
+	}
+}

@@ -192,7 +192,7 @@ func (c *ctExtraControl) setupWorkers() int {
 }
 
 func (c *ctExtraControl) exchange(ctx context.Context, worker int, job ctExtraJob) (ctExtraReply, error) {
-	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	c.mu.Lock()
 	if worker < 0 || worker >= max(1, c.workers) || worker >= len(c.jobs) || c.jobs[worker].reply != nil {

@@ -159,12 +159,13 @@ type ConnTestLink struct {
 	Preset string `json:"pr,omitempty"`
 	// New peers may choose a direct listener port on the machine that binds it.
 	// An older peer keeps the port picked on Iran, as before.
-	DirectPorts   bool `json:"dp,omitempty"`
-	ParallelExtra bool `json:"xp,omitempty"`
-	ParallelSetup bool `json:"xs,omitempty"`
-	ExtraFailures bool `json:"xf,omitempty"` // report a helper that exits after peer setup
-	WatchStop     bool `json:"ws,omitempty"`
-	LatencyOnly   bool `json:"lo,omitempty"`
+	DirectPorts   bool              `json:"dp,omitempty"`
+	ParallelExtra bool              `json:"xp,omitempty"`
+	ParallelSetup bool              `json:"xs,omitempty"`
+	ExtraFailures bool              `json:"xf,omitempty"` // report a helper that exits after peer setup
+	WatchStop     bool              `json:"ws,omitempty"`
+	LatencyOnly   bool              `json:"lo,omitempty"`
+	CoreVersions  map[string]string `json:"cv,omitempty"`
 	// The spoofing check: the forged source, and the UDP port each side's
 	// receiver counts probes on. Empty SpoofSrc is no check.
 	SpoofSrc string `json:"ss,omitempty"`
@@ -438,6 +439,7 @@ type connTestCase struct {
 	name                      string
 	udp                       bool // the forwarded traffic is UDP (the udp transport)
 	latencyOnly               bool
+	testIface                 string
 	entry                     int    // reverse: where on this server the tunnel's users arrive
 	peerIP                    string // direct: the kharej's tunnel address, where its echo listens
 	l3                        l3Spec // direct: this side's spec, finished once the kharej's address is known
@@ -799,6 +801,15 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			s.coord.mu.Lock()
 			s.coord.extra = &ctExtraControl{key: aead}
 			s.coord.mu.Unlock()
+		}
+	}
+	s.link.CoreVersions = make(map[string]string)
+	for _, c := range s.cases {
+		id := ctCoreID(c.tr)
+		if id != "" && c.skip == "" && (id != "dagger-free" || s.daggerFree) {
+			if _, seen := s.link.CoreVersions[id]; !seen {
+				s.link.CoreVersions[id] = ctInstalledTestCore(ctx, id)
+			}
 		}
 	}
 	for _, c := range s.cases {
@@ -1744,7 +1755,7 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 			if deadline.Before(echoDeadline) {
 				echoDeadline = deadline
 			}
-			echoErr := ctEchoBefore(cn, c.udp, echoDeadline)
+			echoErr := ctProbeEcho(cn, c.udp, c.latencyOnly, echoDeadline)
 			stopClose()
 			if echoErr == nil {
 				conn = cn
@@ -1791,7 +1802,7 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 		t0 := time.Now()
 		active := conn
 		stopClose := context.AfterFunc(ctx, func() { active.Close() })
-		err := ctEchoBefore(conn, c.udp, deadline)
+		err := ctProbeEcho(conn, c.udp, c.latencyOnly, deadline)
 		stopClose()
 		if err != nil {
 			conn.Close()
@@ -1852,6 +1863,9 @@ func ctDial(ctx context.Context, c *connTestCase, l3Echo int) (net.Conn, error) 
 		// fraction of what the reverse ones, all BBR, were measured at.
 		d.Control = network.CongestionControl
 	}
+	if c.testIface != "" {
+		d.Control = ctTestDeviceControl(c.testIface)
+	}
 	if matrix.IsDirectionalMode(c.tr) {
 		d = matrix.Dialer(c.name)
 		d.Timeout = 3 * time.Second
@@ -1876,7 +1890,19 @@ func ctEcho(c net.Conn, udp bool) error {
 }
 
 func ctEchoBefore(c net.Conn, udp bool, deadline time.Time) error {
-	msg := make([]byte, 512)
+	return ctEchoPayload(c, udp, deadline, 512)
+}
+
+func ctProbeEcho(c net.Conn, udp, latencyOnly bool, deadline time.Time) error {
+	size := 512
+	if latencyOnly {
+		size = 32
+	}
+	return ctEchoPayload(c, udp, deadline, size)
+}
+
+func ctEchoPayload(c net.Conn, udp bool, deadline time.Time, size int) error {
+	msg := make([]byte, size)
 	_, _ = rand.Read(msg)
 	_ = c.SetDeadline(deadline)
 	defer c.SetDeadline(time.Time{})
@@ -2153,6 +2179,16 @@ func ctLastLine(path string) string {
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		if l := strings.TrimSpace(lines[i]); l != "" {
+			// The launcher may add a generic exit summary after the useful core error.
+			if strings.Contains(l, "stopped: exit status") {
+				for j := i - 1; j >= max(0, i-12); j-- {
+					prior := strings.TrimSpace(lines[j])
+					lower := strings.ToLower(prior)
+					if strings.Contains(lower, "error") || strings.Contains(lower, "failed") || strings.Contains(lower, "fatal") {
+						return prior
+					}
+				}
+			}
 			return l
 		}
 	}
@@ -2730,6 +2766,7 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 	interfaces := map[string]l3Spec{}
 	echoTargets := map[string]string{}
 	usedDirectPorts := map[int]bool{link.TCP: true, link.UDP: true, link.L3: true}
+	cores := &ctCorePreparation{}
 	for i, c := range link.Cases {
 		if err := context.Cause(ctx); err != nil {
 			return nil, ConnTestBest{}, err
@@ -2781,6 +2818,10 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 			// in it. Everything else keys on the case's own name.
 			built := c
 			built.Tr = ctDirectCarrier(c.Tr)
+			if err := cores.prepare(ctx, built.Tr, link.CoreVersions); err != nil {
+				local[c.Kind+"/"+c.Tr] = err.Error()
+				continue
+			}
 			if why := ctDirectPrerequisite(built.Tr, link.Host); why != "" {
 				local[c.Kind+"/"+c.Tr] = why
 				continue
@@ -2877,7 +2918,7 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 	}
 
 	if link.pairKey != "" {
-		stopWorker = ctStartExtraWorker(ctx, link, out, dir)
+		stopWorker = ctStartExtraWorker(ctx, link, out, dir, cores)
 	}
 	// Checking in: every few seconds until the Iran side hears it.
 	hello := "hello " + link.Tok

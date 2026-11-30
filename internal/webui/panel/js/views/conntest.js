@@ -143,7 +143,7 @@ function startPane(v) {
       <span id="ctMeasurementLabel">Measurement</span>
       <div class="tl-seg" role="group" aria-labelledby="ctMeasurementLabel">${[['latency','Ping only'],['bandwidth','Ping + bandwidth']].map(([id, name]) =>
         `<button type="button" data-measurement="${id}" class="${id === measurement ? 'on' : ''}" aria-pressed="${id === measurement}">${name}</button>`).join('')}</div>
-      <small>Ping measures round-trip time and packet loss. Bandwidth adds download and upload.</small>
+      <small>Ping sends one small 32-byte probe per second through each tunnel. No download or upload speed test runs in Ping only. Tunnel setup and keepalives also use some traffic.</small>
     </div>
     <p class="tl-meta" id="ctSpoofNote" ${scope === 'spoof' ? '' : 'hidden'}>Spoof checks probe delivery in both directions over IPv4.</p>
     <div class="tl-f ct-field"><span>IP paths to test</span>

@@ -184,16 +184,26 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 			binary = loader
 		}
 	}
+	env := os.Environ()
+	if c.Flavor == "tun" {
+		firewall, cleanup, err := firewallEnvironment()
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		env = append(env, firewall...)
+	}
 	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.Env = env
 	cmd.WaitDelay = 5 * time.Second
 	if c.Free {
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 		if offline {
-			cmd.Env = append(os.Environ(), "DC_CHANNEL=offline", "DC_VERSION=v4.3.1",
+			cmd.Env = append(env, "DC_CHANNEL=offline", "DC_VERSION=v4.3.1",
 				"DC_SERVER_PUBLIC_IP="+c.IranIP)
 		}
 	} else {
-		cmd.Env = append(os.Environ(), "DC_CHANNEL=release", "DC_VERSION="+CoreVersion,
+		cmd.Env = append(env, "DC_CHANNEL=release", "DC_VERSION="+CoreVersion,
 			"DC_SERVER_PUBLIC_IP="+c.IranIP)
 	}
 	rd, wr := io.Pipe()

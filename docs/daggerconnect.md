@@ -29,3 +29,8 @@ runtime. BackPack verifies the signed checksums, the runtime manifest and
 every extracted library before activating the release. Both endpoints must
 use the same core build. The bundled install script is included for reference.
 BackPack generates the configuration and manages the process directly.
+
+For TUN profiles, BackPack scopes the core's automatic ICMP echo-reply suppression
+to kernel-generated replies without a userspace socket owner. Other tunnel
+processes can keep sending their own ICMP packets during a simultaneous test.
+The core executable and its packet format are unchanged.
