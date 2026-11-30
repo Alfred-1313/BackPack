@@ -15,6 +15,7 @@ import (
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
+	"github.com/backpack/backpack/internal/tunnel/naive"
 	"github.com/backpack/backpack/internal/udppadder"
 	"github.com/backpack/backpack/internal/xraycore"
 )
@@ -109,6 +110,8 @@ func ctInstalledTestCore(ctx context.Context, id string) string {
 func ctInstallTestCore(ctx context.Context, id, version string) error {
 	step := func(string) {}
 	switch id {
+	case "naive":
+		return naive.EnsureClient(ctx)
 	case "xray":
 		if version != "" {
 			return xraycore.Install(ctx, version, step)
@@ -198,7 +201,7 @@ func ctPreparedHelper(ctx context.Context, cores *ctCorePreparation, tool string
 		}
 	}
 	switch tool {
-	case "xray", "sing-box":
+	case "xray", "sing-box", "naive":
 		if err := cores.prepareCore(ctx, tool, versions); err != nil {
 			return "", err
 		}

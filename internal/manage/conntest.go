@@ -1159,7 +1159,7 @@ func (s *ConnTestIran) startManagedCase(c *connTestCase, used map[int]bool, o Co
 	s.coord.mu.Unlock()
 }
 
-func ctManagedClient(ctx context.Context, link ConnTestLink, c ShareLink, dir string) (TunnelSpec, error) {
+func ctManagedClient(ctx context.Context, link ConnTestLink, c ShareLink, dir string, preparations ...*ctCorePreparation) (TunnelSpec, error) {
 	tool := "xray"
 	if c.Tr == "naive" {
 		tool = "naive"
@@ -1168,7 +1168,13 @@ func ctManagedClient(ctx context.Context, link ConnTestLink, c ShareLink, dir st
 	} else if c.Tr == "gost" {
 		tool = "gost"
 	}
-	binary, err := connTestHelperBinary(tool)
+	var binary string
+	var err error
+	if len(preparations) != 0 {
+		binary, err = ctPreparedHelper(ctx, preparations[0], tool, link.CoreVersions)
+	} else {
+		binary, err = connTestHelperBinary(tool)
+	}
 	if err != nil {
 		return TunnelSpec{}, err
 	}
@@ -2803,7 +2809,7 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 			var spec TunnelSpec
 			var err error
 			if managedTransport(c.Tr) {
-				spec, err = ctManagedClient(ctx, link, c, dir)
+				spec, err = ctManagedClient(ctx, link, c, dir, cores)
 			} else {
 				spec, err = kharejFromLink(c, LinkApplyOptions{Host: link.Host})
 			}

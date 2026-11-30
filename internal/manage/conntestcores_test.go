@@ -139,3 +139,30 @@ func TestConnTestCoreFailureDoesNotRetryForEachReverse(t *testing.T) {
 		t.Fatalf("retried failed core %d times", calls)
 	}
 }
+
+func TestConnTestPreparesTheNaiveClientBeforePeerSetup(t *testing.T) {
+	previous, install := connTestHelperBinary, connTestInstallCore
+	defer func() { connTestHelperBinary, connTestInstallCore = previous, install }()
+	installed := false
+	connTestHelperBinary = func(tool string) (string, error) {
+		if tool != "naive" {
+			t.Fatalf("wrong client tool: %s", tool)
+		}
+		if !installed {
+			return "", errors.New("missing naive client")
+		}
+		return "/test/naive", nil
+	}
+	connTestInstallCore = func(ctx context.Context, id, version string) error {
+		if id != "naive" || version != "" {
+			t.Fatalf("wrong client core: %s %s", id, version)
+		}
+		installed = true
+		return nil
+	}
+	var p ctCorePreparation
+	binary, err := ctPreparedHelper(context.Background(), &p, "naive", map[string]string{"sing-box": "v1.14.2"})
+	if err != nil || binary != "/test/naive" {
+		t.Fatalf("client preparation: %s %v", binary, err)
+	}
+}

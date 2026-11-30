@@ -132,6 +132,9 @@ func clearManagedTransport(s *TunnelSpec) {
 }
 
 func managedHelperPath(tool string) string {
+	if tool == "naive" {
+		return naive.ClientPath()
+	}
 	if tool == "xray" {
 		return xraycore.DefaultPath()
 	}
@@ -139,8 +142,7 @@ func managedHelperPath(tool string) string {
 		return singboxcore.DefaultPath()
 	}
 	version := map[string]string{
-		"naive": "v154.0.8037.49-5",
-		"gost":  "v3.2.6", "gost-v2": "v2.12.0",
+		"gost": "v3.2.6", "gost-v2": "v2.12.0",
 	}[tool]
 	binary := tool
 	if tool == "gost-v2" {
