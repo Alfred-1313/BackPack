@@ -25,6 +25,7 @@ import (
 	"github.com/backpack/backpack/internal/tunhist"
 	"github.com/backpack/backpack/internal/udppadder"
 	"github.com/backpack/backpack/internal/waterwall"
+	"github.com/backpack/backpack/internal/xraycore"
 )
 
 // The read-only monitoring endpoints: health checks, alert history and the
@@ -32,16 +33,17 @@ import (
 // adds no judgement of its own, so the two can never disagree.
 
 type healthRow struct {
-	Group           string `json:"group"`
-	Name            string `json:"name"`
-	Level           string `json:"level"`
-	Detail          string `json:"detail"`
-	Fix             string `json:"fix"`
-	Version         string `json:"version,omitempty"`
-	VersionLabel    string `json:"versionLabel,omitempty"`
-	CoreUpdate      bool   `json:"coreUpdate,omitempty"`
-	CoreCheckUpdate bool   `json:"coreCheckUpdate,omitempty"`
-	CoreUpdateID    string `json:"coreUpdateId,omitempty"`
+	Group            string `json:"group"`
+	Name             string `json:"name"`
+	Level            string `json:"level"`
+	Detail           string `json:"detail"`
+	Fix              string `json:"fix"`
+	Version          string `json:"version,omitempty"`
+	GitHubRepository string `json:"githubRepository,omitempty"`
+	VersionLabel     string `json:"versionLabel,omitempty"`
+	CoreUpdate       bool   `json:"coreUpdate,omitempty"`
+	CoreCheckUpdate  bool   `json:"coreCheckUpdate,omitempty"`
+	CoreUpdateID     string `json:"coreUpdateId,omitempty"`
 }
 
 // handleHealth runs the full diagnostic pass when the Health modal opens.
@@ -211,6 +213,9 @@ func relayEngineChecks(parent context.Context) []healthRow {
 				item.Level, item.Version, item.Detail = "ok", version, "Installed"
 				if version == "" {
 					item.Detail = "Installed. Version unavailable"
+				} else if helper.tool == "xray" {
+					item.Detail = "Installed from"
+					item.GitHubRepository = xraycore.Repository
 				}
 			}
 			items[i] = item

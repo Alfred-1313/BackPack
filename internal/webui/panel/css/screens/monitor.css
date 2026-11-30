@@ -351,6 +351,7 @@ body[data-t="light"]{
 .dlg .hctx b{display:block;font-size:12.5px;font-weight:620}
 .dlg .hctx .hcversion{display:block;margin-top:2px;color:var(--dim);font-size:11px;line-height:1.4;font-variant-numeric:tabular-nums}
 .dlg .hctx span{display:block;font-size:11px;color:var(--dim);margin-top:3px;line-height:1.55}
+.dlg .hctx span a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 .dlg .hctx .hcfix{display:block;font-style:normal;font-size:11px;color:var(--tx2);margin-top:6px;
   padding-left:9px;border-left:2px solid var(--ln2);line-height:1.55}
 .dlg .hcrun{padding:40px;text-align:center;color:var(--dim);font-size:12.5px}

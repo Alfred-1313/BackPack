@@ -109,6 +109,9 @@ export function healthView(ctx) {
         const counts = { ok: 0, warn: 0, error: 0 };
         checks.forEach(c => { counts[lvl(c)] = (counts[lvl(c)] || 0) + 1; });
         const versionLabel = c => c.versionLabel || c.Version || c.version;
+        const repositoryLink = repo => /^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/.test(repo || '')
+          ? ` <a href="https://github.com/${esc(repo)}" target="_blank" rel="noopener noreferrer">${esc(repo)}</a>`
+          : '';
 
         body.innerHTML =
           `<div class="hcsum">
@@ -125,7 +128,7 @@ export function healthView(ctx) {
                   <div class="hctx">
                     <b>${esc(c.Name || c.name)}</b>
                     ${versionLabel(c) ? `<small class="hcversion">${esc(versionLabel(c))}</small>` : ''}
-                    <span>${esc(c.Detail || c.detail || '')}</span>
+                    <span>${esc(c.Detail || c.detail || '')}${repositoryLink(c.githubRepository)}</span>
                     ${(c.Fix || c.fix) ? `<i class="hcfix">${esc(c.Fix || c.fix)}</i>` : ''}
                   </div>
                   ${c.coreUpdate ? `<button type="button" class="bt hcupdate" data-core="${esc(c.coreUpdateId || 'xray')}" data-version="${esc(c.version || '')}">Update core</button>` : ''}
