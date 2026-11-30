@@ -19,53 +19,41 @@ export async function maintView(ctx) {
 
   openScreen('maint', {
     pick: '.dlg[data-d="maint"]',
-    bind: async (root, close) => {
+    bind: (root, close) => {
       const from = ctx.query.get('from');
       root.querySelector('.maint-back').addEventListener('click', () => {
         if (from === 'health' || from === 'settings') go('/' + from);
         else close();
       });
-      dialogSubtitle(root, store.get().stats, (store.get().stats || {}).version);
       const s = store.get().stats || {};
-      const now = root.querySelector('.now6');
-      if (now) now.textContent = s.version || '—';
+      dialogSubtitle(root, s, s.version);
+      root.querySelector('.now6').textContent = s.version || '—';
 
-      /* ---- update ---- */
       const next = root.querySelector('.new6');
       const hint = root.querySelector('#mhint');
       const install = root.querySelector('#install');
+      const recheck = root.querySelector('#recheck');
       const checkUpdate = async (refresh = false) => {
-        const u = await api.updateCheck(refresh);
-        /* The release the check found. When there is nothing to install the
-           summary still names it — "v1.8.5 is newer than the latest release
-           (v1.8.4)" — and this used to repeat the installed version in green,
-           as if that were the latest. */
-        const vs = (u.summary || '').match(/v\d+(?:\.\d+)+/g) || [];
-        if (next) next.textContent = (u.available ? vs[0] : vs[vs.length - 1]) || s.version || '—';
-        if (hint) hint.textContent = u.summary || '';
-        if (install) {
-          install.hidden = !u.available;
-          install.textContent = 'Install ' + (next?.textContent || '');
+        recheck.disabled = true;
+        install.hidden = true;
+        next.textContent = '—';
+        hint.textContent = 'Checking for updates…';
+        try {
+          const u = await api.updateCheck(refresh, AbortSignal.timeout(25000));
+          if (!u.error && u.tag) {
+            next.textContent = u.tag;
+            install.hidden = !u.available;
+            install.textContent = 'Install ' + u.tag;
+          }
+          hint.textContent = u.summary || 'Release information is unavailable.';
+        } catch (e) {
+          hint.textContent = 'Could not reach the release list.';
+        } finally {
+          recheck.disabled = false;
         }
       };
-      try { await checkUpdate(); }
-      catch (e) { if (hint) hint.textContent = 'Could not reach the release list.'; }
-
-      /* The backup pane's status line was written by the preview — a date and a
-         kind, both invented. Nothing reports when the last automatic backup ran;
-         /api/autobackup answers whether the weekly one is on. Say that. */
-      const bkNote = [...root.querySelectorAll('[data-p="bk"] .note6')]
-        .find(n => /last backup/i.test(n.textContent));
-      if (bkNote) {
-        try {
-          const ab = await api.autoBackup();
-          bkNote.textContent = ab.enabled
-            ? 'Weekly backup is on. Results are filed with the alerts.'
-            : 'Weekly backup is off.';
-        } catch (e) {
-          bkNote.textContent = 'Whether the weekly backup is on could not be read.';
-        }
-      }
+      recheck.addEventListener('click', () => checkUpdate(true));
+      checkUpdate();
 
       const log = root.querySelector('#log6');
       const list = root.querySelector('#lgl');
@@ -100,14 +88,10 @@ export async function maintView(ctx) {
           go: 'Install',
         })) return;
         install.disabled = true;
-        try { await api.updateStart(); } catch (e) { return oops(e); }
+        try { await api.updateStart(); }
+        catch (e) { install.disabled = false; return oops(e); }
         poll = setInterval(drain, 900);
         drain();
-      });
-
-      root.querySelector('#recheck')?.addEventListener('click', async () => {
-        try { await checkUpdate(true); }
-        catch (e) { oops(e); }
       });
 
       /* ---- restore points ----
@@ -116,11 +100,16 @@ export async function maintView(ctx) {
          endpoint; it has one, on the same log an update writes to. */
       const rpBox = root.querySelector('.pane6[data-p="rp"]');
       const drawPoints = async () => {
-        let pts = [];
-        try { pts = await api.restorePoints(); } catch (e) { /* stays empty */ }
-        const tab = root.querySelector('.tabs [data-t6="rp"] .n');
-        if (tab) tab.textContent = String(pts.length);
         if (!rpBox) return;
+        let pts;
+        try { pts = await api.restorePoints(); }
+        catch (e) {
+          rpBox.innerHTML = '<div class="note6">Could not load restore points.</div>';
+          return;
+        }
+        const count = root.querySelector('.tabs [data-t6="rp"] .n');
+        count.textContent = String(pts.length);
+        count.hidden = false;
         rpBox.innerHTML = (pts.length ? pts.map(p => {
           const tuns = p.tunnels || [];
           return `<div class="rp6"><div class="keel"><i></i><u></u></div>
@@ -135,7 +124,7 @@ export async function maintView(ctx) {
           `<div class="note6">Five are kept on disk; taking a sixth drops the oldest. Each holds the binary
             that was running and the whole config directory. Rolling back restarts every tunnel and this panel.</div>`;
       };
-      await drawPoints();
+      drawPoints();
       rpBox?.addEventListener('click', async ev => {
         const b = ev.target.closest('[data-roll]');
         if (!b) return;
@@ -244,20 +233,25 @@ export async function maintView(ctx) {
       }
 
       const ab = root.querySelector('#ab6');
-      if (ab) {
-        try {
-          const st = await api.autoBackup();
-          ab.classList.toggle('on', !!st.enabled);
-          ab.setAttribute('aria-pressed', String(!!st.enabled));
-        } catch (e) {}
-        ab.addEventListener('click', async () => {
-          const on = !ab.classList.contains('on');
-          ab.classList.toggle('on', on);
-          ab.setAttribute('aria-pressed', String(on));
-          try { await api.setAutoBackup(on); toast(on ? 'Weekly backups on.' : 'Weekly backups off.'); }
-          catch (e) { oops(e); }
-        });
-      }
+      const bkNote = root.querySelector('#bknote');
+      const showAutoBackup = on => {
+        ab.classList.toggle('on', on);
+        ab.setAttribute('aria-pressed', String(on));
+        bkNote.textContent = on
+          ? 'Weekly backup is on. Results are filed with the alerts.'
+          : 'Weekly backup is off.';
+      };
+      api.autoBackup().then(st => {
+        showAutoBackup(!!st.enabled);
+        ab.disabled = false;
+      }).catch(() => { bkNote.textContent = 'Could not load weekly backup settings.'; });
+      ab.addEventListener('click', async () => {
+        const on = !ab.classList.contains('on');
+        ab.disabled = true;
+        try { await api.setAutoBackup(on); showAutoBackup(on); toast(on ? 'Weekly backups on.' : 'Weekly backups off.'); }
+        catch (e) { oops(e); }
+        finally { ab.disabled = false; }
+      });
 
       /* ---- backups kept on this server, and the off-site copy ----
          Backup & Restore in the menu keeps archives in the backups folder and
@@ -288,7 +282,7 @@ export async function maintView(ctx) {
             ${note ? `<div class="note6">${note}</div>` : ''}
             <div style="height:14px"></div>`;
         };
-        await drawSaved();
+        drawSaved();
         box.addEventListener('click', async ev => {
           const b = ev.target.closest('button');
           if (!b) return;
@@ -349,7 +343,6 @@ export async function maintView(ctx) {
       /* tabs */
       const tabs = $$('.tabs button', root);
       const panes = $$('.pane6', root);
-      panes.forEach((p, i) => { p.hidden = i > 0; });
       tabs.forEach(b => b.addEventListener('click', () => {
         tabs.forEach(x => x.classList.toggle('on', x === b));
         panes.forEach(p => { p.hidden = p.dataset.p !== b.dataset.t6; });

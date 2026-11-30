@@ -305,7 +305,7 @@ export const telegramTest = () => post('/api/telegram/test', undefined);
 export const relays       = () => get('/api/relays');
 
 /* ---- CLI: 8 Update ------------------------------------------------------- */
-export const updateCheck  = (refresh = false) => get(refresh ? '/api/update?refresh=1' : '/api/update');
+export const updateCheck  = (refresh = false, signal) => get(refresh ? '/api/update?refresh=1' : '/api/update', signal);
 export const updateStart  = () => post('/api/update', undefined);
 export const updateStatus = () => get('/api/update/status');
 export const restorePoints = () => get('/api/restorepoints');

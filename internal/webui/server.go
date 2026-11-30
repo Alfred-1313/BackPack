@@ -926,11 +926,11 @@ func (c *updateCache) get(refresh bool) map[string]any {
 	if !refresh && c.resp != nil && time.Since(c.at) < keep {
 		return c.resp
 	}
-	available, summary, err := manage.CheckUpdate()
+	tag, available, summary, err := manage.CheckUpdate()
 	if err != nil {
 		c.resp = map[string]any{"available": false, "summary": err.Error(), "error": true}
 	} else {
-		c.resp = map[string]any{"available": available, "summary": summary}
+		c.resp = map[string]any{"tag": tag, "available": available, "summary": summary}
 	}
 	c.at = time.Now()
 	return c.resp

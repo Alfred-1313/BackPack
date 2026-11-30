@@ -283,29 +283,29 @@ func newerVersion(remote, local string) bool {
 // CheckUpdate reports whether a newer release is published on GitHub. It works
 // the same regardless of how backpack was installed (release or git clone) —
 // the update itself always comes from the release assets.
-func CheckUpdate() (bool, string, error) {
-	tag, err := latestTag()
+func CheckUpdate() (tag string, available bool, summary string, err error) {
+	tag, err = latestTag()
 	if err != nil {
-		return false, "", err
+		return tag, false, "", err
 	}
-	available, err := releaseBuildAvailable(tag, app.Version)
+	available, err = releaseBuildAvailable(tag, app.Version)
 	if err != nil {
-		return false, "", err
+		return tag, false, "", err
 	}
 	if available && tag == app.Version {
-		return true, fmt.Sprintf("A refreshed build of %s is available.", tag), nil
+		return tag, true, fmt.Sprintf("A refreshed build of %s is available.", tag), nil
 	}
 	if !available {
 		// Naming both reads as a contradiction when this build is ahead of the
 		// last published release — "up to date (v1.7.6, latest release v1.7.5)"
 		// makes an operator look twice at a machine that is fine.
 		if tag != "" && tag != app.Version {
-			return false, fmt.Sprintf("Already up to date — %s is newer than the latest release (%s).",
+			return tag, false, fmt.Sprintf("Already up to date — %s is newer than the latest release (%s).",
 				app.Version, tag), nil
 		}
-		return false, fmt.Sprintf("Already up to date (%s).", app.Version), nil
+		return tag, false, fmt.Sprintf("Already up to date (%s).", app.Version), nil
 	}
-	return true, fmt.Sprintf("Version %s is available (current %s).", tag, app.Version), nil
+	return tag, true, fmt.Sprintf("Version %s is available (current %s).", tag, app.Version), nil
 }
 
 // releaseBuildAvailable also recognizes an updated binary under the same
