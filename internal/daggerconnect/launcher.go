@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	FreeVersion     = "v5.0.0-free"
-	FreeSHA256      = "e34c2045b61d35b650fb3c96f1a579c01b7c6fb7c99f418b3146c692399d1892"
+	FreeVersion     = "v4.3.1-free"
+	FreeSHA256      = "63100d0c2e168f447c1478b08544dfb145c0c2a6bc84318ed2862c7e4131b25e"
 	FreeCorePath    = freeRoot + "/" + FreeVersion + "-linux-amd64/DaggerConnect"
 	LauncherVersion = "v1.4.1"
 	launcher        = "/usr/local/lib/backpack/helpers/daggerconnect/" + LauncherVersion + "/DaggerLauncher"
@@ -40,7 +40,7 @@ func freeBinary() (string, error) {
 	if path, _ := activeFreeCore(); path != "" {
 		return path, nil
 	}
-	return FreeCorePath, checkLauncher(FreeCorePath, launcherRelease{"DaggerConnect", FreeSHA256, 15487184})
+	return FreeCorePath, checkLauncher(FreeCorePath, launcherRelease{"DaggerConnect", FreeSHA256, 20915126})
 }
 
 func NewFreeKey() (string, error) {
@@ -175,7 +175,15 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		return err
 	}
 
-	cmd := exec.CommandContext(ctx, binary, "-c", f.Name())
+	args := []string{"-c", f.Name()}
+	if c.Free {
+		loader := filepath.Join(filepath.Dir(binary), "lib", runtimeLoader)
+		if _, err := os.Stat(loader); err == nil && requiresCompatibilityRuntime() {
+			args = append([]string{"--library-path", filepath.Dir(loader), binary}, args...)
+			binary = loader
+		}
+	}
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.WaitDelay = 5 * time.Second
 	if c.Free {
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }

@@ -2,7 +2,7 @@
 
 BackPack uses signed Linux amd64 releases from
 [Alfred-1313/DaggerConnect](https://github.com/Alfred-1313/DaggerConnect/releases).
-Health Check shows the installed version. **DaggerConnect → Check update**
+Health Check shows the installed version. **DaggerConnect â†’ Check update**
 checks the latest stable Free release. The first installation from the
 repository is offered even if the same version was installed manually.
 
@@ -21,5 +21,11 @@ BackPack retains each signed release in its own directory. The licensed
 DaggerConnect launcher has its own installation and configuration path.
 
 A signed release can be selected directly with
-`sudo backpack daggerconnect update v5.0.0-free`. Verify the tag shown in the
+`sudo backpack daggerconnect update v4.3.1-free`. Verify the tag shown in the
 panel before applying the same version on Kharej.
+
+The v4.3.1 package includes the supplied executable and its private glibc
+runtime. BackPack verifies the signed checksums, the runtime manifest and
+every extracted library before activating the release. Both endpoints must
+use the same core build. The bundled install script is included for reference.
+BackPack generates the configuration and manages the process directly.

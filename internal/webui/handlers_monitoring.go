@@ -29,7 +29,7 @@ import (
 )
 
 // The read-only monitoring endpoints: health checks, alert history and the
-// link test. All three surface things the CLI already computes — the panel
+// link test. All three surface things the CLI already computes â€” the panel
 // adds no judgement of its own, so the two can never disagree.
 
 type healthRow struct {
@@ -134,7 +134,7 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		Version: daggerconnect.CoreVersion,
 		Detail:  "Configured core version. Official launcher " + daggerconnect.LauncherVersion + " verified."}
 	if version, managed := daggerconnect.InstalledFreeVersion(); version != "" {
-		dagger.Version, dagger.Detail = version, "Verified supplied Free core · 30 Mbit/s"
+		dagger.Version, dagger.Detail = version, "Verified supplied Free core Â· 30 Mbit/s"
 		if managed {
 			dagger.Detail = "Verified Free core from Alfred-1313/DaggerConnect"
 		}
@@ -248,7 +248,7 @@ func (s *server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 // --- link test ---------------------------------------------------------------
 
 // A probe takes ~10 seconds against a live server and up to a minute against a
-// dead one — longer than the HTTP write timeout. So the test runs as a job:
+// dead one â€” longer than the HTTP write timeout. So the test runs as a job:
 // POST starts it, GET polls for the outcome. One at a time is plenty; the
 // numbers are only meaningful when the probes are not competing.
 
@@ -257,7 +257,7 @@ func (s *server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 type linkTestResult = manage.LinkTestResult
 
 // jobLinkTest is the kind this runs under. One at a time, because two path
-// measurements at once measure each other — which is what control.Jobs gives
+// measurements at once measure each other â€” which is what control.Jobs gives
 // for free and what the mutex, bool and pointer that used to live here gave by
 // hand, without progress, cancellation or any memory of the last one.
 const jobLinkTest = "linktest"
@@ -265,7 +265,7 @@ const jobLinkTest = "linktest"
 func (s *server) handleLinkTest(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		// "What is happening, or what just happened" — the shape the old
+		// "What is happening, or what just happened" â€” the shape the old
 		// struct could not express, because it kept one result and forgot it
 		// the moment the next test started.
 		job, ok := s.jobs.Latest(jobLinkTest)
@@ -292,7 +292,7 @@ func (s *server) handleLinkTest(w http.ResponseWriter, r *http.Request) {
 		// The measurement is taken where the dialling happens.
 		//
 		// On this machine that is a client-role tunnel. A server-role one has
-		// no address to probe from here — but its other half does, and when
+		// no address to probe from here â€” but its other half does, and when
 		// that half is on a server this panel manages, the panel asks it
 		// rather than declining. Refusing while holding a shell on the machine
 		// that could answer is the shape this used to have.
@@ -338,7 +338,7 @@ func (s *server) handleLinkTest(w http.ResponseWriter, r *http.Request) {
 
 		// The measurement outlives the request that asked for it, which is the
 		// whole reason it is a job: a bad path takes longer to measure than a
-		// good one, and the worst case — a dead peer — is longer than the
+		// good one, and the worst case â€” a dead peer â€” is longer than the
 		// panel's write timeout.
 		_, err := s.jobs.Start(r.Context(), jobLinkTest, name,
 			func(ctx context.Context, p *control.Progress) (any, error) {
@@ -457,7 +457,7 @@ func (s *server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Uptime: the day from the 5-minute samples, the week from the hourly
-	// up-counts — each computed from what was actually observed.
+	// up-counts â€” each computed from what was actually observed.
 	up24 := -1.0
 	if n := len(h.Recent); n > 0 {
 		up := 0
@@ -516,7 +516,7 @@ func findTunnel(name string) (manage.Tunnel, bool) {
 //
 // A refusal that has one specific remedy says so in a header, so the page can
 // put that remedy in front of the operator instead of a sentence describing it.
-// The sentence stays — it is what somebody reading a log or a curl sees.
+// The sentence stays â€” it is what somebody reading a log or a curl sees.
 const (
 	fixHeader     = "X-Backpack-Fix"
 	fixLinkTunnel = "link-tunnel"

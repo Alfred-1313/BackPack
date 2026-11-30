@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
@@ -28,6 +29,7 @@ const (
 )
 
 var (
+	updateMu      sync.Mutex
 	freeTag       = regexp.MustCompile(`^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-free$`)
 	releaseClient = &http.Client{
 		Timeout: 90 * time.Second,
@@ -103,24 +105,35 @@ func fetchReleaseFile(ctx context.Context, tag, asset string, limit int64) ([]by
 	return data, nil
 }
 
-func releaseDigest(tag string, sums, signature []byte) (string, error) {
+func releaseDigests(tag string, sums, signature []byte) (map[string]string, error) {
 	public, err := base64.StdEncoding.DecodeString(app.ReleasePublicKey)
 	if err != nil || len(public) != ed25519.PublicKeySize {
-		return "", errors.New("invalid BackPack release verification key")
+		return nil, errors.New("invalid BackPack release verification key")
 	}
 	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(signature)))
 	if err != nil || !ed25519.Verify(public, app.ReleaseSignedMessage("daggerconnect/"+tag, sums), sig) {
-		return "", errors.New("invalid DaggerConnect release signature")
+		return nil, errors.New("invalid DaggerConnect release signature")
 	}
 	fields := strings.Fields(string(sums))
-	if len(fields) != 2 || fields[1] != freeAsset {
-		return "", errors.New("DaggerConnect release must list one amd64 executable")
+	if len(fields) != 2 && len(fields) != 6 {
+		return nil, errors.New("DaggerConnect release must list its executable and optional compatibility runtime")
 	}
-	hash, err := hex.DecodeString(fields[0])
-	if err != nil || len(hash) != sha256.Size {
-		return "", errors.New("invalid DaggerConnect release checksum")
+	digests := make(map[string]string)
+	for i := 0; i < len(fields); i += 2 {
+		name := fields[i+1]
+		if name != freeAsset && name != runtimeAsset && name != runtimeManifestAsset || digests[name] != "" {
+			return nil, errors.New("unexpected DaggerConnect release asset")
+		}
+		hash, err := hex.DecodeString(fields[i])
+		if err != nil || len(hash) != sha256.Size {
+			return nil, errors.New("invalid DaggerConnect release checksum")
+		}
+		digests[name] = hex.EncodeToString(hash)
 	}
-	return hex.EncodeToString(hash), nil
+	if digests[freeAsset] == "" || (len(fields) == 6 && (digests[runtimeAsset] == "" || digests[runtimeManifestAsset] == "")) {
+		return nil, errors.New("incomplete DaggerConnect release")
+	}
+	return digests, nil
 }
 
 func InstallUpdate(ctx context.Context, tag string) error {
@@ -130,6 +143,8 @@ func InstallUpdate(ctx context.Context, tag string) error {
 	if UpdateCommand(tag) == "" {
 		return errors.New("invalid DaggerConnect Free release tag")
 	}
+	updateMu.Lock()
+	defer updateMu.Unlock()
 	if _, active := activeFreeCore(); active == tag {
 		return nil
 	}
@@ -148,7 +163,7 @@ func downloadAndActivate(ctx context.Context, root, tag string) error {
 	if err != nil {
 		return err
 	}
-	digest, err := releaseDigest(tag, sums, signature)
+	digests, err := releaseDigests(tag, sums, signature)
 	if err != nil {
 		return err
 	}
@@ -156,14 +171,27 @@ func downloadAndActivate(ctx context.Context, root, tag string) error {
 	if err != nil {
 		return err
 	}
-	if fmt.Sprintf("%x", sha256.Sum256(binary)) != digest || len(binary) < 64 ||
+	if fmt.Sprintf("%x", sha256.Sum256(binary)) != digests[freeAsset] || len(binary) < 64 ||
 		string(binary[:6]) != "\x7fELF\x02\x01" || binary[18] != 62 || binary[19] != 0 {
 		return errors.New("DaggerConnect release is not the verified Linux amd64 executable")
 	}
-	return installVerifiedRelease(root, tag, binary, sums, signature, digest)
+	payload := map[string][]byte{freeAsset: binary}
+	for _, name := range []string{runtimeAsset, runtimeManifestAsset} {
+		if digest := digests[name]; digest != "" {
+			body, err := download(name, maxRuntimeBytes)
+			if err != nil {
+				return err
+			}
+			if fmt.Sprintf("%x", sha256.Sum256(body)) != digest {
+				return fmt.Errorf("DaggerConnect %s checksum mismatch", name)
+			}
+			payload[name] = body
+		}
+	}
+	return installVerifiedRelease(ctx, root, tag, payload, sums, signature, digests[freeAsset])
 }
 
-func installVerifiedRelease(root, tag string, binary, sums, signature []byte, digest string) error {
+func installVerifiedRelease(ctx context.Context, root, tag string, payload map[string][]byte, sums, signature []byte, digest string) error {
 	if err := os.MkdirAll(root, 0755); err != nil {
 		return err
 	}
@@ -177,7 +205,7 @@ func installVerifiedRelease(root, tag string, binary, sums, signature []byte, di
 		body []byte
 		mode os.FileMode
 	}{
-		{"DaggerConnect", binary, 0755},
+		{"DaggerConnect", payload[freeAsset], 0755},
 		{"SHA256SUMS", sums, 0644},
 		{"SHA256SUMS.sig", signature, 0644},
 	} {
@@ -185,7 +213,20 @@ func installVerifiedRelease(root, tag string, binary, sums, signature []byte, di
 			return err
 		}
 	}
-	// The staged parent is private until all three files are complete.
+	if body := payload[runtimeManifestAsset]; body != nil {
+		if err := unpackRuntime(staged, payload[runtimeAsset], body); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(staged, runtimeManifestAsset), body, 0644); err != nil {
+			return err
+		}
+	}
+	if payload[runtimeManifestAsset] != nil && root == freeRoot {
+		if err := ensureRuntimeDependencies(ctx, staged); err != nil {
+			return err
+		}
+	}
+	// The staged parent is private until the executable and runtime are complete.
 	if err := os.Chmod(staged, 0755); err != nil {
 		return err
 	}
@@ -220,7 +261,7 @@ func installedReleaseDigest(dir, tag string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	digest, err := releaseDigest(tag, sums, signature)
+	digests, err := releaseDigests(tag, sums, signature)
 	if err != nil {
 		return "", err
 	}
@@ -229,7 +270,23 @@ func installedReleaseDigest(dir, tag string) (string, error) {
 	if err != nil || !st.Mode().IsRegular() || st.Size() < 64 || st.Size() > 48<<20 {
 		return "", errors.New("unexpected DaggerConnect executable")
 	}
-	return digest, checkLauncher(binary, launcherRelease{"DaggerConnect", digest, st.Size()})
+	digest := digests[freeAsset]
+	if err := checkLauncher(binary, launcherRelease{"DaggerConnect", digest, st.Size()}); err != nil {
+		return "", err
+	}
+	if expected := digests[runtimeManifestAsset]; expected != "" {
+		manifest, err := read(runtimeManifestAsset, 64<<10)
+		if err != nil {
+			return "", err
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(manifest)) != expected {
+			return "", errors.New("DaggerConnect runtime manifest checksum mismatch")
+		}
+		if err := verifyRuntime(dir, manifest); err != nil {
+			return "", err
+		}
+	}
+	return digest, nil
 }
 
 func activeFreeCore() (path, tag string) {
@@ -257,7 +314,7 @@ func InstalledFreeVersion() (version string, managed bool) {
 	if _, tag := activeFreeCore(); tag != "" {
 		return tag, true
 	}
-	if ForkUpdatesSupported() && checkLauncher(FreeCorePath, launcherRelease{"DaggerConnect", FreeSHA256, 15487184}) == nil {
+	if ForkUpdatesSupported() && checkLauncher(FreeCorePath, launcherRelease{"DaggerConnect", FreeSHA256, 20915126}) == nil {
 		return FreeVersion, false
 	}
 	return "", false

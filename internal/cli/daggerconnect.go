@@ -24,12 +24,12 @@ func runDaggerConnect(args []string) Result {
 		if managed {
 			source = "Installed from Alfred-1313/DaggerConnect"
 		}
-		return ok(fmt.Sprintf("%s · %s\n", version, source))
+		return ok(fmt.Sprintf("%s Â· %s\n", version, source))
 	}
 	if !isRoot() {
 		return fail(CodeFailed, "run the DaggerConnect command with sudo\n")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 
 	var version string

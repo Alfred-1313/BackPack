@@ -1,11 +1,15 @@
 package daggerconnect
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,7 +26,12 @@ type releaseTransportFunc func(*http.Request) (*http.Response, error)
 func (f releaseTransportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestFreeReleaseDownloadActivation(t *testing.T) {
-	const tag = "v5.0.0-free"
+	for _, tag := range []string{"v5.0.0-free", "v4.3.1-free"} {
+		t.Run(tag, func(t *testing.T) { testFreeReleaseDownloadActivation(t, tag) })
+	}
+}
+
+func testFreeReleaseDownloadActivation(t *testing.T, tag string) {
 	pub, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -35,6 +44,38 @@ func TestFreeReleaseDownloadActivation(t *testing.T) {
 	binary[18] = 62
 	digest := fmt.Sprintf("%x", sha256.Sum256(binary))
 	sums := []byte(digest + "  " + freeAsset + "\n")
+	payload := map[string][]byte{freeAsset: binary}
+	if tag == "v4.3.1-free" {
+		files := map[string][]byte{runtimeLoader: []byte("private runtime loader"), "libc.so.6": []byte("private libc")}
+		var archive bytes.Buffer
+		gz := gzip.NewWriter(&archive)
+		tr := tar.NewWriter(gz)
+		hashes := make(map[string]string)
+		for name, body := range files {
+			if err := tr.WriteHeader(&tar.Header{Name: name, Mode: 0755, Size: int64(len(body))}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tr.Write(body); err != nil {
+				t.Fatal(err)
+			}
+			hashes[name] = fmt.Sprintf("%x", sha256.Sum256(body))
+		}
+		if err := tr.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Fatal(err)
+		}
+		payload[runtimeAsset] = archive.Bytes()
+		manifest, err := json.Marshal(compatibilityRuntime{fmt.Sprintf("%x", sha256.Sum256(archive.Bytes())), hashes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload[runtimeManifestAsset] = manifest
+		for _, name := range []string{runtimeAsset, runtimeManifestAsset} {
+			sums = append(sums, []byte(fmt.Sprintf("%x  %s\n", sha256.Sum256(payload[name]), name))...)
+		}
+	}
 	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(private, app.ReleaseSignedMessage("daggerconnect/"+tag, sums)))
 	corrupt := false
 	releaseClient = &http.Client{Transport: releaseTransportFunc(func(req *http.Request) (*http.Response, error) {
@@ -44,8 +85,8 @@ func TestFreeReleaseDownloadActivation(t *testing.T) {
 		var data string
 		id, _ := strings.CutPrefix(req.URL.Path, releasePath+"/download/"+tag+"/")
 		switch id {
-		case freeAsset:
-			data = string(binary)
+		case freeAsset, runtimeAsset, runtimeManifestAsset:
+			data = string(payload[id])
 			if corrupt {
 				data += "invalid"
 			}
@@ -73,7 +114,16 @@ func TestFreeReleaseDownloadActivation(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(root, "active-amd64")); string(got) != tag+"\n" || err != nil {
 		t.Fatalf("active release changed after failed install: %q, %v", got, err)
 	}
-	if _, err := releaseDigest("v5.1.0-free", sums, []byte(signature)); err == nil {
+	if tag == "v4.3.1-free" {
+		path := filepath.Join(dir, "lib", runtimeLoader)
+		if err := os.WriteFile(path, []byte("modified runtime"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := installedReleaseDigest(dir, tag); err == nil {
+			t.Fatal("modified installed runtime was accepted")
+		}
+	}
+	if _, err := releaseDigests("v5.1.0-free", sums, []byte(signature)); err == nil {
 		t.Fatal("release signature accepted with a different tag")
 	}
 }
