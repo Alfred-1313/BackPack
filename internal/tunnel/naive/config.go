@@ -612,6 +612,14 @@ func XrayServerJSON(c *config.ServerConfig) ([]byte, error) {
 			"alpn": []string{"h2"}, "certificates": []any{map[string]any{"certificate": []string{string(certificate)}, "key": []string{string(key)}, "oneTimeLoading": true}},
 		}}
 	}
+	targetHost, targetPort, err := hostPort(c.BindAddr, true)
+	if err != nil {
+		return nil, err
+	}
+	targetCIDR := targetHost + "/32"
+	if net.ParseIP(targetHost).To4() == nil {
+		targetCIDR = targetHost + "/128"
+	}
 	routing, err := xrayRouting("carrier", c.BindAddr, "tunnel")
 	if err != nil {
 		return nil, err
@@ -621,7 +629,11 @@ func XrayServerJSON(c *config.ServerConfig) ([]byte, error) {
 		"inbounds": []any{map[string]any{"tag": "carrier", "listen": host, "port": port, "protocol": "vless",
 			"settings": map[string]any{"clients": []any{user}, "decryption": "none"}, "streamSettings": stream}},
 		"outbounds": []any{map[string]any{"tag": "block", "protocol": "blackhole"}, map[string]any{
-			"tag": "tunnel", "protocol": "freedom", "settings": map[string]any{"redirect": c.BindAddr},
+			"tag": "tunnel", "protocol": "freedom", "settings": map[string]any{"redirect": c.BindAddr,
+				// Recent Xray releases block reserved destinations by default. Permit
+				// only this reverse listener; routing still rejects every other target.
+				"finalRules": []any{map[string]any{"action": "allow", "network": "tcp", "ip": []string{targetCIDR}, "port": strconv.Itoa(targetPort)}},
+			},
 		}}, "routing": routing,
 	})
 }

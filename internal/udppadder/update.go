@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -79,6 +80,7 @@ func requestRelease(ctx context.Context, url string) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("Cache-Control", "no-cache")
 	res, err := releaseClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach GitHub for UDP Padder: %w", err)
@@ -95,9 +97,19 @@ func boundedRead(r io.Reader, limit int64) ([]byte, error) {
 }
 
 func releaseFile(ctx context.Context, tag, name string, limit int64) ([]byte, error) {
-	res, err := requestRelease(ctx, releaseURL+"/download/"+tag+"/"+name)
+	target := releaseURL + "/download/" + tag + "/" + name
+	res, err := requestRelease(ctx, target)
 	if err != nil {
 		return nil, err
+	}
+	// GitHub/CDN can replay an expired signed asset redirect (HTTP 618 or 403).
+	// Refresh that redirect once; the manifest signature and checksums still apply.
+	if res.StatusCode == 618 || res.StatusCode == http.StatusForbidden {
+		res.Body.Close()
+		res, err = requestRelease(ctx, target+"?backpack="+strconv.FormatInt(time.Now().UnixNano(), 10))
+		if err != nil {
+			return nil, err
+		}
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -144,6 +156,9 @@ func InstallUpdate(ctx context.Context, tag string) error {
 	}
 	updateMu.Lock()
 	defer updateMu.Unlock()
+	if err := EnsureRuntime(ctx); err != nil {
+		return err
+	}
 	if _, current, source, err := installedPair(); err == nil && current == tag && source == repositorySource {
 		return nil
 	}

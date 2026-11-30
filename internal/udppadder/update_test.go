@@ -1,9 +1,13 @@
 package udppadder
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/backpack/backpack/internal/app"
@@ -40,5 +44,36 @@ func TestUDPPadderSignedManifestRequiresBothExecutables(t *testing.T) {
 		if _, err := releaseDigests(tag, body, sign(body)); err == nil {
 			t.Fatal("accepted a signed manifest missing the depadder")
 		}
+	}
+}
+
+type testAssetTransport func(*http.Request) (*http.Response, error)
+
+func (f testAssetTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestUDPPadderRefreshesAnExpiredAssetRedirectOnce(t *testing.T) {
+	old := releaseClient
+	defer func() { releaseClient = old }()
+	calls := 0
+	releaseClient = &http.Client{Transport: testAssetTransport(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if req.URL.Host != "github.com" || req.URL.Path != "/Alfred-1313/UDP-Padder/releases/download/v1.8/SHA256SUMS" {
+			t.Fatalf("unexpected asset: %s", req.URL)
+		}
+		status, body := 618, "expired redirect"
+		if calls == 2 {
+			if req.URL.Query().Get("backpack") == "" || req.Header.Get("Cache-Control") != "no-cache" {
+				t.Fatal("did not refresh cached asset URL")
+			}
+			status, body = 200, "signed manifest bytes"
+		}
+		if calls > 2 {
+			t.Fatal("unbounded retries")
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header), Request: req}, nil
+	})}
+	body, err := releaseFile(context.Background(), "v1.8", "SHA256SUMS", 100)
+	if err != nil || string(body) != "signed manifest bytes" || calls != 2 {
+		t.Fatalf("asset retry: %q %v, calls=%d", body, err, calls)
 	}
 }

@@ -13,13 +13,22 @@ import (
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/pengutunnel"
+	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
+	"github.com/backpack/backpack/internal/udppadder"
+	"github.com/backpack/backpack/internal/xraycore"
 )
 
-// Only versions verified against the owner's release manifest are sent to the
-// peer. A legacy publisher binary must not silently replace the selected core.
+// Exchange the installed managed release, including official Xray and sing-box
+// versions. Both ends use the selected release instead of a stale helper pin.
 func ctCoreID(tr string) string {
 	switch {
+	case tr == "naive" || tr == "anytls":
+		return "sing-box"
+	case tr == "xhttp" || tr == "reality":
+		return "xray"
+	case tr == "udp-padder":
+		return "udp-padder"
 	case tr == l3.CarrierEasyTier:
 		return "easy-mesh"
 	case matrix.IsDirectionalMode(tr):
@@ -44,6 +53,21 @@ func ctCoreID(tr string) string {
 
 func ctInstalledTestCore(ctx context.Context, id string) string {
 	switch id {
+	case "xray":
+		v, err := xraycore.InstalledVersion(ctx)
+		if err == nil {
+			return v
+		}
+	case "sing-box":
+		v, _, err := singboxcore.InstalledVersion(ctx)
+		if err == nil {
+			return v
+		}
+	case "udp-padder":
+		v, _, err := udppadder.InstalledVersion()
+		if err == nil && udppadder.RepositoryInstalled() {
+			return v
+		}
 	case "easy-mesh":
 		v, _, err := easytier.InstalledVersion()
 		if err == nil && easytier.RepositoryInstalled() {
@@ -83,7 +107,40 @@ func ctInstalledTestCore(ctx context.Context, id string) string {
 }
 
 func ctInstallTestCore(ctx context.Context, id, version string) error {
+	step := func(string) {}
 	switch id {
+	case "xray":
+		if version != "" {
+			return xraycore.Install(ctx, version, step)
+		}
+		if _, err := xraycore.InstalledVersion(ctx); err == nil {
+			return nil
+		}
+		return xraycore.InstallLatest(ctx, step)
+	case "sing-box":
+		if version == "" {
+			if v, _, err := singboxcore.InstalledVersion(ctx); err == nil && v != "" {
+				return nil
+			}
+			release, err := singboxcore.CheckUpdate(ctx)
+			if err != nil {
+				return err
+			}
+			version = release.Latest
+		}
+		return singboxcore.Install(ctx, version, step)
+	case "udp-padder":
+		if version == "" {
+			if udppadder.RepositoryInstalled() {
+				return udppadder.EnsureRuntime(ctx)
+			}
+			release, err := udppadder.CheckUpdate(ctx)
+			if err != nil {
+				return err
+			}
+			version = release.Latest
+		}
+		return udppadder.InstallUpdate(ctx, version)
 	case "easy-mesh":
 		if version != "" {
 			return easytier.InstallUpdate(ctx, version)
@@ -130,6 +187,25 @@ func ctInstallTestCore(ctx context.Context, id, version string) error {
 	return nil
 }
 
+// Injectable to verify preparation without downloading releases in unit tests.
+var connTestInstallCore = ctInstallTestCore
+
+// A present helper is kept unless the coordinator explicitly selected a release.
+func ctPreparedHelper(ctx context.Context, cores *ctCorePreparation, tool string, versions map[string]string) (string, error) {
+	if versions[tool] == "" {
+		if binary, err := connTestHelperBinary(tool); err == nil {
+			return binary, nil
+		}
+	}
+	switch tool {
+	case "xray", "sing-box":
+		if err := cores.prepareCore(ctx, tool, versions); err != nil {
+			return "", err
+		}
+	}
+	return connTestHelperBinary(tool)
+}
+
 type ctCorePreparation struct {
 	mu   sync.Mutex
 	jobs map[string]*ctCoreReady
@@ -155,9 +231,12 @@ func (p *ctCorePreparation) prepareCore(ctx context.Context, id string, versions
 		defer cancel()
 		version := versions[id]
 		if version != "" && ctInstalledTestCore(ctx, id) == version {
+			if id == "udp-padder" {
+				return udppadder.EnsureRuntime(ctx)
+			}
 			return nil
 		}
-		if err := ctInstallTestCore(ctx, id, version); err != nil {
+		if err := connTestInstallCore(ctx, id, version); err != nil {
 			return fmt.Errorf("prepare %s core: %w", id, err)
 		}
 		return nil

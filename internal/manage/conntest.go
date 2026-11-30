@@ -129,8 +129,8 @@ var connTestBinary = os.Executable
 
 var errConnTestStopped = errors.New("the Iran server stopped this connection test")
 
-// Use the same managed helper binaries as the setup wizard. Absence is a
-// skipped test, rather than evidence that the network blocked a protocol.
+// Use the same managed helper binaries as the setup wizard. Missing managed
+// cores are prepared before setup; an install failure is never a path timeout.
 var connTestHelperBinary = func(tool string) (string, error) {
 	path := managedHelperPath(tool)
 	info, err := os.Stat(xraycore.Resolve(path))
@@ -480,6 +480,7 @@ type ConnTestIran struct {
 	daggerFree    bool
 	daggerIPv4    string
 	helperPorts   map[int]bool
+	cores         ctCorePreparation
 }
 
 // ConnTestOptions are what the Iran operator answers.
@@ -602,8 +603,12 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			continue
 		}
 		if tr == "udp-padder" {
+			if err := s.cores.prepare(ctx, tr, nil); err != nil {
+				c.failSetup(err)
+				continue
+			}
 			if err := udppadder.Available(ctx); err != nil {
-				c.skip = err.Error()
+				c.failSetup(err)
 				continue
 			}
 		}
@@ -1030,9 +1035,13 @@ func (s *ConnTestIran) startManagedCase(c *connTestCase, used map[int]bool, o Co
 	} else if c.tr == "gost" {
 		tool = "gost"
 	}
-	binary, err := connTestHelperBinary(tool)
+	ctx := o.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	binary, err := ctPreparedHelper(ctx, &s.cores, tool, nil)
 	if err != nil {
-		c.skip = err.Error()
+		c.failSetup(err)
 		return
 	}
 	coverHost := ""
@@ -2778,6 +2787,10 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 		case "reverse":
 			if connTestNeedsRoot(c.Tr) && !root {
 				local[c.Kind+"/"+c.Tr] = "needs root"
+				continue
+			}
+			if err := cores.prepare(ctx, c.Tr, link.CoreVersions); err != nil {
+				local[c.Kind+"/"+c.Tr] = err.Error()
 				continue
 			}
 			if c.Tr == "udp-padder" {

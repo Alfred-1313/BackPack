@@ -68,6 +68,8 @@ func TestConnTestCoreFamiliesAreIndependent(t *testing.T) {
 		{"matrix-direct", "matrix"}, {"gost-direct", "gost-3"}, {"gost-direct-v2", "gost-2"},
 		{"dagger-tun-ipip", "dagger-free"}, {"pengu-direct-icmp", "pengutunnel"},
 		{"backhaul-tun-ipx", "backhaul"}, {"gre", ""},
+		{"naive", "sing-box"}, {"anytls", "sing-box"}, {"xhttp", "xray"},
+		{"reality", "xray"}, {"udp-padder", "udp-padder"},
 	} {
 		if got := ctCoreID(tc.tr); got != tc.id {
 			t.Errorf("%s core=%q want %q", tc.tr, got, tc.id)
@@ -83,5 +85,57 @@ func TestConnTestCoreExitKeepsTheUsefulError(t *testing.T) {
 	}
 	if got := ctLastLine(p); !strings.Contains(got, "operation not permitted") {
 		t.Fatalf("lost core diagnostic: %s", got)
+	}
+}
+
+func TestConnTestManagedCorePreparedOnceBeforeConfig(t *testing.T) {
+	previous, install := connTestHelperBinary, connTestInstallCore
+	defer func() { connTestHelperBinary, connTestInstallCore = previous, install }()
+	installed, calls := false, 0
+	connTestHelperBinary = func(tool string) (string, error) {
+		if tool != "sing-box" {
+			t.Fatalf("wrong core: %s", tool)
+		}
+		if !installed {
+			return "", errors.New("missing sing-box")
+		}
+		return "/test/sing-box", nil
+	}
+	connTestInstallCore = func(ctx context.Context, id, version string) error {
+		calls++
+		if id != "sing-box" || version != "" {
+			t.Fatalf("wrong request: %s %s", id, version)
+		}
+		installed = true
+		return nil
+	}
+	var cores ctCorePreparation
+	for range 2 {
+		binary, err := ctPreparedHelper(context.Background(), &cores, "sing-box", nil)
+		if err != nil || binary != "/test/sing-box" {
+			t.Fatalf("helper after install: %s %v", binary, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("installed %d times", calls)
+	}
+}
+
+func TestConnTestCoreFailureDoesNotRetryForEachReverse(t *testing.T) {
+	previous := connTestInstallCore
+	defer func() { connTestInstallCore = previous }()
+	calls := 0
+	connTestInstallCore = func(context.Context, string, string) error {
+		calls++
+		return errors.New("GitHub unavailable")
+	}
+	var cores ctCorePreparation
+	for _, tr := range []string{"xhttp", "reality"} {
+		if err := cores.prepare(context.Background(), tr, nil); err == nil || !strings.Contains(err.Error(), "GitHub unavailable") {
+			t.Fatalf("lost install failure: %v", err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("retried failed core %d times", calls)
 	}
 }

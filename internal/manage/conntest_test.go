@@ -374,7 +374,10 @@ func TestAConnectionTestOverLoopbackPassesEveryReverseTransport(t *testing.T) {
 	t.Log("\n" + ConnTestTable(results))
 }
 
-func TestConnTestUnavailableHelpersAreSkipped(t *testing.T) {
+func TestConnTestUnavailableHelpersExplainSetupFailure(t *testing.T) {
+	installer := connTestInstallCore
+	connTestInstallCore = func(context.Context, string, string) error { return errors.New("release unavailable") }
+	defer func() { connTestInstallCore = installer }()
 	previous := connTestHelperBinary
 	connTestHelperBinary = func(tool string) (string, error) { return "", fmt.Errorf("%s is unavailable", tool) }
 	defer func() { connTestHelperBinary = previous }()
@@ -382,13 +385,16 @@ func TestConnTestUnavailableHelpersAreSkipped(t *testing.T) {
 	for _, tr := range []string{"naive", "xhttp", "reality", "gost"} {
 		c := &connTestCase{kind: "reverse", tr: tr}
 		s.startManagedCase(c, map[int]bool{}, ConnTestOptions{})
-		if !strings.Contains(c.skip, "unavailable") {
+		if !c.setupFailed || !strings.Contains(c.skip, "unavailable") {
 			t.Errorf("%s did not explain the missing helper: %q", tr, c.skip)
 		}
 	}
 }
 
 func TestConnTestCancellationDuringStartupCleansEarlierEngines(t *testing.T) {
+	installer := connTestInstallCore
+	connTestInstallCore = func(context.Context, string, string) error { return errors.New("unavailable") }
+	defer func() { connTestInstallCore = installer }()
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
 	ctx, cancel := context.WithCancel(context.Background())
