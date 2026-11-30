@@ -175,6 +175,7 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		return err
 	}
 
+	offline := c.Free && (binary == FreeCorePath || filepath.Base(filepath.Dir(binary)) == "release-amd64-v4.3.1-free")
 	args := []string{"-c", f.Name()}
 	if c.Free {
 		loader := filepath.Join(filepath.Dir(binary), "lib", runtimeLoader)
@@ -187,6 +188,10 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 	cmd.WaitDelay = 5 * time.Second
 	if c.Free {
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		if offline {
+			cmd.Env = append(os.Environ(), "DC_CHANNEL=offline", "DC_VERSION=v4.3.1",
+				"DC_SERVER_PUBLIC_IP="+c.IranIP)
+		}
 	} else {
 		cmd.Env = append(os.Environ(), "DC_CHANNEL=release", "DC_VERSION="+CoreVersion,
 			"DC_SERVER_PUBLIC_IP="+c.IranIP)
