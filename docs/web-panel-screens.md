@@ -47,14 +47,6 @@ tunnels carried it, and whatever is currently wrong. Trouble is shown first on
 purpose: a page that opens with healthy numbers and hides the one failure among
 them is a page that gets glanced at and trusted.
 
-Beside the traffic card sits a square **Sponsored** box: an image (GIF, PNG,
-JPEG or WebP) and a link, published by the developer on their own server so it
-can change without a release. The panel fetches it in the background — direct,
-then through the tunnel relay, like an update — every 30 minutes at most, caches
-it under `/etc/backpack/showcase/`, and serves it from its own origin; the
-browser never contacts the publishing server. With nothing cached the box is
-left out and the page looks as it did before.
-
 *CLI: the opening screen, plus Manage → Status.*
 
 ### Servers — `#/servers`

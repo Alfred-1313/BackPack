@@ -27,7 +27,7 @@ Buttons and commands for **Status**, **System**, **Alerts**, **Backup**,
 the API host — never appears in a message.
 
 Once a week, on **Friday from noon Tehran time**, every admin also receives the
-sponsored image the panel's overview shows, with its link as a button under it
+published image with its link as a button underneath
 — a GIF plays in the chat. It is uploaded once and sent to the other admins by
 Telegram's own file id, so the relay carries it a single time. A Friday the
 monitor service was not running for is skipped, not sent late; an admin whose

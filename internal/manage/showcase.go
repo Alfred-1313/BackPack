@@ -12,24 +12,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
 )
 
-// The showcase: one square image on the panel's overview, with a link, whose
-// content is published on a server the developer runs rather than in the
-// binary — so it can change without a release.
+// The Telegram bot's weekly showcase consists of a published manifest and a
+// cached image. The monitor refreshes the cache over a direct connection or
+// through the tunnel relay.
 //
-// It is read the way the update check is: in the background, cached on disk,
-// and never on the display path. The browser does not fetch it either. The
-// panel's CSP admits images from its own origin only, and a panel in Iran
-// cannot be assumed to reach the publishing server when its tunnel can; so the
-// panel fetches it — direct, then through the tunnel relay, like an update —
-// and serves the cached copy itself.
-//
-// What is published is a manifest and the file it names:
+// The manifest names the image and provides its link and title.
 //
 //	{"image": "ad.gif", "link": "https://t.me/channel", "title": "Text"}
 //
@@ -39,9 +31,8 @@ import (
 // server error keeps the one already cached, because a blocked path is not the
 // publisher saying anything.
 
-// ShowcaseURL is where the manifest is published. Empty turns the whole thing
-// off: nothing is fetched and the panel draws nothing. A variable so tests can
-// point it at their own server.
+// ShowcaseURL is where the manifest is published. An empty value disables
+// fetching. Tests can point it at their own server.
 var ShowcaseURL = app.ShowcaseURL
 
 // ShowcaseDir holds the cached manifest and image.
@@ -54,25 +45,22 @@ const (
 	// megabytes; anything past this is a mistake on the publishing side, and
 	// every server running Backpack would download it.
 	showcaseMaxImage = 15 << 20
-	// showcaseMaxAge is how old the cached copy may be before a page view
-	// starts a refresh.
+	// showcaseMaxAge is how old the cached copy may be before a refresh.
 	showcaseMaxAge = 30 * time.Minute
 	// showcaseTimeout covers a whole request, body included. It is long
-	// because the body may be the full image arriving through the tunnel
-	// relay from Iran, and nothing waits on it: the refresh runs in the
-	// background.
+	// because the full image may arrive through the tunnel relay.
 	showcaseTimeout = 2 * time.Minute
 )
 
-// Showcase is the cached state, as the panel reads it.
+// Showcase is the cached state for the weekly Telegram message.
 type Showcase struct {
 	// Link is where a click goes; always http or https.
 	Link string `json:"link,omitempty"`
-	// Title is the image's alternative text and tooltip.
+	// Title is the label for the link button.
 	Title string `json:"title,omitempty"`
 	// Type is the sniffed media type of the cached image.
 	Type string `json:"type,omitempty"`
-	// Hash identifies the image bytes, so the browser can cache it by URL.
+	// Hash identifies the cached image bytes.
 	Hash string `json:"hash,omitempty"`
 
 	// Image is the absolute address the image was fetched from, and ETag and
@@ -84,14 +72,8 @@ type Showcase struct {
 	Checked  time.Time `json:"checked"`
 }
 
-// Present reports whether there is an image to draw.
+// Present reports whether the state includes an image.
 func (s Showcase) Present() bool { return s.Hash != "" && s.Type != "" }
-
-var (
-	showcaseMu       sync.Mutex
-	showcaseRunning  bool
-	showcaseKickedAt time.Time
-)
 
 func showcaseStateFile() string { return filepath.Join(ShowcaseDir, "showcase.json") }
 func showcaseImageFile() string { return filepath.Join(ShowcaseDir, "image") }
@@ -121,35 +103,7 @@ func ShowcaseImage() ([]byte, string, string, error) {
 	return b, s.Type, s.Hash, nil
 }
 
-// KickShowcase starts a background refresh when the cache is stale. It is
-// called on every panel poll, so it gives up at once unless a refresh is both
-// due and not already running, and asks at most once a minute whatever the
-// outcome.
-func KickShowcase() {
-	if ShowcaseURL == "" {
-		return
-	}
-	showcaseMu.Lock()
-	defer showcaseMu.Unlock()
-	if showcaseRunning || time.Since(showcaseKickedAt) < time.Minute {
-		return
-	}
-	if time.Since(LoadShowcase().Checked) < showcaseMaxAge {
-		return
-	}
-	showcaseRunning = true
-	showcaseKickedAt = time.Now()
-	go func() {
-		_ = RefreshShowcase()
-		showcaseMu.Lock()
-		showcaseRunning = false
-		showcaseMu.Unlock()
-	}()
-}
-
-// RefreshShowcaseIfStale refreshes the cache when it is older than the panel
-// lets it get, and waits for the answer. For the monitor service, which has no
-// page view to start a refresh and runs its own loop to wait in.
+// RefreshShowcaseIfStale refreshes an expired cache for the monitor service.
 func RefreshShowcaseIfStale() error {
 	if ShowcaseURL == "" || time.Since(LoadShowcase().Checked) < showcaseMaxAge {
 		return nil

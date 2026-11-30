@@ -16,9 +16,9 @@ import (
 
 // The showcase, once a week in the bot.
 //
-// The same image and link the panel's overview shows (see manage/showcase.go)
-// are sent to every admin of the bot on Friday, as the image with its link as
-// a button under it. Friday in Tehran, from noon: the people reading this bot
+// The published image and link (see manage/showcase.go) are sent to every
+// admin on Friday, with the link as a button underneath.
+// Friday in Tehran, from noon: the people reading this bot
 // keep that week, and a message at three in the morning is one nobody sees.
 // A Friday the monitor was not running for is skipped rather than made up on
 // Saturday — a weekly message that turns up on the wrong day is a message out
