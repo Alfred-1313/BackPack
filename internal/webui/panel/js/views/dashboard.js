@@ -9,7 +9,7 @@
 
 import { $, delegate, esc } from '../lib/dom.js';
 import { isUp, stateLabel, stateTone, serviceDown } from '../lib/tstate.js';
-import { bytes, speed, kindLabel, flag } from '../lib/format.js';
+import { bytes, speed, kindLabel, flag, addressParts } from '../lib/format.js';
 import * as store from '../store.js';
 import * as api from '../api.js';
 import { toast, oops, onFix } from '../ui/toast.js';
@@ -218,7 +218,9 @@ function card(t, idx) {
   const ports = String(t.ports || '').split(',')
     .map(p => p.trim()).filter(Boolean)
     .map(p => p.split('=')[0]).join(', ');
-  const [ip, port] = String(t.addr || '').split(':');
+  const endpoint = addressParts(t.addr);
+  const ip = t.peerIP || endpoint.host;
+  const port = t.tunnelPort || endpoint.port;
 
   const series = seriesOf(t);
   const st = statsOf(series.map(p => p.v));
@@ -238,7 +240,7 @@ ${field(t, idx)}
            always say about the far end is where it is, which is more use than
            a line saying nothing. -->
       <small>${esc([t.peerLocation, t.peerISP].filter(Boolean).join(' · ')
-                || (t.addr || '').split(':')[0] || '—')}</small>
+                || ip || '—')}</small>
     </div>
     ${st ? `<div class="vw" role="group" aria-label="Chart shape">
       <button data-view="curve" class="${view === 'curve' ? 'on' : ''}" title="Line">${VIEW.curve}</button>
@@ -442,7 +444,7 @@ function paintReading(el, t) {
 /* Keep readings and chart changes out of the card's structural signature. */
 function cardSig(t) {
   return JSON.stringify([
-    t.state, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.addr, t.ports,
+    t.state, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.addr, t.peerIP, t.ports,
     t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort,
     t.preset, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, seriesOf(t).length >= 2,
   ]);

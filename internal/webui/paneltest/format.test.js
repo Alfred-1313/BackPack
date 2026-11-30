@@ -14,7 +14,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bytes, speed, pct, ping, ago, clock, kindLabel, flag } from '../panel/js/lib/format.js';
+import { bytes, speed, pct, ping, ago, clock, kindLabel, flag, addressParts } from '../panel/js/lib/format.js';
 
 test('bytes moves up a unit exactly at the boundary', () => {
   assert.equal(bytes(0), '0 B');
@@ -90,4 +90,15 @@ test('flag renders a two-letter country code as text and nothing else', () => {
   assert.equal(flag(''), '');
   assert.equal(flag('xyz'), '');
   assert.equal(flag(undefined), '');
+});
+
+test('endpoint formatting preserves IPv6 and keeps the tunnel port separate', () => {
+  for (const [addr, host, port] of [
+    [':1824', '', '1824'],
+    ['135.181.92.166:1824', '135.181.92.166', '1824'],
+    ['[2001:db8::1]:443', '2001:db8::1', '443'],
+    ['2001:db8::1', '2001:db8::1', ''],
+    ['[::ffff:135.181.92.166]:60414', '::ffff:135.181.92.166', '60414'],
+    ['', '', ''],
+  ]) assert.deepEqual(addressParts(addr), { host, port });
 });

@@ -61,3 +61,16 @@ func TestTheSocketFilterWorksAgainstRealSockets(t *testing.T) {
 		t.Fatal("ss with the port filter failed — the filter syntax is not accepted here")
 	}
 }
+
+func TestPeerHostPreservesIPv6AndNormalizesMappedIPv4(t *testing.T) {
+	for _, tc := range []struct{ peer, host string }{
+		{"135.181.92.166:60414", "135.181.92.166"},
+		{"[::ffff:135.181.92.166]:60414", "135.181.92.166"},
+		{"[2001:db8::1]:60414", "2001:db8::1"},
+		{"2001:db8::1", "2001:db8::1"}, {"", ""},
+	} {
+		if got := peerHost(tc.peer); got != tc.host {
+			t.Errorf("peerHost(%q)=%q want %q", tc.peer, got, tc.host)
+		}
+	}
+}

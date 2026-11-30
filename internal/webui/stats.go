@@ -38,9 +38,11 @@ type TunnelInfo struct {
 	// has to learn about every new tunnel kind, and the place nobody remembers
 	// to update. "l3/pck" on a card was the symptom: an internal name, leaking
 	// out because there was one field where there are two facts.
-	Direction    string  `json:"direction"`
-	Carrier      string  `json:"carrier"`
-	Addr         string  `json:"addr"`
+	Direction string `json:"direction"`
+	Carrier   string `json:"carrier"`
+	Addr      string `json:"addr"`
+	// PeerIP is the observed or resolved far end; Addr remains the configured endpoint.
+	PeerIP       string  `json:"peerIP,omitempty"`
 	Ports        string  `json:"ports"`
 	MTProxy      bool    `json:"mtproxy,omitempty"`
 	MTProxyBytes *uint64 `json:"mtproxyBytes,omitempty"`
@@ -262,6 +264,9 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 	// own config, or has to detect whoever connected to it. A reverse
 	// server listens and a reverse client dials; a direct tunnel has
 	// the same split, with Iran on the dialling side. See DialsOut.
+	if snapErr == nil && h.Active && time.Since(snap.Taken) <= 90*time.Second && (snap.Connected == nil || *snap.Connected) {
+		info.PeerIP = peerHost(snap.Peer)
+	}
 	if t.UsesExternalHelper() {
 		info.State = h.State
 	} else if !manage.DialsOut(t) {
@@ -409,6 +414,8 @@ func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair m
 
 // locate fills in where an address is, when the geo lookup knows.
 func locate(info *TunnelInfo, ip string) {
+	info.PeerIP = peerHost(ip)
+	ip = info.PeerIP
 	// Never waits on the network: the providers are asked in the background
 	// and the card fills in on a later poll. See geo.Peek.
 	if g := geo.Peek(ip); g != nil {
@@ -589,9 +596,13 @@ func peerHost(peer string) string {
 	if peer == "" {
 		return ""
 	}
-	host, _, err := net.SplitHostPort(peer)
-	if err != nil {
-		return peer
+	host := peer
+	if h, _, err := net.SplitHostPort(peer); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.String()
 	}
 	return host
 }
