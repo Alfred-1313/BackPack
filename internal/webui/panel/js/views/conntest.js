@@ -158,11 +158,6 @@ function startPane(v) {
       <div class="tl-seg" id="ctPreset">${PRESETS.map(p =>
         `<button type="button" data-p="${p.v}" class="${p.v === preset ? 'on' : ''}">
            ${p.label}<small>${p.note}</small></button>`).join('')}</div></div>
-    <label class="tl-f ct-field" id="ctDaggerField" ${scope === 'spoof' ? 'hidden' : ''}><span>DaggerConnect license PSK (optional)</span>
-      <input id="ctDaggerLicense" type="password" maxlength="4096" autocomplete="off" spellcheck="false"
-        aria-describedby="ctDaggerLicenseHint">
-      <small id="ctDaggerLicenseHint">Leave blank to use DaggerConnect Free when installed.</small>
-    </label>
     ${v.root ? '' : `<div class="tl-note wr">Run as root to include Direct, Spoof, and PCK.</div>`}
     <span class="sp"></span>
     <button class="tl-btn solid ct-go" id="ctStart">${ICON.play}Start the test</button>
@@ -450,7 +445,7 @@ export function connTestView(ctx) {
       return;
     }
     leftSig = sig;
-    const keep = ['ctHost','ctIPv4','ctIPv6','ctDaggerLicense'].map(id => [id, $('#' + id, left)?.value]);
+    const keep = ['ctHost','ctIPv4','ctIPv6'].map(id => [id, $('#' + id, left)?.value]);
     let html;
     if (fresh || st === 'idle') html = startPane(v);
     else if (st === 'starting' || st === 'waiting') html = waitPane(v);
@@ -645,7 +640,7 @@ export function connTestView(ctx) {
           const choices = group.querySelector('details');
           if (!group.hidden && choices) choices.open = true;
         }
-        $('#ctMeasurementField', view).hidden = $('#ctDaggerField', view).hidden = scope === 'spoof';
+        $('#ctMeasurementField', view).hidden = scope === 'spoof';
         $('#ctSpoofNote', view).hidden = scope !== 'spoof';
       }
       return;
@@ -681,7 +676,6 @@ export function connTestView(ctx) {
       const host = $('#ctHost', view)?.value.trim();
       const ipv4 = $('#ctIPv4',view)?.value.trim() || '';
       const ipv6 = $('#ctIPv6',view)?.value.trim() || '';
-      const daggerLicense = scope === 'spoof' ? '' : $('#ctDaggerLicense',view)?.value.trim() || '';
       const protocols = {};
       for (const kind of protocolKinds) {
         const group = protocolGroup(kind).querySelector('details');
@@ -702,7 +696,7 @@ export function connTestView(ctx) {
       b.innerHTML = `${ICON.play}Starting…`;
       pollGeneration++;
       try {
-        const v = await api.connTestStart({ host, preset, path: pathMode, ipv4, ipv6, daggerLicense,
+        const v = await api.connTestStart({ host, preset, path: pathMode, ipv4, ipv6,
           scope, measurement: scope === 'spoof' ? 'latency' : measurement, ...protocols });
         pollGeneration++;
         if (alive) {
