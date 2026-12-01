@@ -145,6 +145,7 @@ func connTestIranMenu() {
 	fmt.Println(tui.Color(tui.Bold+tui.White, link))
 	tui.Warn("Leave this test open while connecting the other server. Ctrl+C stops all paths.")
 	board := &ctPathBoard{}
+	defer board.abandon()
 	paths := suite.Run(ctx, func(paths []ConnTestPath) {
 		for i, p := range paths {
 			board.update(i, p)
@@ -195,7 +196,8 @@ func RunConnTestKharejTUI(raw string) bool {
 		ctx, stop := connTestContext()
 		defer stop()
 		board := &ctPathBoard{}
-		paths, err := runConnTestSuiteKharej(ctx, a.Routes, os.Stdout, board.update)
+		defer board.abandon()
+		paths, err := runConnTestSuiteKharej(ctx, a.Routes, board, board.update)
 		board.abandon()
 		ctSuiteSummary(os.Stdout, paths)
 		if err != nil {
@@ -213,23 +215,13 @@ func RunConnTestKharejTUI(raw string) bool {
 		title = a.Host
 	}
 	ctMenuStage(os.Stdout, "1", "Connecting to Iran", "Fetching the test settings and starting this side's tunnels.")
-	var board *ctBoard
-	results, best, err := RunConnTestKharej(ctx, raw, os.Stdout, func(rows []ConnTestResult) {
-		if board == nil {
-			fmt.Println()
-			board = newCTBoard(os.Stdout, title)
-		}
-		board.setAll(rows)
-	})
+	board := newCTBoard(os.Stdout, title)
+	defer board.stopDrawing()
+	results, best, err := RunConnTestKharej(ctx, raw, board, board.setAll)
 	if err != nil {
-		if board != nil {
-			board.abandon()
-		}
+		board.abandon()
 		tui.Error(err.Error())
 		return false
-	}
-	if board == nil {
-		board = newCTBoard(os.Stdout, title)
 	}
 	board.finish(results, best)
 	return true

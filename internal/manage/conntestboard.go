@@ -5,7 +5,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -15,7 +14,6 @@ import (
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
-	"github.com/backpack/backpack/internal/tui"
 	"golang.org/x/sys/unix"
 )
 
@@ -312,41 +310,103 @@ func ctGroups(results []ConnTestResult) [][]ConnTestResult {
 
 // ctBoard draws the live table and keeps it current.
 type ctBoard struct {
-	out   io.Writer
-	title string
-	tty   bool
-
-	mu    sync.Mutex
-	rows  []ConnTestResult
-	shown []string
-	stop  chan struct{}
-	done  chan struct{}
+	out      io.Writer
+	title    string
+	tty      bool
+	mu       sync.Mutex
+	renderMu sync.Mutex
+	rows     []ConnTestResult
+	notes    []string
+	pending  string
+	started  time.Time
+	closed   bool
+	shown    []string
+	stop     chan struct{}
+	done     chan struct{}
+	stopOnce sync.Once
 }
 
-// newCTBoard starts a board under title. On a terminal it redraws changed
-// rows in place a few times a second; anywhere else it prints only the
-// verdict.
 func newCTBoard(out io.Writer, title string) *ctBoard {
-	b := &ctBoard{out: out, title: title, tty: ctIsTerminal(out),
-		stop: make(chan struct{}), done: make(chan struct{})}
+	b := &ctBoard{out: out, title: title, tty: ctIsTerminal(out), started: time.Now(), stop: make(chan struct{}), done: make(chan struct{})}
 	go b.loop()
 	return b
 }
 
 func ctIsTerminal(w io.Writer) bool {
 	f, ok := w.(*os.File)
-	if !ok {
+	if !ok || os.Getenv("TERM") == "dumb" {
 		return false
 	}
-	st, err := f.Stat()
-	return err == nil && st.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb"
+	_, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
+	return err == nil
 }
 
-// setAll replaces every row, for the kharej, which is sent them together.
+// All setup/worker output is routed through the board. Nothing can print into
+// the live table; redirected output stays a plain, chronological transcript.
+func (b *ctBoard) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	b.pending += string(p)
+	for {
+		line, rest, ok := strings.Cut(b.pending, "\n")
+		if !ok {
+			break
+		}
+		b.pending = rest
+		b.noteLocked(line)
+	}
+	if len(b.pending) > 4096 {
+		b.noteLocked(b.pending)
+		b.pending = ""
+	}
+	live := b.tty && !b.closed
+	b.mu.Unlock()
+	if !live {
+		b.renderMu.Lock()
+		_, err := io.WriteString(b.out, ansiEscape.ReplaceAllString(string(p), ""))
+		b.renderMu.Unlock()
+		if err != nil {
+			return 0, err
+		}
+	}
+	return len(p), nil
+}
+
+func (b *ctBoard) noteLocked(text string) {
+	text = ctTerminalClip(strings.TrimSpace(text), 512)
+	if text == "" || len(b.notes) > 0 && b.notes[len(b.notes)-1] == text {
+		return
+	}
+	b.notes = append(b.notes, text)
+	if len(b.notes) > 4 {
+		b.notes = append([]string(nil), b.notes[len(b.notes)-4:]...)
+	}
+}
+
+func (b *ctBoard) configureTest(link ConnTestLink) {
+	mode := "Ping + bandwidth"
+	if link.LatencyOnly {
+		mode = "Ping only"
+	}
+	b.setTitle(ctFamily(link.Host) + " / " + link.Host + " / " + titleWord(link.Preset) + " / " + mode)
+}
+
+func (b *ctBoard) setTitle(title string) { b.mu.Lock(); b.title = title; b.mu.Unlock() }
+
 func (b *ctBoard) setAll(rows []ConnTestResult) {
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	old := make(map[string]ConnTestResult, len(b.rows))
+	for _, r := range b.rows {
+		old[r.Kind+"/"+r.Transport] = r
+	}
+	for _, r := range rows {
+		previous := old[r.Kind+"/"+r.Transport]
+		if r.Detail != "" && (r.Failure != "" || r.Status == ctDown || r.Status == ctSkipped) &&
+			(previous.Detail != r.Detail || previous.Status != r.Status) {
+			b.noteLocked(ctKind(r.Kind) + " / " + ctName(r.Transport) + ": " + r.Detail)
+		}
+	}
 	b.rows = append([]ConnTestResult(nil), rows...)
-	b.mu.Unlock()
 }
 
 func (b *ctBoard) loop() {
@@ -365,79 +425,38 @@ func (b *ctBoard) loop() {
 	}
 }
 
+func (b *ctBoard) dimensions() (int, int) {
+	if f, ok := b.out.(*os.File); ok {
+		if size, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ); err == nil && size.Row > 0 && size.Col > 0 {
+			return int(size.Col), int(size.Row)
+		}
+	}
+	return 100, 24
+}
+
 func (b *ctBoard) lines() []string {
+	width, height := b.dimensions()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(b.rows) == 0 {
-		return nil
+	var elapsed time.Duration
+	if !b.started.IsZero() {
+		elapsed = time.Since(b.started)
 	}
-	out := []string{"CONNECTION TEST — " + b.title, ctRule(), ctTableHeader("PROGRESS")}
-	for _, kind := range ctTestKinds {
-		rows := ctStageRows(b.rows, kind)
-		if len(rows) == 0 {
-			continue
-		}
-		out = append(out, strings.ToUpper(kind))
-		for _, r := range rows {
-			out = append(out, ctRow(r))
-		}
-	}
-	return append(out, ctRule())
+	return ctTerminalFrame(b.title, b.rows, b.notes, elapsed, width, height)
 }
 
-func ctBoardWindow(lines []string, height, width int) []string {
-	if height < 2 || width < 2 {
-		return nil
-	}
-	if len(lines) >= height {
-		var groups [][]string
-		for _, line := range lines[3 : len(lines)-1] {
-			if slices.Contains(ctTestKinds[:], strings.ToLower(line)) {
-				groups = append(groups, []string{line})
-			} else if len(groups) > 0 {
-				groups[len(groups)-1] = append(groups[len(groups)-1], line)
-			}
-		}
-		shown := append([]string(nil), lines[:min(3, height-2)]...)
-		if budget := height - len(shown) - len(groups) - 2; budget > 0 && len(groups) > 0 {
-			counts := make([]int, len(groups))
-			for i := 0; budget > 0; i++ {
-				group := i % len(groups)
-				if counts[group] < len(groups[group])-1 {
-					counts[group]++
-					budget--
-				}
-			}
-			for i, group := range groups {
-				shown = append(shown, group[:counts[i]+1]...)
-			}
-		}
-		lines = append(shown, "Full results below when the test ends")
-	}
-	for i, line := range lines {
-		if r := []rune(line); len(r) >= width {
-			lines[i] = string(r[:width-2]) + "…"
-		}
-	}
-	return lines
-}
-
-// The terminal's alternate screen keeps live changes out of its scrollback.
 func (b *ctBoard) draw() {
 	lines := b.lines()
-	if f, ok := b.out.(*os.File); ok {
-		size, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
-		if err != nil || len(lines) == 0 {
-			return
-		}
-		lines = ctBoardWindow(lines, int(size.Row), int(size.Col))
-	}
 	if len(lines) == 0 {
 		return
 	}
-	for i, line := range lines {
-		lines[i] = ctColorFailure(line)
+	if os.Getenv("NO_COLOR") == "" {
+		for i := range lines {
+			lines[i] = ctTerminalColor(lines[i])
+		}
 	}
+	b.renderMu.Lock()
+	defer b.renderMu.Unlock()
 	var w strings.Builder
 	if len(b.shown) == 0 {
 		w.WriteString("\033[?1049h\033[?25l")
@@ -446,11 +465,10 @@ func (b *ctBoard) draw() {
 		w.WriteString("\033[H\033[J")
 		w.WriteString(strings.Join(lines, "\n"))
 	} else {
-		for i, l := range lines {
-			if l == b.shown[i] {
-				continue
+		for i, line := range lines {
+			if line != b.shown[i] {
+				fmt.Fprintf(&w, "\033[%d;1H\033[2K%s", i+1, line)
 			}
-			fmt.Fprintf(&w, "\033[%d;1H\033[2K%s", i+1, l)
 		}
 	}
 	b.shown = lines
@@ -459,39 +477,69 @@ func (b *ctBoard) draw() {
 	}
 }
 
-// finish stops the live drawing and sets the verdict out in its place, and
-// the recommendation under it.
 func (b *ctBoard) finish(results []ConnTestResult, best ConnTestBest) {
 	b.stopDrawing()
-	var w strings.Builder
-	w.WriteString("CONNECTION TEST — " + b.title + "\n" + ctRule() + "\n\n")
-	table := ConnTestTable(results)
+	width, _ := b.dimensions()
+	b.mu.Lock()
+	title := b.title
+	notes := append([]string(nil), b.notes...)
+	b.mu.Unlock()
+	var text string
 	if b.tty {
-		table = ctColorFailure(table)
+		text = ctTerminalReport(title, results, best, width, notes...)
+		if os.Getenv("NO_COLOR") == "" {
+			text = ctTerminalColor(text)
+		}
+	} else {
+		text = "CONNECTION TEST / " + title + "\n" + ctRule() + "\n\n" + ConnTestTable(results) + "\n" + ConnTestBestTable(best)
 	}
-	w.WriteString(table)
-	w.WriteString("\n" + ConnTestBestTable(best))
-	_, _ = io.WriteString(b.out, w.String())
-}
-
-func ctColorFailure(text string) string {
-	for _, status := range []string{"Timeout", "Setup failed"} {
-		text = strings.ReplaceAll(text, "  "+status+"  ", "  "+tui.Color(tui.Red, status)+"  ")
-	}
-	return text
+	b.renderMu.Lock()
+	defer b.renderMu.Unlock()
+	_, _ = io.WriteString(b.out, text)
 }
 
 func (b *ctBoard) abandon() {
 	b.stopDrawing()
-	if lines := b.lines(); len(lines) > 0 {
-		_, _ = io.WriteString(b.out, strings.Join(lines, "\n")+"\n")
+	b.mu.Lock()
+	rows := append([]ConnTestResult(nil), b.rows...)
+	title := b.title
+	notes := append([]string(nil), b.notes...)
+	b.mu.Unlock()
+	if len(rows) == 0 && len(notes) == 0 {
+		return
 	}
+	var text string
+	if len(rows) > 0 {
+		if b.tty {
+			width, _ := b.dimensions()
+			text = strings.Replace(ctTerminalReport(title, rows, ConnTestBest{}, width, notes...), "RESULTS /", "STOPPED /", 1)
+		} else {
+			text = ConnTestTable(rows)
+		}
+	} else {
+		text = strings.Join(notes, "\n") + "\n"
+	}
+	b.renderMu.Lock()
+	defer b.renderMu.Unlock()
+	_, _ = io.WriteString(b.out, text)
 }
 
 func (b *ctBoard) stopDrawing() {
-	close(b.stop)
-	<-b.done
+	if b.stop != nil {
+		b.stopOnce.Do(func() { close(b.stop) })
+		<-b.done
+	}
+	b.mu.Lock()
+	if b.pending != "" {
+		b.noteLocked(b.pending)
+		b.pending = ""
+	}
+	b.closed = true
+	b.mu.Unlock()
+	b.renderMu.Lock()
+	defer b.renderMu.Unlock()
 	if len(b.shown) > 0 {
 		_, _ = io.WriteString(b.out, "\033[?25h\033[?1049l")
+		b.shown = nil
 	}
 }

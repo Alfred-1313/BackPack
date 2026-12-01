@@ -90,10 +90,10 @@ func TestTheLiveTableRewritesOnlyWhatChanged(t *testing.T) {
 	b.set(0, ConnTestResult{Kind: "reverse", Transport: "tcp", Status: ctTesting, Total: 60})
 	b.set(1, ConnTestResult{Kind: "direct", Transport: "pck", Status: ctTesting, Phase: ctPhaseStageQueued, Total: 60})
 	b.draw()
-	if !strings.Contains(out.String(), "CONNECTION TEST — 1.2.3.4") {
+	if !strings.Contains(out.String(), "BackPack / Connection Test") || !strings.Contains(out.String(), "1.2.3.4") {
 		t.Fatalf("first draw: %q", out.String())
 	}
-	if !strings.Contains(out.String(), "DIRECT\nDirect") {
+	if !strings.Contains(out.String(), "PCK") || !strings.Contains(out.String(), "Waiting") {
 		t.Fatalf("waiting row missing: %q", out.String())
 	}
 	out.Reset()
@@ -117,30 +117,27 @@ func TestConnTestBoardKeepsEveryRowVisible(t *testing.T) {
 		{Kind: "reverse", Transport: "reality", Status: ctSkipped},
 	})
 	board := strings.Join(b.lines(), "\n")
-	reverse := strings.Index(board, "REVERSE\n")
-	direct := strings.Index(board, "DIRECT\n")
-	spoof := strings.Index(board, "SPOOF\n")
-	if reverse < 0 || direct <= reverse || spoof <= direct || !strings.Contains(board, "22/60") ||
-		!strings.Contains(board, "REALITY") || !strings.Contains(board, "Kharej→Iran") {
+	if strings.Index(board, "TCP") > strings.Index(board, "GRE") ||
+		strings.Index(board, "GRE") > strings.Index(board, "Kharej") ||
+		!strings.Contains(board, "22/60") || !strings.Contains(board, "REALITY") {
 		t.Fatalf("wrong live table:\n%s", board)
 	}
+
 }
 
 func TestConnTestBoardFitsShortTerminalsWithoutLosingGroups(t *testing.T) {
-	board := &ctBoard{title: "1.2.3.4"}
+	var rows []ConnTestResult
 	for _, kind := range ctTestKinds {
 		for range 8 {
-			board.rows = append(board.rows, ConnTestResult{Kind: kind, Transport: "tcp", Status: ctTesting, Total: 60})
+			rows = append(rows, ConnTestResult{Kind: kind, Transport: "tcp", Status: ctTesting, Total: 60})
 		}
 	}
-	window := ctBoardWindow(board.lines(), 12, 52)
+	window := ctTerminalFrame("1.2.3.4", rows, nil, 0, 52, 12)
 	if len(window) >= 12 {
 		t.Fatalf("board does not fit: %d lines", len(window))
 	}
-	for _, kind := range ctTestKinds {
-		if !strings.Contains(strings.Join(window, "\n"), strings.ToUpper(kind)+"\n"+ctKind(kind)) {
-			t.Errorf("missing %s in %q", kind, window)
-		}
+	if !strings.Contains(strings.Join(window, "\n"), "Page 1/") {
+		t.Fatal("long list has no page indicator")
 	}
 	for _, line := range window {
 		if utf8.RuneCountInString(line) >= 52 {

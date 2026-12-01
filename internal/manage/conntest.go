@@ -2739,6 +2739,9 @@ func RunConnTestKharej(ctx context.Context, raw string, out io.Writer, live func
 }
 
 func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer, live func([]ConnTestResult)) ([]ConnTestResult, ConnTestBest, error) {
+	if display, ok := out.(interface{ configureTest(ConnTestLink) }); ok {
+		display.configureTest(link)
+	}
 	until := time.Unix(link.Until, 0)
 	if time.Now().After(until) {
 		return nil, ConnTestBest{}, fmt.Errorf("this test link has expired — start a new test on the Iran server")
@@ -2786,6 +2789,7 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 		if err := context.Cause(ctx); err != nil {
 			return nil, ConnTestBest{}, err
 		}
+		fmt.Fprintf(out, "Setting up %s / %s...\n", ctKind(c.Kind), ctName(c.Tr))
 		name := c.Name
 		caseOf[name] = c.Kind + "/" + c.Tr
 		var body string
