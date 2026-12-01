@@ -112,3 +112,7 @@ body[data-t="light"]{background:#f2f2f2;color:#0a0a0a;
   .dlg .bar2 .segs{flex:1 1 100%!important}
   .dlg .bar2 .segs button{flex:1}
 }
+
+.dlg .ln .lv.debug{color:var(--mu);font-weight:500}
+.dlg .live:not(.on) i{background:var(--dim);animation:none}
+.dlg .jump:not([hidden]){display:inline-flex}

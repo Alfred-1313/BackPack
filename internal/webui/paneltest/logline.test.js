@@ -39,3 +39,31 @@ test('journal notes pass through untouched', () => {
   assert.equal(r.when, '');
   assert.equal(r.msg, '-- No entries --');
 });
+
+test('debug and trace remain available to the Debug filter', () => {
+  for (const line of [
+    '01-Dec 12:00:01 [DEBUG] heartbeat received',
+    '01-Dec 12:00:01 [TRACE] stream closed',
+    '\x1b[34m2026/12/01 12:00:01.123456 [Debug] outbound connected\x1b[0m',
+    '2026-12-01T12:00:01Z DEBUG peer connected',
+    'time="2026-12-01T12:00:01Z" level=debug msg="peer connected"',
+    '{"level":"debug","time":"2026-12-01T12:00:01Z","msg":"peer connected"}',
+  ]) assert.equal(parseLine(line).lv, 'debug', line);
+});
+
+test('the level emitted by each helper wins over words in the message', () => {
+  for (const [line, level] of [
+    ['2026/12/01 12:00:01 [Info] failed request was retried', 'info'],
+    ['2026-12-01 12:00:01.123 INFO recovered from error', 'info'],
+    ['+0330 2026-12-01 12:00:01 WARN connection reset', 'warn'],
+    ['level=error msg="dial timeout"', 'error'],
+    ['{"level":"info","msg":"previous error cleared"}', 'info'],
+  ]) assert.equal(parseLine(line).lv, level, line);
+});
+
+test('a helper ISO timestamp is not confused with journald metadata', () => {
+  const row = parseLine('2026-12-01T12:00:01.123Z INFO tunnel: recovered from an earlier error');
+  assert.equal(row.lv, 'info');
+  assert.equal(row.when, '12:00:01');
+  assert.equal(row.msg, 'tunnel: recovered from an earlier error');
+});

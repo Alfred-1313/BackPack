@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -32,5 +33,46 @@ func TestLogsAreReadWholeAndWithoutColour(t *testing.T) {
 	}
 	if !strings.Contains(out, "[INFO] control channel up") {
 		t.Errorf("the line was not kept: %q", out)
+	}
+}
+
+func TestLogsIncludeEveryManagedEngineUnit(t *testing.T) {
+	previous := journalctl
+	defer func() { journalctl = previous }()
+	var args []string
+	journalctl = func(got ...string) ([]byte, error) { args = got; return []byte("core log\n"), nil }
+	if got := readLogs("sample", 150); got != "core log\n" {
+		t.Fatal(got)
+	}
+	for _, unit := range []string{"backpack-sample.service", "backpack-omni-sample.service", "bp-gost-direct-sample.service"} {
+		if !contains(args, unit) {
+			t.Errorf("missing %s source: %v", unit, args)
+		}
+	}
+}
+
+func TestLogReadFailureIsNotPresentedAsAnIdleTunnel(t *testing.T) {
+	previous := journalctl
+	defer func() { journalctl = previous }()
+	journalctl = func(...string) ([]byte, error) { return []byte("permission denied"), errors.New("journal unavailable") }
+	text := readLogs("test", 150)
+	if !strings.Contains(text, "Could not read logs") || !strings.Contains(text, "journal unavailable") || !strings.Contains(text, "permission denied") {
+		t.Fatalf("lost read failure: %s", text)
+	}
+	journalctl = func(...string) ([]byte, error) { return []byte("-- No entries --\n"), nil }
+	text = readLogs("test", 150)
+	if !strings.Contains(text, "No journal entries yet") || strings.Contains(text, "Could not read") {
+		t.Fatalf("misreported idle core: %s", text)
+	}
+}
+
+func TestLogsRejectInvalidNamesBeforeAskingJournald(t *testing.T) {
+	previous := journalctl
+	defer func() { journalctl = previous }()
+	journalctl = func(...string) ([]byte, error) { t.Fatal("read journal for invalid name"); return nil, nil }
+	for _, name := range []string{"../other", "*", "name.service --system", ""} {
+		if got := Logs(name, 150); !strings.Contains(got, "Could not read logs") {
+			t.Fatalf("accepted %q: %s", name, got)
+		}
 	}
 }

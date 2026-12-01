@@ -216,6 +216,7 @@ function onKey(ev) {
 export function closeScreen() {
   if (!active) return;
   const { scrim } = active;
+  const sheet = document.querySelector('link[data-screen]');
   active = null;
   document.removeEventListener('keydown', onKey);
   scrim.classList.remove('on');
@@ -228,9 +229,11 @@ export function closeScreen() {
    * therefore tore the sheet out from under the screen that had just opened,
    * and since each screen's CSS is what gives .scrim and .dlg their layout, the
    * result was a dialog present in the page with no size and nothing visible. */
+  // A replacement sheet can still be loading before its dialog becomes active.
+  // Only remove the sheet that belonged to the screen being closed.
   setTimeout(() => {
     scrim.remove();
-    if (!active) dropCSS();
+    if (!active && document.querySelector('link[data-screen]') === sheet) dropCSS();
   }, 320);
 }
 

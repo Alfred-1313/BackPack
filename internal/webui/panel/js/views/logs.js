@@ -7,7 +7,7 @@ import { $, $$, el, esc, copyText } from '../lib/dom.js';
 import { flag, kindLabel } from '../lib/format.js';
 import * as api from '../api.js';
 import * as store from '../store.js';
-import { openScreen } from '../ui/screen.js';
+import { openScreen, closeScreen } from '../ui/screen.js';
 import { toast, oops } from '../ui/toast.js';
 import { go } from '../router.js';
 import { parseLine } from '../lib/logline.js';
@@ -26,7 +26,8 @@ function render(box, lines, level) {
         `<div class="ln ${r.lv}"><span class="t">${esc(r.when)}</span>` +
         `<span class="lv ${r.lv}">${r.lv}</span>` +
         `<span class="msg">${esc(r.msg)}</span></div>`).join('')
-    : `<div class="ln info"><span class="msg">Nothing at this level.</span></div>`;
+    : `<div class="ln info"><span class="msg">${level === 'debug' ? "No Debug entries in the available log. This filter does not change the tunnel's log level." : lines.length ? 'Nothing at this level.' : 'No journal entries yet.'}</span></div>`;
+  return rows.length;
 }
 
 /* Patterns worth explaining, and what to do about each.
@@ -141,6 +142,15 @@ export async function logsView(ctx) {
          So opening the screen threw before it had drawn anything, and the only
          sign was a toast. */
       let level = 'all', lines = [], follow = true, end = 'local', seenAt = 0;
+      let disposed = false, request = null, timer = null, readError = '';
+      box.replaceChildren();
+      const visibleLines = () => lines.filter(line => level === 'all' || parseLine(line).lv === level);
+      ctx.setTeardown(() => {
+        disposed = true;
+        request?.abort();
+        clearInterval(timer);
+        closeScreen();
+      });
 
       /* Three buttons share the .tool class, and only the first was bound.
        *
@@ -165,7 +175,7 @@ export async function logsView(ctx) {
       pauseBtn?.addEventListener('click', () => setFollow(!follow));
 
       const copyLog = async () => {
-        if (await copyText(lines.join('\n'))) toast('Log copied.');
+        if (await copyText(visibleLines().join('\n'))) toast('Log copied.');
         else toast('This browser would not copy it — use Download instead.', true);
       };
       const tools = $$('.tool', root);
@@ -175,7 +185,7 @@ export async function logsView(ctx) {
       /* Saved from what is on screen rather than fetched again: the lines here
          are the ones the operator is looking at, filter and all. */
       tools.find(b => /download/i.test(b.textContent))?.addEventListener('click', () => {
-        const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/plain' });
+        const blob = new Blob([visibleLines().join('\n') + '\n'], { type: 'text/plain' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -209,21 +219,44 @@ export async function logsView(ctx) {
 
       const countNote = root.querySelector('#count');
       const diagBox = root.querySelector('.diag');
-      const pull = async () => {
-        try {
-          const text = await api.logs(end === 'peer' ? name : name, end);
-          lines = String(text).split('\n').filter(Boolean);
-          render(box, lines, level);
-          diagnose(diagBox, text, t);
-          if (follow) { box.scrollTop = box.scrollHeight; seenAt = lines.length; }
+      const paintLog = () => {
+        if (readError) {
+          diagBox.hidden = true;
+          box.innerHTML = `<div class="ln error"><span class="lv error">error</span><span class="msg">${esc('Could not read logs: ' + readError)}</span></div>`;
+          if (countNote) countNote.textContent = 'Log read failed';
           paintJump();
-          if (countNote) {
-            countNote.textContent = `${lines.length} ${lines.length === 1 ? 'line' : 'lines'}`
-              + (follow ? ' · following' : ' · paused');
-          }
-        } catch (e) { oops(e); }
+          return;
+        }
+        const count = render(box, lines, level);
+        diagnose(diagBox, lines.join('\n'), t);
+        if (follow) { box.scrollTop = box.scrollHeight; seenAt = lines.length; }
+        paintJump();
+        if (countNote) countNote.textContent = `${count} ${level === 'all' ? '' : level + ' '}${count === 1 ? 'line' : 'lines'}`
+          + (follow ? ' \u00b7 following' : ' \u00b7 paused');
+      };
+      const pull = async (force = false) => {
+        if (disposed || request && !force) return;
+        request?.abort();
+        const pending = new AbortController();
+        request = pending;
+        const requestedEnd = end;
+        try {
+          const text = await api.logs(name, requestedEnd, pending.signal);
+          if (disposed || requestedEnd !== end || request !== pending) return;
+          readError = '';
+          lines = String(text).split('\n').filter(Boolean);
+          paintLog();
+        } catch (e) {
+          if (e.name === 'AbortError' || disposed || request !== pending) return;
+          lines = [];
+          readError = e.message;
+          paintLog();
+        } finally {
+          if (request === pending) request = null;
+        }
       };
       await pull();
+      if (disposed) return;
 
       /* Which end's log this is.
        *
@@ -250,11 +283,12 @@ export async function logsView(ctx) {
         const setEnd = which => {
           if (end === which) return;
           end = which;
+          readError = '';
           localB.classList.toggle('on', which === 'local');
           peerB.classList.toggle('on', which === 'peer');
           lines = [];
           box.innerHTML = `<div class="ln info"><span class="msg">Reading…</span></div>`;
-          pull();
+          pull(true);
         };
         localB.addEventListener('click', () => setEnd('local'));
         peerB.addEventListener('click', () => setEnd('peer'));
@@ -263,13 +297,11 @@ export async function logsView(ctx) {
       const segs = $$('.segs button', root);
       segs.forEach((b, i) => b.addEventListener('click', () => {
         segs.forEach(x => x.classList.toggle('on', x === b));
-        level = ['all', 'warn', 'error'][i] || 'all';
-        render(box, lines, level);
+        level = ['all', 'warn', 'error', 'debug'][i] || 'all';
+        paintLog();
       }));
 
-      const timer = setInterval(() => { if (!document.hidden) pull(); }, 3000);
-
-      ctx.setTeardown(() => { clearInterval(timer); close(); });
+      timer = setInterval(() => { if (!document.hidden) pull(); }, 3000);
     },
   }).catch(oops);
 

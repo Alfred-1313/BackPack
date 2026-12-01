@@ -110,12 +110,14 @@ func Run(configPath string, ctx context.Context) {
 	}
 
 	if cfg.Matrix.Present() {
+		logger.Infof("starting Matrix tunnel %q", tunnelNameFromPath(configPath))
 		if err := runMatrix(ctx, configPath, cfg.Matrix); err != nil {
 			logger.Fatalf("Matrix stopped: %v", err)
 		}
 		return
 	}
 	if cfg.Pengu.Present() {
+		logger.Infof("starting PenguTunnel %s %s tunnel %q", cfg.Pengu.Mode, cfg.Pengu.Side, tunnelNameFromPath(configPath))
 		if err := pengutunnel.Run(ctx, tunnelNameFromPath(configPath), cfg.Pengu); err != nil {
 			logger.Errorf("PenguTunnel stopped: %v", err)
 			if errors.Is(err, pengutunnel.ErrLicenseRejected) {
@@ -145,6 +147,7 @@ func Run(configPath string, ctx context.Context) {
 			}
 			return
 		}
+		logger.Infof("starting Backhaul %s %s tunnel %q", cfg.Backhaul.Mode, cfg.Backhaul.Role, tunnelNameFromPath(configPath))
 		if err := backhaulpremium.Run(ctx, tunnelNameFromPath(configPath), cfg.Backhaul); err != nil {
 			logger.Errorf("Backhaul stopped: %v", err)
 			if errors.Is(err, backhaulpremium.ErrLicenseRejected) {
@@ -156,6 +159,7 @@ func Run(configPath string, ctx context.Context) {
 	}
 
 	if cfg.Dagger.Present() {
+		logger.Infof("starting DaggerConnect %s %s tunnel %q", cfg.Dagger.Flavor, cfg.Dagger.Role, tunnelNameFromPath(configPath))
 		if err := daggerconnect.Run(ctx, tunnelNameFromPath(configPath), cfg.Dagger); err != nil {
 			logger.Errorf("DaggerConnect stopped: %v", err)
 			if failure, ok := err.(interface{ ExitCode() int }); ok && failure.ExitCode() == 78 {

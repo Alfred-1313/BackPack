@@ -220,14 +220,14 @@ export const linkTestRun = name =>
    end === 'peer' asks the managed server holding the other end. A tunnel is one
    thing in two places and its log is not: half of what went wrong is on the
    other machine, and reading it used to mean logging into it. */
-export const logs = async (name, end) => {
+export const logs = async (name, end, signal) => {
   const url = '/api/logs?name=' + encodeURIComponent(name) + (end === 'peer' ? '&end=peer' : '');
   // at(), like every other call here. It read the route directly and so asked
   // the root of the origin, which is the one address the panel does not answer
   // — every Logs button opened on "404 page not found", both ends of every
   // tunnel, and the viewer sat on "Reading" for a request that had already
   // failed.
-  const r = await fetch(at(url), { cache: 'no-store' });
+  const r = await fetch(at(url), { cache: 'no-store', signal });
   if (!r.ok) throw new Error(await r.text() || r.statusText);
   return r.text();
 };

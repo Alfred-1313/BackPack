@@ -27,6 +27,7 @@ const tunQueue = 64
 const tunMTU = 1400
 
 func Run(ctx context.Context, name string, c config.BackhaulConfig, log *logrus.Logger) error {
+	log.Infof("starting %s %s tunnel %q", c.Mode, c.Role, name)
 	creds, err := linkTLS(c)
 	if err != nil {
 		return err
@@ -67,8 +68,9 @@ func Run(ctx context.Context, name string, c config.BackhaulConfig, log *logrus.
 					return
 				}
 				defer remove()
+				defer logNativePeer(log, c.Mode, conn)()
 				serveStreams(ctx, session, log)
-			})
+			}, log)
 		})
 	}
 	workers.Wait()
@@ -184,6 +186,7 @@ func runMuxServer(ctx context.Context, c config.BackhaulConfig, t *tls.Config, l
 			return
 		}
 		defer remove()
+		defer logNativePeer(log, c.Mode, conn)()
 		select {
 		case <-ctx.Done():
 		case <-session.CloseChan():
@@ -259,6 +262,7 @@ func serveStreams(ctx context.Context, s *smux.Session, log *logrus.Logger) {
 				dial := net.Dialer{Timeout: 5 * time.Second}
 				conn, err := dial.DialContext(ctx, "tcp", target)
 				if err != nil {
+					log.Warnf("forwarded target %s is unavailable: %v", target, err)
 					stream.Write([]byte{0})
 					return
 				}
@@ -275,7 +279,8 @@ func serveStreams(ctx context.Context, s *smux.Session, log *logrus.Logger) {
 	}
 }
 
-func retryLane(ctx context.Context, c config.BackhaulConfig, endpoints []string, t *tls.Config, handle func(net.Conn)) {
+func retryLane(ctx context.Context, c config.BackhaulConfig, endpoints []string, t *tls.Config, handle func(net.Conn), logs ...*logrus.Logger) {
+	var lastWarning time.Time
 	for ctx.Err() == nil {
 		for _, addr := range endpoints {
 			if ctx.Err() != nil {
@@ -286,6 +291,10 @@ func retryLane(ctx context.Context, c config.BackhaulConfig, endpoints []string,
 				handle(conn)
 				conn.Close()
 				break
+			}
+			if ctx.Err() == nil && len(logs) != 0 && time.Since(lastWarning) >= 30*time.Second {
+				logs[0].Warnf("%s could not connect to %s: %v; retrying", c.Mode, addr, err)
+				lastWarning = time.Now()
 			}
 		}
 		timer := time.NewTimer(time.Second)
@@ -340,11 +349,12 @@ func runTUN(ctx context.Context, name string, c config.BackhaulConfig, t *tls.Co
 		defer one.Unlock()
 		metrics.ReportPeer(conn.RemoteAddr().String())
 		defer metrics.ClearPeer()
+		defer logNativePeer(log, c.Mode, conn)()
 		exchangePackets(ctx, conn, dev, outgoing, localIP, peerIP, mtu)
 	}
 	addr := strconv.Itoa(int(c.Port))
 	if c.Role == "client" {
-		retryLane(ctx, c, []string{net.JoinHostPort(c.IranHost, addr)}, t, handle)
+		retryLane(ctx, c, []string{net.JoinHostPort(c.IranHost, addr)}, t, handle, log)
 		return nil
 	}
 	forward, err := l3.NewForwarder(l3.Config{PeerIP: peerIP.String(), Ports: c.Ports}, log)
@@ -446,4 +456,12 @@ func exchangePackets(ctx context.Context, conn net.Conn, dev packetLink, output 
 		}
 		metrics.AddBytes(uint64(n), 0)
 	}
+}
+
+// Report lifecycle changes, not per-packet traffic. These native carriers used
+// to carry data silently, leaving only systemd messages in the Logs dialog.
+func logNativePeer(log *logrus.Logger, transport string, conn net.Conn) func() {
+	peer := conn.RemoteAddr().String()
+	log.Infof("%s peer connected: %s", transport, peer)
+	return func() { log.Infof("%s peer disconnected: %s", transport, peer) }
 }

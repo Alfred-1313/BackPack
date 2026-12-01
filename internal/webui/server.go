@@ -802,6 +802,11 @@ func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := core.CheckName(name); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	// ?end=peer asks for the other server's journal for the same tunnel.
 	//
 	// A tunnel is one thing in two places and its log is not. Half of what went

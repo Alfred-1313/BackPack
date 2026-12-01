@@ -7,12 +7,14 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/backpack/backpack/config"
 	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 )
 
 func TestNativeSplitHTTPAuthenticatesAndTransfersAcrossBothRequests(t *testing.T) {
@@ -126,8 +128,7 @@ func TestNativeBackhaulMuxReplacesOneLaneWithoutResettingOthers(t *testing.T) {
 			}
 			kh := ir
 			kh.Role, kh.Port, kh.Ports = "client", uint16(relay.Addr().(*net.TCPAddr).Port), nil
-			log := logrus.New()
-			log.SetOutput(io.Discard)
+			log, logHook := logtest.NewNullLogger()
 			stopped := make(chan error, 2)
 			go func() { stopped <- Run(ctx, "test", ir, log) }()
 			go func() { stopped <- Run(ctx, "test", kh, log) }()
@@ -143,6 +144,18 @@ func TestNativeBackhaulMuxReplacesOneLaneWithoutResettingOthers(t *testing.T) {
 						t.Error("native engine did not stop")
 					}
 				}
+				var connected, disconnected bool
+				for _, entry := range logHook.AllEntries() {
+					connected = connected || strings.Contains(entry.Message, "peer connected:")
+					disconnected = disconnected || strings.Contains(entry.Message, "peer disconnected:")
+					if strings.Contains(entry.Message, token) {
+						t.Error("tunnel token appeared in the log")
+					}
+				}
+				if !connected || !disconnected {
+					t.Errorf("%s lost connection lifecycle logs: connected=%v disconnected=%v", mode, connected, disconnected)
+				}
+
 			}()
 			addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(entry))
 			sockets := make([]net.Conn, 0, laneCount)
