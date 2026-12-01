@@ -107,6 +107,20 @@ func connTestIranMenu() {
 		tui.Error(err.Error())
 		return
 	}
+	if scope != "spoof" {
+		for {
+			raw, ok := tui.PromptOrEnd("Transports per batch (Enter for all at once): ")
+			if !ok {
+				return
+			}
+			n, err := ConnTestBatchSize(raw)
+			if err == nil {
+				options.BatchSize = n
+				break
+			}
+			tui.Error(err.Error())
+		}
+	}
 	hosts := ctChooseHosts()
 	if len(hosts) == 0 {
 		return
@@ -154,13 +168,17 @@ func connTestIranMenu() {
 		}
 	})
 	suite.Close()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || ConnTestPathsStopped(paths) {
 		for _, test := range suite.tests {
 			if test != nil {
 				ctDisplayCleanup(board, test.workspace)
 			}
 		}
-		board.stopped(ctStopReason(ctx, ctx.Err()))
+		reason := ctStopReason(ctx, ctx.Err())
+		if reason == "" {
+			reason = "Stopped from Kharej."
+		}
+		board.stopped(reason)
 	} else {
 		board.abandon()
 		ctSuiteSummary(os.Stdout, paths)
@@ -200,6 +218,24 @@ func ctChooseTransports(direction string, options []ConnTestTransport) ([]string
 
 // RunConnTestKharejTUI runs the kharej side and prints the verdict.
 func RunConnTestKharejTUI(raw string) bool {
+	if a, err := parseConnTestLink(raw); err == nil && a.Batch {
+		ctx, stop := connTestContext()
+		defer stop()
+		board := &ctPathBoard{}
+		defer board.abandon()
+		paths, err := runConnTestBatchesKharej(ctx, a, board, board.update)
+		if reason := ctStopReason(ctx, err); reason != "" {
+			board.stopped(reason)
+			return false
+		}
+		board.abandon()
+		ctSuiteSummary(os.Stdout, paths)
+		if err != nil {
+			tui.Error(err.Error())
+			return false
+		}
+		return true
+	}
 	if a, err := parseConnTestLink(raw); err == nil && len(a.Routes) > 0 {
 		ctx, stop := connTestContext()
 		defer stop()

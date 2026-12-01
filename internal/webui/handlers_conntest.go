@@ -61,17 +61,23 @@ type conntestRow struct {
 
 // conntestView is the whole state, as GET /api/conntest answers it.
 type conntestPath struct {
-	Host    string              `json:"host"`
-	Family  string              `json:"family"`
-	State   string              `json:"state"`
-	Error   string              `json:"error,omitempty"`
-	Kharej  string              `json:"kharej,omitempty"`
-	Rows    []conntestRow       `json:"rows,omitempty"`
-	Best    manage.ConnTestBest `json:"best"`
-	Started int64               `json:"started,omitempty"`
+	BatchSize int                 `json:"batchSize,omitempty"`
+	Batch     int                 `json:"batch,omitempty"`
+	Batches   int                 `json:"batches,omitempty"`
+	Host      string              `json:"host"`
+	Family    string              `json:"family"`
+	State     string              `json:"state"`
+	Error     string              `json:"error,omitempty"`
+	Kharej    string              `json:"kharej,omitempty"`
+	Rows      []conntestRow       `json:"rows,omitempty"`
+	Best      manage.ConnTestBest `json:"best"`
+	Started   int64               `json:"started,omitempty"`
 }
 
 type conntestView struct {
+	BatchSize      int                        `json:"batchSize,omitempty"`
+	Batch          int                        `json:"batch,omitempty"`
+	Batches        int                        `json:"batches,omitempty"`
 	Addresses      []manage.ConnTestAddress   `json:"addresses"`
 	DirectOptions  []manage.ConnTestTransport `json:"directOptions,omitempty"`
 	ReverseOptions []manage.ConnTestTransport `json:"reverseOptions,omitempty"`
@@ -187,7 +193,7 @@ func (v *conntestView) applyPaths(paths []manage.ConnTestPath, estimate time.Dur
 	active := -1
 	waiting := false
 	for i, p := range paths {
-		item := conntestPath{Host: p.Host, Family: p.Family, State: p.State, Error: p.Error, Kharej: p.Kharej, Best: p.Best, Started: p.Started}
+		item := conntestPath{Host: p.Host, Family: p.Family, State: p.State, Error: p.Error, Kharej: p.Kharej, Best: p.Best, Started: p.Started, BatchSize: p.BatchSize, Batch: p.Batch, Batches: p.Batches}
 		if v.State == ctStopping && (p.State == ctRunning || p.State == ctWaiting) {
 			item.State = ctStopping
 		}
@@ -203,6 +209,7 @@ func (v *conntestView) applyPaths(paths []manage.ConnTestPath, estimate time.Dur
 	if active >= 0 {
 		p := v.Paths[active]
 		v.Host, v.Kharej, v.Rows = p.Host, p.Kharej, append([]conntestRow(nil), p.Rows...)
+		v.BatchSize, v.Batch, v.Batches = p.BatchSize, p.Batch, p.Batches
 		if v.State == ctStopping {
 			return
 		}
@@ -241,7 +248,7 @@ func (c *conntestRunner) start(parent context.Context, hosts []string, scope str
 	if options.LatencyOnly {
 		measurement = "latency"
 	}
-	c.v = conntestView{State: ctStarting, Host: hosts[0], Preset: options.Preset, Scope: scope, Measurement: measurement, Started: time.Now().Unix()}
+	c.v = conntestView{State: ctStarting, Host: hosts[0], Preset: options.Preset, Scope: scope, Measurement: measurement, BatchSize: options.BatchSize, Started: time.Now().Unix()}
 	c.mu.Unlock()
 	options.Context = ctx
 	suite, link, err := manage.StartConnTestSuite(options, hosts)
@@ -283,6 +290,9 @@ func (c *conntestRunner) start(parent context.Context, hosts []string, scope str
 				break
 			}
 		}
+		if manage.ConnTestPathsStopped(paths) {
+			cancel()
+		}
 		c.finish(ctx, failure, recommendation)
 	}()
 	return nil
@@ -318,6 +328,11 @@ func (s *server) handleConnTest(w http.ResponseWriter, r *http.Request) {
 			scope := r.PostForm.Get("scope")
 			protocols := manage.ConnTestProtocols{Reverse: r.PostForm["reverse"], Direct: r.PostForm["direct"]}
 			options, err := manage.ConnTestSelection(scope, r.PostForm.Get("measurement"), protocols, os.Geteuid() == 0)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			options.BatchSize, err = manage.ConnTestBatchSize(r.PostForm.Get("batchSize"))
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return

@@ -123,7 +123,7 @@ func ctHasEchoCount(r ConnTestResult) bool {
 		return true
 	}
 	switch r.Phase {
-	case ctPhaseStageQueued, ctPhaseTransportQueued, ctPhaseStabilityReady, ctPhaseTransportSetup, ctPhaseTransportConnect,
+	case ctPhaseBatchQueued, ctPhaseStageQueued, ctPhaseTransportQueued, ctPhaseStabilityReady, ctPhaseTransportSetup, ctPhaseTransportConnect,
 		ctPhaseInitialEcho, ctPhaseEchoVerified, ctPhaseEchoRetry, ctPhaseTransportCleanup:
 		return false
 	}
@@ -132,6 +132,8 @@ func ctHasEchoCount(r ConnTestResult) bool {
 
 func ctStatusLabel(r ConnTestResult) string {
 	switch r.Phase {
+	case ctPhaseBatchQueued:
+		return "Batch queued"
 	case ctPhaseStageQueued:
 		return "Waiting"
 	case "speed":

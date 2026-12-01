@@ -120,7 +120,7 @@ func ctTerminalColumns(r *ConnTestResult, width int) string {
 	}
 }
 
-type ctTerminalCounts struct{ ready, setup, waiting, testing, speed, held, unstable, failed, skipped, done int }
+type ctTerminalCounts struct{ ready, setup, waiting, testing, speed, held, unstable, failed, skipped, done, queued int }
 
 func ctTerminalCount(rows []ConnTestResult) ctTerminalCounts {
 	var c ctTerminalCounts
@@ -144,6 +144,8 @@ func ctTerminalCount(rows []ConnTestResult) ctTerminalCounts {
 			c.failed++
 			c.ready++
 			c.done++
+		case r.Phase == ctPhaseBatchQueued:
+			c.queued++
 		case r.Phase == ctPhaseStabilityReady:
 			c.ready++
 			c.waiting++
@@ -172,6 +174,8 @@ func ctTerminalStage(c ctTerminalCounts, total int) string {
 		return "PING / STABILITY"
 	case c.waiting > 0:
 		return "READY / WAITING"
+	case c.queued > 0:
+		return "NEXT BATCH"
 	default:
 		return "RESULTS"
 	}

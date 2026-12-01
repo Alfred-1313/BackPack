@@ -167,6 +167,9 @@ func (b *ctPathBoard) update(i int, p ConnTestPath) {
 		b.board = newCTBoard(b.output(), p.Family+" / "+p.Host)
 		b.index = i
 	}
+	if p.Batches > 0 {
+		b.board.setTitle(fmt.Sprintf("%s / %s | Batch %d/%d | Up to %d together", p.Family, p.Host, p.Batch, p.Batches, p.BatchSize))
+	}
 	b.board.setAll(p.Rows)
 	if p.State == "done" {
 		b.board.finish(p.Rows, p.Best)

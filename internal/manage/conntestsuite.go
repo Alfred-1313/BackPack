@@ -22,14 +22,17 @@ var connTestPathCheckWait = 12 * time.Second
 // ConnTestPath keeps measurements and failures attached to the address actually
 // dialled. An unreachable coordinator is not a verdict about tunnel protocols.
 type ConnTestPath struct {
-	Host    string           `json:"host"`
-	Family  string           `json:"family"`
-	State   string           `json:"state"`
-	Error   string           `json:"error,omitempty"`
-	Kharej  string           `json:"kharej,omitempty"`
-	Rows    []ConnTestResult `json:"rows,omitempty"`
-	Best    ConnTestBest     `json:"best"`
-	Started int64            `json:"started,omitempty"`
+	BatchSize int              `json:"batchSize,omitempty"`
+	Batch     int              `json:"batch,omitempty"`
+	Batches   int              `json:"batches,omitempty"`
+	Host      string           `json:"host"`
+	Family    string           `json:"family"`
+	State     string           `json:"state"`
+	Error     string           `json:"error,omitempty"`
+	Kharej    string           `json:"kharej,omitempty"`
+	Rows      []ConnTestResult `json:"rows,omitempty"`
+	Best      ConnTestBest     `json:"best"`
+	Started   int64            `json:"started,omitempty"`
 }
 
 // ConnTestSuite owns one or two independent tests. Only the selected path's
@@ -37,6 +40,7 @@ type ConnTestPath struct {
 // other family. Coordinators stay available to report a failed route through
 // a working one, including when the first selected route is unreachable.
 type ConnTestSuite struct {
+	batch   *ctBatchSuite
 	mu      sync.Mutex
 	paths   []ConnTestPath
 	tests   []*ConnTestIran
@@ -54,6 +58,10 @@ func (s *ConnTestSuite) Paths() []ConnTestPath {
 }
 
 func (s *ConnTestSuite) Close() {
+	if s.batch != nil {
+		s.batch.close()
+		return
+	}
 	for _, test := range s.tests {
 		if test != nil {
 			test.Close()
@@ -129,6 +137,9 @@ func StartConnTestSuite(o ConnTestOptions, hosts []string) (*ConnTestSuite, stri
 			}
 		}
 	}
+	if o.BatchSize != 0 {
+		return startConnTestBatchedSuite(o, hosts)
+	}
 	s := &ConnTestSuite{changed: make(chan struct{}, 1), tests: make([]*ConnTestIran, len(hosts))}
 	routes := make([]connTestAddr, len(hosts))
 	until := time.Now().Add(connTestJoinWait + time.Duration(len(hosts))*ConnTestRunTime() + connTestSlack).Unix()
@@ -195,6 +206,9 @@ func (s *ConnTestSuite) markUnavailable(i int, reason string) bool {
 }
 
 func (s *ConnTestSuite) Run(ctx context.Context, progress func([]ConnTestPath)) []ConnTestPath {
+	if s.batch != nil {
+		return s.batch.run(ctx, progress)
+	}
 	stopWatcher := context.AfterFunc(ctx, s.signalStop)
 	defer stopWatcher()
 	var reportMu sync.Mutex
@@ -313,6 +327,17 @@ func (s *ConnTestSuite) signalStop() {
 			test.coord.stop()
 		}
 	}
+}
+
+// ConnTestPathsStopped distinguishes an operator/peer stop from a path with
+// a recorded preparation or cleanup error.
+func ConnTestPathsStopped(paths []ConnTestPath) bool {
+	for _, p := range paths {
+		if p.State == "stopped" && p.Error == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // ConnTestSuiteBest compares only paths whose tunnels passed the traffic

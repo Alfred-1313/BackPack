@@ -114,3 +114,22 @@ func TestConnectionTestSnapshotsOwnTheirPerPathRows(t *testing.T) {
 		t.Fatalf("snapshot modified a live path: %+v", got)
 	}
 }
+
+func TestConnectionTestBatchValidationAndProgress(t *testing.T) {
+	for _, raw := range []string{"-1", "129", "2.5", "x"} {
+		s := &server{}
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/api/conntest", strings.NewReader("action=start&scope=reverse&measurement=latency&batchSize="+raw))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		s.handleConnTest(w, r)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "transports per batch") || s.conntest.busy() {
+			t.Fatalf("invalid batch %q created a run: %d %s", raw, w.Code, w.Body)
+		}
+	}
+	v := conntestView{State: ctRunning}
+	p := manage.ConnTestPath{Host: "192.0.2.1", Family: "IPv4", State: ctRunning, Started: time.Now().Unix(), BatchSize: 2, Batch: 2, Batches: 4, Rows: []manage.ConnTestResult{{Transport: "gre", Phase: "batch-queued", Status: "testing"}}}
+	v.applyPaths([]manage.ConnTestPath{p}, time.Minute, true)
+	if v.Batch != 2 || v.Batches != 4 || v.BatchSize != 2 || v.Paths[0].Batch != 2 || len(v.Rows) != 1 || v.Rows[0].Phase != "batch-queued" {
+		t.Fatalf("batch progress missing: %+v", v)
+	}
+}

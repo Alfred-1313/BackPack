@@ -143,17 +143,19 @@ var connTestHelperBinary = func(tool string) (string, error) {
 // ConnTestLink is everything the kharej needs to build its end of every
 // tunnel under test, and to find the Iran side's coordinator.
 type ConnTestLink struct {
-	pairKey string // shared only by the copied link, never by ctConfig
-	V       int    `json:"v"`
-	Kind    string `json:"k"` // always connTestKind
-	ID      string `json:"id"`
-	Host    string `json:"h"`  // the Iran server's address
-	Coord   int    `json:"c"`  // the coordinator's port, TCP and UDP
-	Tok     string `json:"t"`  // the coordinator's secret
-	TCP     int    `json:"te"` // kharej: the TCP echo reverse tunnels forward to
-	UDP     int    `json:"ue"` // kharej: the UDP echo the udp transport forwards to
-	L3      int    `json:"le"` // kharej: the TCP echo on each direct tunnel's address
-	Until   int64  `json:"u"`  // unix seconds: the kharej stops by then whatever happens
+	SpoofDirections []string     `json:"spoofDirections,omitempty"`
+	Batch           *ctBatchInfo `json:"batch,omitempty"`
+	pairKey         string       // shared only by the copied link, never by ctConfig
+	V               int          `json:"v"`
+	Kind            string       `json:"k"` // always connTestKind
+	ID              string       `json:"id"`
+	Host            string       `json:"h"`  // the Iran server's address
+	Coord           int          `json:"c"`  // the coordinator's port, TCP and UDP
+	Tok             string       `json:"t"`  // the coordinator's secret
+	TCP             int          `json:"te"` // kharej: the TCP echo reverse tunnels forward to
+	UDP             int          `json:"ue"` // kharej: the UDP echo the udp transport forwards to
+	L3              int          `json:"le"` // kharej: the TCP echo on each direct tunnel's address
+	Until           int64        `json:"u"`  // unix seconds: the kharej stops by then whatever happens
 	// Preset is the performance preset every tunnel under test was built
 	// with, for the kharej's report; each case carries it too.
 	Preset string `json:"pr,omitempty"`
@@ -198,6 +200,9 @@ const (
 
 // Short is the link to copy.
 func (l ConnTestLink) Short() string {
+	if l.Batch != nil {
+		return ctBatchShort(l)
+	}
 	secret, _ := base64.RawURLEncoding.DecodeString(l.Tok)
 	b := []byte{connTestLinkVer, byte(l.Coord >> 8), byte(l.Coord)}
 	b = append(b, secret...)
@@ -221,6 +226,7 @@ func (l ConnTestLink) Short() string {
 
 // connTestAddr is what a copied link says: where to ask, and the secret.
 type connTestAddr struct {
+	Batch   bool `json:"-"`
 	Host    string
 	Coord   int
 	Tok     string
@@ -237,8 +243,11 @@ func parseConnTestLink(s string) (connTestAddr, error) {
 		return connTestAddr{}, fmt.Errorf("that is not a Backpack connection-test link — it begins with %s", connTestScheme)
 	}
 	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(s, connTestScheme))
-	if err != nil || len(b) <= connTestFixedLen || (b[0] != connTestLinkVer && b[0] != 2 && b[0] != 3) {
+	if err != nil || len(b) <= connTestFixedLen || (b[0] != connTestLinkVer && b[0] != 2 && b[0] != 3 && b[0] != 4) {
 		return connTestAddr{}, fmt.Errorf("the test link is damaged or cut short — copy all of it again")
+	}
+	if b[0] == 4 {
+		return ctParseBatchAddr(b)
 	}
 	if b[0] == 2 {
 		return ctParseSuiteLink(b[1:])
@@ -485,6 +494,8 @@ type ConnTestIran struct {
 
 // ConnTestOptions are what the Iran operator answers.
 type ConnTestOptions struct {
+	BatchSize  int             // zero tests all selected transports together
+	batchCases map[string]bool // exact cases for one scheduled group
 	// A suite reserves ports across paths while child listeners are starting.
 	ports     map[int]bool
 	scope     string
@@ -747,6 +758,12 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 		s.link.SpoofK = ctPickPort(used, false)
 		s.link.SpoofI = ctPickPort(used, true)
 		for _, dir := range []string{ctSpoofToKharej, ctSpoofToIran} {
+			if o.batchCases != nil {
+				if !o.batchCases["spoof/"+dir] {
+					continue
+				}
+				s.link.SpoofDirections = append(s.link.SpoofDirections, dir)
+			}
 			c := &connTestCase{kind: "spoof", tr: dir}
 			if ctFamily(host) == "IPv6" {
 				c.skip = "IP spoofing uses IPv4 packets; IPv6 is not supported"
@@ -1615,6 +1632,8 @@ func ctArrivedFrom(results []spooftest.Result, ip net.IP) int {
 // ctKharejSpoof is the kharej's half of the spoofing check: it counts the Iran
 // server's probes and reports the count, and sends its own.
 func ctKharejSpoof(ctx context.Context, link ConnTestLink, root bool) {
+	receives := len(link.SpoofDirections) == 0 || slices.Contains(link.SpoofDirections, ctSpoofToKharej)
+	sends := len(link.SpoofDirections) == 0 || slices.Contains(link.SpoofDirections, ctSpoofToIran)
 	staged := link.StagedSpoofSource != ""
 	if staged {
 		for {
@@ -1647,7 +1666,7 @@ func ctKharejSpoof(ctx context.Context, link ConnTestLink, root bool) {
 			for range 4 {
 				reply, _ := ctAskContext(ctx, link.Host, link.Coord, "spoof-ready "+link.Tok)
 				if reply == "ok" {
-					if root {
+					if root && sends {
 						send()
 					}
 					return
@@ -1659,25 +1678,29 @@ func ctKharejSpoof(ctx context.Context, link ConnTestLink, root bool) {
 			}
 		}()
 	}
-	go func() {
-		res, err := spooftest.RunReceiver(spooftest.ReceiverConfig{
-			Context: ctx,
-			Token:   link.Tok, Port: uint16(link.SpoofK), Attempts: n,
-			Window: time.Duration(n)*time.Second + 20*time.Second,
-			Ready:  onListening,
-		})
-		got := 0
-		if err == nil {
-			got = ctArrivedFrom(res, forged)
-		}
-		for i := 0; i < 8 && ctx.Err() == nil; i++ {
-			if reply, err := ctAskContext(ctx, link.Host, link.Coord, fmt.Sprintf("spoof %s %d", link.Tok, got)); err == nil && reply == "ok" {
-				return
+	if receives {
+		go func() {
+			res, err := spooftest.RunReceiver(spooftest.ReceiverConfig{
+				Context: ctx,
+				Token:   link.Tok, Port: uint16(link.SpoofK), Attempts: n,
+				Window: time.Duration(n)*time.Second + 20*time.Second,
+				Ready:  onListening,
+			})
+			got := 0
+			if err == nil {
+				got = ctArrivedFrom(res, forged)
 			}
-			ctSleep(ctx, 2*time.Second)
-		}
-	}()
-	if root && !staged {
+			for i := 0; i < 8 && ctx.Err() == nil; i++ {
+				if reply, err := ctAskContext(ctx, link.Host, link.Coord, fmt.Sprintf("spoof %s %d", link.Tok, got)); err == nil && reply == "ok" {
+					return
+				}
+				ctSleep(ctx, 2*time.Second)
+			}
+		}()
+	} else {
+		onListening()
+	}
+	if root && sends && !staged {
 		go send()
 	}
 }
@@ -2251,6 +2274,7 @@ type ctCoordinator struct {
 	// Installed before the suite link is exposed; immutable thereafter.
 	routeUnavailable func(int) bool
 	stopped          bool
+	batchAnswer      func([]string, string) string // immutable after batch coordinator setup
 }
 
 func startCTCoordinator(port int, tok string) (*ctCoordinator, error) {
@@ -2343,10 +2367,13 @@ func (c *ctCoordinator) answer(line, from string) string {
 		return ""
 	}
 	c.mu.Lock()
-	stopped, extra := c.stopped, c.extra
+	stopped, extra, batchAnswer := c.stopped, c.extra, c.batchAnswer
 	c.mu.Unlock()
 	if stopped {
 		return "stopped"
+	}
+	if batchAnswer != nil && (strings.HasPrefix(f[0], "batch-") || f[0] == "hello") {
+		return batchAnswer(f, from)
 	}
 	// A path-MTU probe: its padding is the point, and the answer is small.
 	if f[0] == "pmtu" && len(f) == 4 {
@@ -2719,6 +2746,28 @@ func RunConnTestKharej(ctx context.Context, raw string, out io.Writer, live func
 	addr, err := parseConnTestLink(raw)
 	if err != nil {
 		return nil, ConnTestBest{}, err
+	}
+	if addr.Batch {
+		var states []ConnTestPath
+		progress := func(i int, path ConnTestPath) {
+			for len(states) <= i {
+				states = append(states, ConnTestPath{})
+			}
+			states[i] = path
+			if live != nil {
+				var rows []ConnTestResult
+				for _, p := range states {
+					rows = append(rows, p.Rows...)
+				}
+				live(rows)
+			}
+		}
+		paths, err := runConnTestBatchesKharej(ctx, addr, out, progress)
+		var rows []ConnTestResult
+		for _, p := range paths {
+			rows = append(rows, p.Rows...)
+		}
+		return rows, ConnTestSuiteBest(paths), err
 	}
 	if len(addr.Routes) > 0 {
 		paths, err := runConnTestSuiteKharej(ctx, addr.Routes, out, nil)

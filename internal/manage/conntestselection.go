@@ -106,6 +106,9 @@ func ctSelectedProtocols(kind string, ids []string, included bool) ([]string, er
 }
 
 func (o ConnTestOptions) selected(kind, id string) bool {
+	if o.batchCases != nil && !o.batchCases[kind+"/"+id] {
+		return false
+	}
 	switch kind {
 	case "reverse":
 		return (o.scope == "" || o.scope == "all" || o.scope == "reverse") &&

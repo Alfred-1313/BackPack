@@ -27,6 +27,15 @@ func ConnTestRunTime() time.Duration {
 }
 
 func ConnTestEstimate(o ConnTestOptions) time.Duration {
+	if o.BatchSize > 0 {
+		if groups, err := ctBatchPlan(o); err == nil && len(groups) > 1 {
+			var total time.Duration
+			for _, group := range groups {
+				total += ConnTestEstimate(ctBatchOptions(o, group))
+			}
+			return total
+		}
+	}
 	if o.scope == "spoof" {
 		return time.Duration(connTestSoak)*time.Second + 30*time.Second
 	}
@@ -96,7 +105,7 @@ func ConnTestTimeLeft(rows []ConnTestResult) time.Duration {
 	var helpers time.Duration
 	active, nativeProbing := false, false
 	for _, row := range rows {
-		if row.Phase == ctPhaseStageQueued {
+		if row.Phase == ctPhaseStageQueued || row.Phase == ctPhaseBatchQueued {
 			return 0
 		}
 		if gostdirect.ModeVersion(row.Transport) == 0 && !strings.HasPrefix(row.Transport, ctOmniPrefix) {

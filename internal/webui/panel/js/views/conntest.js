@@ -54,6 +54,7 @@ let preset = 'turbo';
 let pathMode = '';
 let scope = 'all';
 let measurement = 'bandwidth';
+let batchSize = '';
 const selectedProtocols = { reverse: null, direct: null };
 const protocolKinds = Object.keys(selectedProtocols);
 const protocolLabel = kind => KINDS.find(item => item.k === kind).label;
@@ -136,6 +137,11 @@ function startPane(v) {
       <div class="tl-seg ct-scope" role="group" aria-labelledby="ctScopeLabel">${[['all','All'],['reverse','Reverse'],['direct','Direct'],['spoof','Spoof']].map(([id, name]) =>
         `<button type="button" data-scope="${id}" class="${id === scope ? 'on' : ''}" aria-pressed="${id === scope}" ${!v.root && ['direct','spoof'].includes(id) ? 'disabled' : ''}>${name}</button>`).join('')}</div>
     </div>
+    <label class="tl-f ct-field" id="ctBatchField" ${scope === 'spoof' ? 'hidden' : ''}>
+      <span>Transports per batch</span>
+      <input id="ctBatchSize" type="number" min="1" max="128" step="1" inputmode="numeric" placeholder="All at once" value="${esc(batchSize)}" aria-describedby="ctBatchHelp">
+      <small id="ctBatchHelp">Leave blank to test all selected transports together. Enter 2 to finish and clean up two transports before starting the next two.</small>
+    </label>
     <div id="ctProtocolGroups" class="ct-protocol-groups" data-scope="${scope}" ${scope === 'spoof' ? 'hidden' : ''}>
       ${protocolKinds.map(kind => `<div id="ct-${kind}-choice" class="ct-protocol-group" ${includesProtocols(kind, v.root) ? '' : 'hidden'}>${protocolChoices(kind, v[kind + 'Options'] || [])}</div>`).join('')}
     </div>
@@ -190,7 +196,7 @@ function waitPane(v) {
 function runPane(v) {
   const preparing = (v.rows || []).some(r => setupPhase.has(r.phase));
   return `<div class="ct-l-in fade">
-    <span class="ct-kick">Step 3 · ${preparing ? 'setup' : 'testing'}</span>
+    <span class="ct-kick">Step 3 · ${preparing ? 'setup' : 'testing'}${v.batches ? ` · Batch ${v.batch} / ${v.batches}` : ''}</span>
     ${clock('left')}
     <div class="ct-wtitle"><b>${preparing ? 'Preparing test tunnels' : `Testing against ${esc(v.kharej || 'the kharej')}`}</b><i class="ct-dots"><i></i><i></i><i></i></i></div>
     <p class="ct-wsub" id="ctSettled">${esc(settled(v))}</p>
@@ -300,6 +306,7 @@ function endPane(v) {
 /* ---- right: the transports ----------------------------------------------- */
 const tone = st => ({ ok: 'ok', unstable: 'wr', down: 'er', skipped: 'sk', stopped: 'sk' }[st] || 'run');
 const rowPhase = {
+  'batch-queued': 'Awaiting batch',
   'stage-queued': 'Awaiting stage',
   speed: 'Speed test', 'speed-queued': 'Awaiting speed',
   'transport-queued': 'Awaiting setup', 'transport-initial': 'First echo',
@@ -439,7 +446,7 @@ export function connTestView(ctx) {
 
   const paintLeft = (v, st) => {
     const preparing = st === 'running' && (v.rows || []).some(r => setupPhase.has(r.phase));
-    const sig = JSON.stringify([fresh, st, preparing, v.command, v.error, v.kharej, v.best, v.host, v.suiteActive, st === 'idle' || fresh ? [v.root, v.reverseOptions, v.directOptions] : 0]);
+    const sig = JSON.stringify([fresh, st, preparing, v.command, v.error, v.kharej, v.best, v.host, v.suiteActive, v.batch, v.batches, st === 'idle' || fresh ? [v.root, v.reverseOptions, v.directOptions] : 0]);
     if (sig === leftSig) {
       if (st === 'running') { const s = $('#ctSettled', left); if (s) s.textContent = settled(v); }
       return;
@@ -566,11 +573,11 @@ export function connTestView(ctx) {
     const active = paths.findIndex(p => phase(p) === 'running');
     const recommended = paths.findIndex(p => p.host === v.best?.host);
     const at = selectedPath >= 0 && selectedPath < paths.length ? selectedPath : active >= 0 ? active : recommended >= 0 ? recommended : 0;
-    const ps = JSON.stringify([fresh, st, paths.map(p => [p.host,p.state,p.error,p.best]),at,v.best]);
+    const ps = JSON.stringify([fresh, st, paths.map(p => [p.host,p.state,p.error,p.best,p.batch,p.batches]),at,v.best]);
     if (ps !== pathsSig) {
       pathsSig = ps;
       $('#ctPaths',view).innerHTML = fresh || !paths.length ? '' : `<div class="tl-seg">${paths.map((p,i) =>
-        `<button type="button" data-route="${i}" class="${i === at ? 'on' : ''}" aria-pressed="${i === at}"><b>${esc(p.family)} · ${esc(p.host)}</b><small>${esc(p.state)}${p.best?.tr ? ` · ${esc(p.best.name || p.best.tr)} · ${p.best.rt || 0} ms${p.best.mb ? ` · ${p.best.mb.toFixed(2)} ↓ / ${(p.best.upload_mb || 0).toFixed(2)} ↑ Mb/s` : ''}` : ''}</small></button>`).join('')}</div>
+        `<button type="button" data-route="${i}" class="${i === at ? 'on' : ''}" aria-pressed="${i === at}"><b>${esc(p.family)} · ${esc(p.host)}</b><small>${esc(p.state)}${p.batches ? ` · Batch ${p.batch || 0}/${p.batches}` : ''}${p.best?.tr ? ` · ${esc(p.best.name || p.best.tr)} · ${p.best.rt || 0} ms${p.best.mb ? ` · ${p.best.mb.toFixed(2)} ↓ / ${(p.best.upload_mb || 0).toFixed(2)} ↑ Mb/s` : ''}` : ''}</small></button>`).join('')}</div>
         ${STOPPABLE.includes(st) ? '<button type="button" class="tl-btn" id="ctStopPaths">Stop all IP paths</button>' : ''}
         ${v.best?.tr ? `<p class="tl-meta">Recommended: ${esc(v.best.family)} · ${esc(v.best.host)} · ${esc(v.best.name || v.best.tr)}</p>` : ''}`;
     }
@@ -614,6 +621,9 @@ export function connTestView(ctx) {
     selectedProtocols[group.dataset.kind] = checked.length === inputs.length ? null : new Set(checked.map(input => input.value));
     group.querySelector('summary small').textContent = `${checked.length} / ${inputs.length} selected`;
   };
+  view.addEventListener('input', event => {
+    if (event.target.id === 'ctBatchSize') batchSize = event.target.value;
+  });
   view.addEventListener('change', event => {
     if (event.target.matches('.ct-protocols input')) saveProtocolSelection(event.target.closest('.ct-protocol-choice'));
   });
@@ -640,6 +650,7 @@ export function connTestView(ctx) {
           const choices = group.querySelector('details');
           if (choices) choices.open = false;
         }
+        $('#ctBatchField', view).hidden = scope === 'spoof';
         $('#ctMeasurementField', view).hidden = scope === 'spoof';
         $('#ctSpoofNote', view).hidden = scope !== 'spoof';
       }
@@ -676,6 +687,9 @@ export function connTestView(ctx) {
       const host = $('#ctHost', view)?.value.trim();
       const ipv4 = $('#ctIPv4',view)?.value.trim() || '';
       const ipv6 = $('#ctIPv6',view)?.value.trim() || '';
+      const batchInput = $('#ctBatchSize', view);
+      if (scope !== 'spoof' && !batchInput.reportValidity()) return;
+      const runBatchSize = scope === 'spoof' ? 0 : Number(batchInput.value || 0);
       const protocols = {};
       for (const kind of protocolKinds) {
         const group = protocolGroup(kind).querySelector('details');
@@ -697,7 +711,7 @@ export function connTestView(ctx) {
       pollGeneration++;
       try {
         const v = await api.connTestStart({ host, preset, path: pathMode, ipv4, ipv6,
-          scope, measurement: scope === 'spoof' ? 'latency' : measurement, ...protocols });
+          scope, batchSize: runBatchSize, measurement: scope === 'spoof' ? 'latency' : measurement, ...protocols });
         pollGeneration++;
         if (alive) {
           fresh = false; selectedPath = -1;
