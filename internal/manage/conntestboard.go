@@ -321,6 +321,10 @@ type ctBoard struct {
 	started      time.Time
 	closed       bool
 	shown        []string
+	shownWidth   int
+	shownHeight  int
+	shownPage    string
+	lastFullDraw time.Time
 	stop         chan struct{}
 	done         chan struct{}
 	stopOnce     sync.Once
@@ -456,6 +460,17 @@ func (b *ctBoard) lines() []string {
 }
 
 func (b *ctBoard) draw() {
+	// Serialize the snapshot as well as its write. An older concurrent snapshot
+	// must never overwrite a newer one or reopen a screen after teardown.
+	b.renderMu.Lock()
+	defer b.renderMu.Unlock()
+	b.mu.Lock()
+	closed := b.closed
+	b.mu.Unlock()
+	if closed {
+		return
+	}
+	width, height := b.dimensions()
 	lines := b.lines()
 	if len(lines) == 0 {
 		return
@@ -465,11 +480,19 @@ func (b *ctBoard) draw() {
 			lines[i] = ctTerminalColor(lines[i])
 		}
 	}
-	b.renderMu.Lock()
-	defer b.renderMu.Unlock()
+	page := ""
+	if len(lines) > 1 {
+		plain := ctTerminalClean(lines[len(lines)-2])
+		if strings.HasPrefix(strings.TrimSpace(plain), "Page ") {
+			page, _, _ = strings.Cut(plain, "|")
+		}
+	}
+	now := time.Now()
+	first := len(b.shown) == 0
+	full := first || b.shownWidth != width || b.shownHeight != height || b.shownPage != page || len(b.shown) != len(lines) || now.Sub(b.lastFullDraw) >= time.Second
 	var w strings.Builder
-	if len(b.shown) == 0 {
-		w.WriteString("\033[?1000;1006;1007s\033[?1049h\033[?1007l\033[?25l")
+	if first {
+		w.WriteString("\033[?1000;1006;1007s\033[?1049h\033[?1007l\033[?25l\033[r")
 		if b.restoreInput != nil {
 			w.WriteString("\033[?1000;1006h")
 		}
@@ -477,17 +500,18 @@ func (b *ctBoard) draw() {
 			w.WriteString(ctTerminalPalette)
 		}
 	}
-	if len(b.shown) != len(lines) {
-		w.WriteString("\033[H\033[J")
-		w.WriteString(strings.Join(lines, "\n"))
-	} else {
-		for i, line := range lines {
-			if line != b.shown[i] {
-				fmt.Fprintf(&w, "\033[%d;1H\033[2K%s", i+1, line)
-			}
+	if full {
+		// A full refresh also repairs terminal reflow or unsolicited terminal output.
+		// Absolute row addressing never depends on ONLCR and never scrolls the view.
+		w.WriteString("\033[H\033[2J")
+		b.lastFullDraw = now
+	}
+	for i, line := range lines {
+		if full || line != b.shown[i] {
+			fmt.Fprintf(&w, "\033[%d;1H\033[2K%s", i+1, line)
 		}
 	}
-	b.shown = lines
+	b.shown, b.shownWidth, b.shownHeight, b.shownPage = lines, width, height, page
 	if w.Len() > 0 {
 		_, _ = io.WriteString(b.out, w.String())
 	}

@@ -347,3 +347,102 @@ func TestCTTerminalScrollPTYPreview(t *testing.T) {
 	}
 	board.finish(rows, ConnTestBest{})
 }
+
+func TestCTTerminalFullFramesNeverScrollAndRecoverFromReflow(t *testing.T) {
+	var out bytes.Buffer
+	b := &ctBoard{out: &out, tty: true, title: "dense selection", started: time.Now()}
+	for i := 0; i < 120; i++ {
+		b.rows = append(b.rows, ConnTestResult{Kind: ctTestKinds[i%3], Transport: fmt.Sprintf("tr%d", i), Status: ctTesting})
+	}
+	b.draw()
+	if strings.ContainsAny(out.String(), "\r\n") {
+		t.Fatal("live frame depends on line feed/output translation")
+	}
+	if strings.Count(out.String(), "BackPack / Connection Test") != 1 {
+		t.Fatal("duplicate live heading")
+	}
+	out.Reset()
+	b.draw()
+	if out.Len() != 0 {
+		t.Fatal("unchanged frame was repeated")
+	}
+	b.mu.Lock()
+	b.manualPage = 1
+	b.manualUntil = time.Now().Add(time.Minute)
+	b.mu.Unlock()
+	b.draw()
+	if !strings.Contains(out.String(), "\033[2J") || strings.Count(out.String(), "BackPack / Connection Test") != 1 {
+		t.Fatal("page change did not replace the screen")
+	}
+	out.Reset()
+	b.lastFullDraw = time.Now().Add(-2 * time.Second)
+	b.draw()
+	if !strings.Contains(out.String(), "\033[2J") {
+		t.Fatal("no recovery refresh after terminal reflow")
+	}
+	out.Reset()
+	b.shownWidth--
+	b.draw()
+	if !strings.Contains(out.String(), "\033[2J") {
+		t.Fatal("width-only resize did not reset the screen")
+	}
+	b.stopDrawing()
+	out.Reset()
+	b.draw()
+	if out.Len() != 0 {
+		t.Fatal("a delayed render reopened the stopped live screen")
+	}
+}
+
+func TestCTTerminalDensePTYPreview(t *testing.T) {
+	if os.Getenv("BP_CT_TERMINAL_DENSE_PREVIEW") != "1" {
+		t.Skip("explicit full-catalog presentation simulation; no network measurements")
+	}
+	ctx, cancel := connTestContext()
+	defer cancel()
+	board := newCTBoard(os.Stdout, "UI SIMULATION / full transport catalog")
+	defer board.stopDrawing()
+	var rows []ConnTestResult
+	for _, kind := range ctTestKinds {
+		for _, tr := range ConnTestTransportOptions(kind) {
+			rows = append(rows, ConnTestResult{Kind: kind, Transport: tr.ID, Status: ctTesting, Phase: ctPhaseTransportSetup, Total: 60})
+		}
+	}
+	if len(rows) < 60 {
+		t.Fatal("fixture does not exercise a full selection")
+	}
+	updates := time.NewTicker(80 * time.Millisecond)
+	defer updates.Stop()
+	until := time.NewTimer(25 * time.Second)
+	defer until.Stop()
+	board.setAll(rows)
+	n := 0
+	for {
+		select {
+		case <-ctx.Done():
+			board.stopDrawing()
+			return
+		case <-until.C:
+			board.stopDrawing()
+			return
+		case <-updates.C:
+			n++
+			for i := range rows {
+				if n > 10 {
+					rows[i].Phase = ctPhaseTransportEcho
+					rows[i].Tried = min(n, 60)
+					rows[i].OK = min(n, 60)
+					rows[i].RTTms = 42 + i%7
+				}
+				if n > 25 && i%9 == 0 {
+					rows[i].Status = ctDown
+					rows[i].Phase = ""
+					rows[i].Failure = ctFailureSetup
+					rows[i].Detail = "SIMULATION: helper setup error with a long diagnostic message"
+				}
+			}
+			board.setAll(rows)
+			fmt.Fprintf(board, "SIMULATION: preparing helper %d with a bounded log event\n", n)
+		}
+	}
+}
