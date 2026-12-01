@@ -6,8 +6,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/backpack/backpack/internal/tui"
 )
 
 // Terminal presentation is independent of the measurement and coordinator.
@@ -185,8 +183,9 @@ func ctTerminalElapsed(elapsed time.Duration) string {
 }
 
 // Fixed-height pages keep the footer still. All rows get a turn, including
-// failed transports at the end of a long list. No keyboard input is consumed.
-func ctTerminalFrame(title string, rows []ConnTestResult, notes []string, elapsed time.Duration, width, height int) []string {
+// failed transports at the end of a long list. Manual navigation briefly pauses
+// automatic rotation so the selected page stays readable.
+func ctTerminalFrame(title string, rows []ConnTestResult, notes []string, elapsed time.Duration, width, height int, manualPage ...int) []string {
 	width, height = max(1, width-1), max(1, height-1)
 	c := ctTerminalCount(rows)
 	var ordered []ConnTestResult
@@ -216,9 +215,12 @@ func ctTerminalFrame(title string, rows []ConnTestResult, notes []string, elapse
 	if height < 10 {
 		footerSize = 2
 	}
-	budget := max(1, height-len(heading)-footerSize)
+	budget := ctTerminalPageSize(height + 1)
 	pages := max(1, (len(ordered)+budget-1)/budget)
 	page := int(max(0, elapsed.Seconds())/6) % pages
+	if len(manualPage) > 0 {
+		page = max(0, min(manualPage[0], pages-1))
+	}
 	start := min(page*budget, len(ordered))
 	end := min(start+budget, len(ordered))
 	out := append([]string(nil), heading...)
@@ -243,8 +245,15 @@ func ctTerminalFrame(title string, rows []ConnTestResult, notes []string, elapse
 	counts := fmt.Sprintf("  Held %d   Unstable %d   Failed %d   Skipped/stopped %d", c.held, c.unstable, c.failed, c.skipped)
 	if pages > 1 {
 		counts = fmt.Sprintf("  Page %d/%d  |  Rows %d-%d of %d  |  rotates every 6s", page+1, pages, start+1, end, len(ordered))
+		if len(manualPage) > 0 {
+			counts = strings.Replace(counts, "rotates every 6s", "manual page", 1)
+		}
 	}
-	out = append(out, counts, "  Ctrl+C stops the test and removes temporary tunnels.")
+	hint := "  Ctrl+C stops the test and removes temporary tunnels."
+	if pages > 1 {
+		hint = "  Wheel / PgUp / PgDn: pages  |  Ctrl+C: stop and clean up"
+	}
+	out = append(out, counts, hint)
 	if len(out) > height {
 		out = out[:height]
 	}
@@ -379,18 +388,67 @@ func ctTerminalBest(best ConnTestBest, width int) []string {
 	return lines
 }
 
+// These RGB colours match the Connection Test preview without changing the
+// terminal emulator's default theme. Only this view uses the dark background.
+const (
+	ctTerminalForeground = "\033[38;2;226;229;233m"
+	ctTerminalPalette    = "\033[48;2;16;18;21m" + ctTerminalForeground
+)
+
 func ctTerminalColor(line string) string {
-	// Colour is applied after measuring/truncating plain text, so ANSI sequences
-	// never change a column's width or get cut in the middle during a resize.
-	for _, s := range []struct{ label, color string }{
-		{"Setup failed", tui.Red}, {"Timeout", tui.Red}, {"Down", tui.Red}, {"Unstable", tui.Yellow},
-		{"Setting up", tui.Yellow}, {"Connecting", tui.Yellow}, {"Held", tui.Green},
-		{"Testing", tui.Cyan}, {"Speed test", tui.Cyan}, {"Skipped", tui.Gray}, {"Stopped", tui.Gray},
+	// Apply colours only after layout so escapes never affect column widths.
+	for _, s := range []struct{ label, rgb string }{
+		{"Setup failed", "204;0;0"}, {"Timeout", "204;0;0"}, {"Down", "204;0;0"}, {"Failed", "204;0;0"},
+		{"Unstable", "196;160;0"}, {"Setting up", "196;160;0"}, {"Connecting", "196;160;0"},
+		{"Held", "78;154;6"}, {"Testing", "6;152;154"}, {"Speed test", "6;152;154"},
+		{"Skipped", "85;87;83"}, {"Stopped", "85;87;83"},
 	} {
-		line = strings.ReplaceAll(line, s.label, tui.Color(s.color, s.label))
+		line = strings.ReplaceAll(line, s.label, "\033[38;2;"+s.rgb+"m"+s.label+ctTerminalForeground)
 	}
 	if strings.Contains(line, "BackPack / Connection Test") {
-		return tui.Color(tui.Bold+tui.White, line)
+		line = "\033[1m" + line + "\033[22m"
 	}
 	return line
+}
+
+func ctTerminalColorReport(text string) string {
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	for i, line := range lines {
+		// Fill the current line only, then restore the caller's colours before its
+		// next prompt. A report must not recolour the rest of the shell.
+		lines[i] = ctTerminalPalette + ctTerminalColor(line) + "\033[K\033[0m"
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func ctTerminalPageSize(height int) int {
+	height = max(1, height-1)
+	heading, footer := 6, 4
+	if height < 12 {
+		heading = 3
+	}
+	if height < 10 {
+		footer = 2
+	}
+	return max(1, height-heading-footer)
+}
+
+func (b *ctBoard) scrollPage(delta int) {
+	_, height := b.dimensions()
+	now := time.Now()
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return
+	}
+	pages := max(1, (len(b.rows)+ctTerminalPageSize(height)-1)/ctTerminalPageSize(height))
+	page := b.manualPage
+	if !now.Before(b.manualUntil) {
+		page = int(max(0, now.Sub(b.started).Seconds())/6) % pages
+	}
+	b.manualPage = max(0, min(page+delta, pages-1))
+	b.manualUntil = now.Add(15 * time.Second)
+	b.mu.Unlock()
+	// The render loop picks this up on its next tick. Input never draws while
+	// terminal ownership is still being initialized or restored.
 }

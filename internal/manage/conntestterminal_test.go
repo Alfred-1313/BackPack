@@ -237,10 +237,113 @@ func TestCTTerminalRespectsNoColor(t *testing.T) {
 	b.setAll([]ConnTestResult{{Kind: "direct", Transport: "gre", Status: ctDown, Failure: ctFailureTimeout}})
 	b.draw()
 	b.stopDrawing()
-	if strings.Contains(out.String(), "\033[31m") || strings.Contains(out.String(), "\033[37m") {
+	if strings.Contains(out.String(), "\033[38;") || strings.Contains(out.String(), "\033[48;") {
 		t.Fatal("NO_COLOR was ignored")
 	}
 	if !strings.Contains(out.String(), "Timeout") {
 		t.Fatal("status disappeared without color")
 	}
+}
+
+func TestCTTerminalInputConsumesFragmentedWheelAndNavigation(t *testing.T) {
+	tests := []struct {
+		name   string
+		chunks []string
+		want   int
+	}{
+		{"SGR wheel down", []string{"\033[<65;12;9M"}, 1},
+		{"fragmented wheel up", []string{"\033[", "<6", "4;12;9", "M"}, -1},
+		{"modified wheel", []string{"\033[<81;12;9M"}, 1},
+		{"X10 wheel", []string{"\033[M", string([]byte{97, 42, 42})}, 1},
+		{"keyboard", []string{"\033[B\033[6~\033[A\033[5~\033OB"}, 1},
+		{"clicks releases horizontal ignored", []string{"\033[<0;1;1M\033[<65;1;1m\033[<66;1;1M"}, 0},
+		{"typed commands ignored", []string{"hello\nrm -rf\n"}, 0},
+		{"bounded malformed sequence", []string{"\033[<" + strings.Repeat("9", 1000), "\033[B"}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var d ctTerminalInput
+			got := 0
+			for _, chunk := range tt.chunks {
+				got += d.feed([]byte(chunk))
+			}
+			if got != tt.want || len(d.pending) > 64 {
+				t.Fatalf("delta=%d pending=%q", got, d.pending)
+			}
+		})
+	}
+}
+
+func TestCTTerminalWheelSelectsPageAndKeepsFooterStable(t *testing.T) {
+	var out bytes.Buffer
+	b := &ctBoard{out: &out, title: "wheel", started: time.Now()}
+	for i := 0; i < 35; i++ {
+		b.rows = append(b.rows, ConnTestResult{Kind: "direct", Transport: fmt.Sprintf("tr%02d", i), Status: ctTesting})
+	}
+	b.scrollPage(1)
+	frame := strings.Join(b.lines(), "\n")
+	if !strings.Contains(frame, "Page 2/3") || !strings.Contains(frame, "manual page") || !strings.Contains(frame, "TR13") {
+		t.Fatal(frame)
+	}
+	b.scrollPage(999)
+	if !strings.Contains(strings.Join(b.lines(), "\n"), "Page 3/3") {
+		t.Fatal("scroll past last page")
+	}
+	b.scrollPage(-999)
+	if !strings.Contains(strings.Join(b.lines(), "\n"), "Page 1/3") {
+		t.Fatal("scroll past first page")
+	}
+	b.mu.Lock()
+	b.manualUntil = time.Now().Add(-time.Second)
+	b.started = time.Now().Add(-7 * time.Second)
+	b.mu.Unlock()
+	if !strings.Contains(strings.Join(b.lines(), "\n"), "rotates every 6s") {
+		t.Fatal("automatic rotation did not resume")
+	}
+	b.stopDrawing()
+}
+
+func TestCTTerminalPaletteDoesNotChangeEmulatorDefaults(t *testing.T) {
+	line := "Held Unstable Testing Timeout"
+	colored := ctTerminalColor(line)
+	if ansiEscape.ReplaceAllString(colored, "") != line || strings.Contains(colored, "\033[0m") {
+		t.Fatal(colored)
+	}
+	for _, rgb := range []string{"78;154;6", "196;160;0", "6;152;154", "204;0;0"} {
+		if !strings.Contains(colored, "\033[38;2;"+rgb+"m") {
+			t.Fatal("missing preview colour", rgb)
+		}
+	}
+	report := ctTerminalColorReport("BackPack / Connection Test\n" + line + "\n")
+	if !strings.HasSuffix(report, "\033[0m\n") || strings.Contains(report, "\033]") || !strings.Contains(report, "\033[48;2;16;18;21m") {
+		t.Fatal(report)
+	}
+}
+
+func TestCTTerminalScrollPTYPreview(t *testing.T) {
+	if os.Getenv("BP_CT_TERMINAL_SCROLL_PREVIEW") != "1" {
+		t.Skip("explicit mouse/PTY presentation fixture; no network measurements")
+	}
+	ctx, cancel := connTestContext()
+	defer cancel()
+	board := newCTBoard(os.Stdout, "UI PREVIEW / wheel and palette")
+	defer board.stopDrawing()
+	var rows []ConnTestResult
+	for i := 0; i < 39; i++ {
+		rows = append(rows, ConnTestResult{Kind: "direct", Transport: fmt.Sprintf("sample%02d", i), Status: ctTesting, Phase: ctPhaseTransportEcho, Tried: 30, OK: 30, Total: 60, RTTms: 42})
+	}
+	rows[0].Transport = "gre"
+	rows[1].Status = ctOK
+	rows[1].Phase = ""
+	rows[2].Status = ctUnstable
+	rows[2].Phase = ""
+	rows[3].Status = ctDown
+	rows[3].Phase = ""
+	rows[3].Failure = ctFailureTimeout
+	board.setAll(rows)
+	select {
+	case <-ctx.Done():
+	case <-time.After(20 * time.Second):
+	}
+	board.finish(rows, ConnTestBest{})
 }

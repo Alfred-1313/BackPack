@@ -310,24 +310,31 @@ func ctGroups(results []ConnTestResult) [][]ConnTestResult {
 
 // ctBoard draws the live table and keeps it current.
 type ctBoard struct {
-	out      io.Writer
-	title    string
-	tty      bool
-	mu       sync.Mutex
-	renderMu sync.Mutex
-	rows     []ConnTestResult
-	notes    []string
-	pending  string
-	started  time.Time
-	closed   bool
-	shown    []string
-	stop     chan struct{}
-	done     chan struct{}
-	stopOnce sync.Once
+	out          io.Writer
+	title        string
+	tty          bool
+	mu           sync.Mutex
+	renderMu     sync.Mutex
+	rows         []ConnTestResult
+	notes        []string
+	pending      string
+	started      time.Time
+	closed       bool
+	shown        []string
+	stop         chan struct{}
+	done         chan struct{}
+	stopOnce     sync.Once
+	inputOnce    sync.Once
+	restoreInput func()
+	manualPage   int
+	manualUntil  time.Time
 }
 
 func newCTBoard(out io.Writer, title string) *ctBoard {
 	b := &ctBoard{out: out, title: title, tty: ctIsTerminal(out), started: time.Now(), stop: make(chan struct{}), done: make(chan struct{})}
+	if b.tty {
+		b.restoreInput = ctStartTerminalInput(b)
+	}
 	go b.loop()
 	return b
 }
@@ -442,6 +449,9 @@ func (b *ctBoard) lines() []string {
 	if !b.started.IsZero() {
 		elapsed = time.Since(b.started)
 	}
+	if time.Now().Before(b.manualUntil) {
+		return ctTerminalFrame(b.title, b.rows, b.notes, elapsed, width, height, b.manualPage)
+	}
 	return ctTerminalFrame(b.title, b.rows, b.notes, elapsed, width, height)
 }
 
@@ -459,7 +469,13 @@ func (b *ctBoard) draw() {
 	defer b.renderMu.Unlock()
 	var w strings.Builder
 	if len(b.shown) == 0 {
-		w.WriteString("\033[?1049h\033[?25l")
+		w.WriteString("\033[?1000;1006;1007s\033[?1049h\033[?1007l\033[?25l")
+		if b.restoreInput != nil {
+			w.WriteString("\033[?1000;1006h")
+		}
+		if os.Getenv("NO_COLOR") == "" {
+			w.WriteString(ctTerminalPalette)
+		}
 	}
 	if len(b.shown) != len(lines) {
 		w.WriteString("\033[H\033[J")
@@ -488,7 +504,7 @@ func (b *ctBoard) finish(results []ConnTestResult, best ConnTestBest) {
 	if b.tty {
 		text = ctTerminalReport(title, results, best, width, notes...)
 		if os.Getenv("NO_COLOR") == "" {
-			text = ctTerminalColor(text)
+			text = ctTerminalColorReport(text)
 		}
 	} else {
 		text = "CONNECTION TEST / " + title + "\n" + ctRule() + "\n\n" + ConnTestTable(results) + "\n" + ConnTestBestTable(best)
@@ -519,6 +535,9 @@ func (b *ctBoard) abandon() {
 	} else {
 		text = strings.Join(notes, "\n") + "\n"
 	}
+	if b.tty && os.Getenv("NO_COLOR") == "" {
+		text = ctTerminalColorReport(text)
+	}
 	b.renderMu.Lock()
 	defer b.renderMu.Unlock()
 	_, _ = io.WriteString(b.out, text)
@@ -536,10 +555,15 @@ func (b *ctBoard) stopDrawing() {
 	}
 	b.closed = true
 	b.mu.Unlock()
+	b.inputOnce.Do(func() {
+		if b.restoreInput != nil {
+			b.restoreInput()
+		}
+	})
 	b.renderMu.Lock()
 	defer b.renderMu.Unlock()
 	if len(b.shown) > 0 {
-		_, _ = io.WriteString(b.out, "\033[?25h\033[?1049l")
+		_, _ = io.WriteString(b.out, "\033[?1000;1006l\033[0m\033[?25h\033[?1049l\033[?1000;1006;1007r")
 		b.shown = nil
 	}
 }
