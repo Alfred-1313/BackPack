@@ -63,7 +63,7 @@ function protocolChoices(kind, options) {
   if (!options.length) return '';
   const selection = selectedProtocols[kind];
   const selected = selection === null ? options.length : options.filter(o => selection.has(o.id)).length;
-  return `<details class="ct-protocol-choice" data-kind="${kind}" ${scope === 'all' || scope === kind ? 'open' : ''}>
+  return `<details class="ct-protocol-choice" data-kind="${kind}">
     <summary>${protocolLabel(kind)} protocols <small>${selected} / ${options.length} selected</small></summary>
     <div class="ct-protocol-actions">
       <button type="button" class="tl-btn" data-protocol-choice="all">Select all</button>
@@ -638,7 +638,7 @@ export function connTestView(ctx) {
           const group = protocolGroup(kind);
           group.hidden = !includesProtocols(kind, last?.root);
           const choices = group.querySelector('details');
-          if (!group.hidden && choices) choices.open = true;
+          if (choices) choices.open = false;
         }
         $('#ctMeasurementField', view).hidden = scope === 'spoof';
         $('#ctSpoofNote', view).hidden = scope !== 'spoof';
