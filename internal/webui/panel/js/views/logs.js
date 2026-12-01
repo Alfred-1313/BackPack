@@ -26,7 +26,10 @@ function render(box, lines, level) {
         `<div class="ln ${r.lv}"><span class="t">${esc(r.when)}</span>` +
         `<span class="lv ${r.lv}">${r.lv}</span>` +
         `<span class="msg">${esc(r.msg)}</span></div>`).join('')
-    : `<div class="ln info"><span class="msg">${level === 'debug' ? "No Debug entries in the available log. This filter does not change the tunnel's log level." : lines.length ? 'Nothing at this level.' : 'No journal entries yet.'}</span></div>`;
+    : `<div class="log-empty" role="status"><p>${level === 'all' ? 'No journal entries yet.'
+        : `No ${level === 'warn' ? 'warnings' : level === 'error' ? 'errors' : 'Debug or Trace messages'} in the latest ${lines.length} log ${lines.length === 1 ? 'line' : 'lines'}.`}</p>`
+        + (level === 'debug' ? `<p class="hint">This filter does not enable debug logging.</p>` : '')
+        + (level !== 'all' && lines.length ? `<button type="button" class="tool" data-log-all>Show all logs</button>` : '') + '</div>';
   return rows.length;
 }
 
@@ -222,7 +225,7 @@ export async function logsView(ctx) {
       const paintLog = () => {
         if (readError) {
           diagBox.hidden = true;
-          box.innerHTML = `<div class="ln error"><span class="lv error">error</span><span class="msg">${esc('Could not read logs: ' + readError)}</span></div>`;
+          box.innerHTML = `<div class="ln error"><span class="t"></span><span class="lv error">error</span><span class="msg">${esc('Could not read logs: ' + readError)}</span></div>`;
           if (countNote) countNote.textContent = 'Log read failed';
           paintJump();
           return;
@@ -232,6 +235,7 @@ export async function logsView(ctx) {
         if (follow) { box.scrollTop = box.scrollHeight; seenAt = lines.length; }
         paintJump();
         if (countNote) countNote.textContent = `${count} ${level === 'all' ? '' : level + ' '}${count === 1 ? 'line' : 'lines'}`
+          + (level === 'all' ? '' : ` of ${lines.length}`)
           + (follow ? ' \u00b7 following' : ' \u00b7 paused');
       };
       const pull = async (force = false) => {
@@ -300,6 +304,10 @@ export async function logsView(ctx) {
         level = ['all', 'warn', 'error', 'debug'][i] || 'all';
         paintLog();
       }));
+
+      box.addEventListener('click', event => {
+        if (event.target.closest('[data-log-all]')) segs[0]?.click();
+      });
 
       timer = setInterval(() => { if (!document.hidden) pull(); }, 3000);
     },

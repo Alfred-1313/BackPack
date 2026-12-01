@@ -116,3 +116,9 @@ body[data-t="light"]{background:#f2f2f2;color:#0a0a0a;
 .dlg .ln .lv.debug{color:var(--mu);font-weight:500}
 .dlg .live:not(.on) i{background:var(--dim);animation:none}
 .dlg .jump:not([hidden]){display:inline-flex}
+
+.dlg .log-empty{padding:12px 18px;color:var(--tx2);font-size:12px;line-height:1.6}
+.dlg .log-empty p{margin:0}
+.dlg .log-empty .hint{margin-top:4px;color:var(--mu)}
+.dlg .log-empty .tool{margin-top:12px}
+.dlg .ln > .msg:only-child{grid-column:1 / -1;font-family:inherit;font-size:12px}
