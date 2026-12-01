@@ -2750,6 +2750,8 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 	defer cancel()
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	stopDisplay := context.AfterFunc(ctx, func() { ctDisplayStopping(out, ctStopReason(ctx, context.Cause(ctx))) })
+	defer stopDisplay()
 	if link.WatchStop {
 		go ctWatchCoordinator(ctx, link, stop)
 	}
@@ -2759,7 +2761,7 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 	if err != nil {
 		return nil, ConnTestBest{}, err
 	}
-	defer workspace.close()
+	defer func() { workspace.close(); ctDisplayCleanup(out, workspace) }()
 	dir := workspace.dir
 
 	// The far ends of the tunnels: what the Iran side's echoes land on.

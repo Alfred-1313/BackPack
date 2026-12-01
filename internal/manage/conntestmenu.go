@@ -146,17 +146,25 @@ func connTestIranMenu() {
 	tui.Warn("Leave this test open while connecting the other server. Ctrl+C stops all paths.")
 	board := &ctPathBoard{}
 	defer board.abandon()
+	stopDisplay := context.AfterFunc(ctx, func() { board.testStopping(ctStopReason(ctx, ctx.Err())) })
+	defer stopDisplay()
 	paths := suite.Run(ctx, func(paths []ConnTestPath) {
 		for i, p := range paths {
 			board.update(i, p)
 		}
 	})
-	board.abandon()
-	ctSuiteSummary(os.Stdout, paths)
-	if ctx.Err() != nil {
-		tui.Warn("Stopped.")
-	}
 	suite.Close()
+	if ctx.Err() != nil {
+		for _, test := range suite.tests {
+			if test != nil {
+				ctDisplayCleanup(board, test.workspace)
+			}
+		}
+		board.stopped(ctStopReason(ctx, ctx.Err()))
+	} else {
+		board.abandon()
+		ctSuiteSummary(os.Stdout, paths)
+	}
 	tui.PressEnter()
 
 }
@@ -198,6 +206,10 @@ func RunConnTestKharejTUI(raw string) bool {
 		board := &ctPathBoard{}
 		defer board.abandon()
 		paths, err := runConnTestSuiteKharej(ctx, a.Routes, board, board.update)
+		if reason := ctStopReason(ctx, err); reason != "" {
+			board.stopped(reason)
+			return false
+		}
 		board.abandon()
 		ctSuiteSummary(os.Stdout, paths)
 		if err != nil {
@@ -219,6 +231,10 @@ func RunConnTestKharejTUI(raw string) bool {
 	defer board.stopDrawing()
 	results, best, err := RunConnTestKharej(ctx, raw, board, board.setAll)
 	if err != nil {
+		if reason := ctStopReason(ctx, err); reason != "" {
+			board.stopped(reason)
+			return false
+		}
 		board.abandon()
 		tui.Error(err.Error())
 		return false

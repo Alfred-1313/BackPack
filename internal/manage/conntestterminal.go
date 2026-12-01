@@ -401,7 +401,8 @@ func ctTerminalColor(line string) string {
 		{"Setup failed", "204;0;0"}, {"Timeout", "204;0;0"}, {"Down", "204;0;0"}, {"Failed", "204;0;0"},
 		{"Unstable", "196;160;0"}, {"Setting up", "196;160;0"}, {"Connecting", "196;160;0"},
 		{"Held", "78;154;6"}, {"Testing", "6;152;154"}, {"Speed test", "6;152;154"},
-		{"Skipped", "85;87;83"}, {"Stopped", "85;87;83"},
+		{"\u2713", "78;154;6"}, {"STOPPED", "196;160;0"}, {"STOPPING / CLEANUP", "196;160;0"},
+		{"Cleanup needs attention", "204;0;0"}, {"Skipped", "85;87;83"}, {"Stopped", "85;87;83"},
 	} {
 		line = strings.ReplaceAll(line, s.label, "\033[38;2;"+s.rgb+"m"+s.label+ctTerminalForeground)
 	}

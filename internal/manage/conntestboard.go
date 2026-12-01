@@ -310,28 +310,33 @@ func ctGroups(results []ConnTestResult) [][]ConnTestResult {
 
 // ctBoard draws the live table and keeps it current.
 type ctBoard struct {
-	out          io.Writer
-	title        string
-	tty          bool
-	mu           sync.Mutex
-	renderMu     sync.Mutex
-	rows         []ConnTestResult
-	notes        []string
-	pending      string
-	started      time.Time
-	closed       bool
-	shown        []string
-	shownWidth   int
-	shownHeight  int
-	shownPage    string
-	lastFullDraw time.Time
-	stop         chan struct{}
-	done         chan struct{}
-	stopOnce     sync.Once
-	inputOnce    sync.Once
-	restoreInput func()
-	manualPage   int
-	manualUntil  time.Time
+	out             io.Writer
+	title           string
+	tty             bool
+	mu              sync.Mutex
+	renderMu        sync.Mutex
+	rows            []ConnTestResult
+	notes           []string
+	pending         string
+	started         time.Time
+	closed          bool
+	reported        bool
+	stopping        bool
+	stopReason      string
+	cleanupKnown    bool
+	cleanupWarnings []string
+	shown           []string
+	shownWidth      int
+	shownHeight     int
+	shownPage       string
+	lastFullDraw    time.Time
+	stop            chan struct{}
+	done            chan struct{}
+	stopOnce        sync.Once
+	inputOnce       sync.Once
+	restoreInput    func()
+	manualPage      int
+	manualUntil     time.Time
 }
 
 func newCTBoard(out io.Writer, title string) *ctBoard {
@@ -387,6 +392,9 @@ func (b *ctBoard) noteLocked(text string) {
 	if text == "" || len(b.notes) > 0 && b.notes[len(b.notes)-1] == text {
 		return
 	}
+	if strings.HasPrefix(text, "Temporary transport cleanup:") {
+		b.cleanupWarningLocked(text)
+	}
 	b.notes = append(b.notes, text)
 	if len(b.notes) > 4 {
 		b.notes = append([]string(nil), b.notes[len(b.notes)-4:]...)
@@ -411,6 +419,9 @@ func (b *ctBoard) setAll(rows []ConnTestResult) {
 		old[r.Kind+"/"+r.Transport] = r
 	}
 	for _, r := range rows {
+		if strings.Contains(r.Detail, ctCleanupUnconfirmed) {
+			b.cleanupWarningLocked(ctKind(r.Kind) + " / " + ctName(r.Transport) + ": " + r.Detail)
+		}
 		previous := old[r.Kind+"/"+r.Transport]
 		if r.Detail != "" && (r.Failure != "" || r.Status == ctDown || r.Status == ctSkipped) &&
 			(previous.Detail != r.Detail || previous.Status != r.Status) {
@@ -453,10 +464,25 @@ func (b *ctBoard) lines() []string {
 	if !b.started.IsZero() {
 		elapsed = time.Since(b.started)
 	}
-	if time.Now().Before(b.manualUntil) {
-		return ctTerminalFrame(b.title, b.rows, b.notes, elapsed, width, height, b.manualPage)
+	rows := b.rows
+	if b.stopping {
+		rows = ctTerminalStoppedRows(rows)
 	}
-	return ctTerminalFrame(b.title, b.rows, b.notes, elapsed, width, height)
+	var lines []string
+	if time.Now().Before(b.manualUntil) {
+		lines = ctTerminalFrame(b.title, rows, b.notes, elapsed, width, height, b.manualPage)
+	} else {
+		lines = ctTerminalFrame(b.title, rows, b.notes, elapsed, width, height)
+	}
+	if b.stopping && len(lines) > 2 {
+		stage := 2
+		if height < 13 {
+			stage = 1
+		}
+		lines[stage] = ctTerminalClip("  STOPPING / CLEANUP  |  "+b.stopReason, width-1)
+		lines[len(lines)-1] = ctTerminalClip("  Stopping local workers and removing temporary test files...", width-1)
+	}
+	return lines
 }
 
 func (b *ctBoard) draw() {
@@ -518,6 +544,17 @@ func (b *ctBoard) draw() {
 }
 
 func (b *ctBoard) finish(results []ConnTestResult, best ConnTestBest) {
+	b.mu.Lock()
+	stopping := b.stopping
+	b.mu.Unlock()
+	for _, r := range results {
+		stopping = stopping || r.Status == ctStopped
+	}
+	if stopping {
+		b.setAll(results)
+		b.stopped("")
+		return
+	}
 	b.stopDrawing()
 	width, _ := b.dimensions()
 	b.mu.Lock()
@@ -541,6 +578,10 @@ func (b *ctBoard) finish(results []ConnTestResult, best ConnTestBest) {
 func (b *ctBoard) abandon() {
 	b.stopDrawing()
 	b.mu.Lock()
+	if b.reported {
+		b.mu.Unlock()
+		return
+	}
 	rows := append([]ConnTestResult(nil), b.rows...)
 	title := b.title
 	notes := append([]string(nil), b.notes...)

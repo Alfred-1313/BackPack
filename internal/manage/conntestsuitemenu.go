@@ -94,12 +94,13 @@ func ctChooseHosts() []string {
 }
 
 type ctPathBoard struct {
-	mu       sync.Mutex
-	out      io.Writer
-	board    *ctBoard
-	index    int
-	finished map[int]bool
-	failed   map[int]bool
+	mu           sync.Mutex
+	out          io.Writer
+	board        *ctBoard
+	index        int
+	finished     map[int]bool
+	failed       map[int]bool
+	stopReported bool
 }
 
 func (b *ctPathBoard) output() io.Writer {
@@ -151,6 +152,9 @@ func (b *ctPathBoard) update(i int, p ConnTestPath) {
 		b.abandonLocked()
 		fmt.Fprintln(b.output(), "Path unavailable: "+p.Family+" / "+p.Host+": "+p.Error)
 		b.failed[i] = true
+	}
+	if p.State == "stopped" && b.board != nil && b.index == i && len(p.Rows) > 0 {
+		b.board.setAll(p.Rows)
 	}
 	if p.State != "running" && p.State != "done" {
 		return
