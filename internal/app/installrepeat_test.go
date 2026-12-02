@@ -230,8 +230,8 @@ esac
 	write(filepath.Join(dir, "fetch-events"), "", 0600)
 	write(filepath.Join(dir, "core-events"), "", 0600)
 	out = run(scriptPath, "gost,gost-v2", true)
-	if requests, err := os.ReadFile(filepath.Join(dir, "fetch-events")); err != nil || string(requests) != "SHA256SUMS\n" {
-		t.Fatalf("current BackPack must check only release metadata, got %q, %v\n%s", requests, err, out)
+	if requests, err := os.ReadFile(filepath.Join(dir, "fetch-events")); err != nil || len(requests) != 0 {
+		t.Fatalf("selecting optional cores must reuse working BackPack without fetching release metadata, got %q, %v\n%s", requests, err, out)
 	}
 	if events, err := os.ReadFile(filepath.Join(dir, "core-events")); err != nil || len(events) != 0 {
 		t.Fatalf("already installed cores were downloaded again: %q, %v\n%s", events, err, out)
@@ -285,11 +285,13 @@ esac
 
 	if scriptTool, err := exec.LookPath("script"); err == nil {
 		for _, tc := range []struct {
-			name, saved, input, events         string
-			existing, resume, colorless, retry bool
+			name, saved, input, events               string
+			existing, resume, colorless, retry, core bool
 		}{
 			{name: "fresh-option-3", input: "3\n", events: "daggerconnect\n"},
 			{name: "repeat-option-3", existing: true, input: "3\n", events: "daggerconnect\n"},
+			{name: "option-3-already-installed", existing: true, input: "3\n", core: true},
+			{name: "resume-before-backpack-installed", resume: true, saved: "dagger-free", input: "1\n", events: "daggerconnect\n"},
 			{name: "resume-option-3", existing: true, resume: true, saved: "dagger-free", input: "wrong\n\n3\n1\n", events: "daggerconnect\n"},
 			{name: "replace-saved-selection", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n3\n", events: "daggerconnect\n"},
 			{name: "replace-with-backpack-only", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n0\n"},
@@ -310,15 +312,25 @@ esac
 				write(filepath.Join(dir, "core-events"), "", 0600)
 				write(filepath.Join(dir, "fetch-events"), "", 0600)
 				write(sums, checksum+fmt.Sprintf("# binary-sha256 %s %x\n", asset, sha256.Sum256(installedBytes)), 0600)
+				existingBinary := string(installedBytes) + "\n# Existing build with a different checksum\n"
 				if tc.existing {
-					write(binary, string(installedBytes), 0700)
+					write(binary, existingBinary, 0700)
+				}
+				if tc.core {
+					write(filepath.Join(dir, "dagger-installed"), "", 0600)
 				}
 				if tc.resume {
 					if err := os.MkdirAll(pending, 0700); err != nil {
 						t.Fatal(err)
 					}
-					write(filepath.Join(pending, "plan"), "amd64:0:0:0\n1\n1\n"+tc.saved+"\n", 0600)
-					write(filepath.Join(pending, "backpack.sha256"), fmt.Sprintf("%x\n", sha256.Sum256(installedBytes)), 0600)
+					originallyInstalled := 0
+					if tc.existing {
+						originallyInstalled = 1
+					}
+					write(filepath.Join(pending, "plan"), fmt.Sprintf("amd64:0:0:0\n%d\n1\n%s\n", originallyInstalled, tc.saved), 0600)
+					if tc.existing && tc.saved == "" {
+						write(filepath.Join(pending, "backpack.sha256"), fmt.Sprintf("%x\n", sha256.Sum256([]byte(existingBinary))), 0600)
+					}
 				}
 				runInteractive := func(input string) ([]byte, error) {
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -352,22 +364,24 @@ esac
 				if got, err := os.ReadFile(filepath.Join(dir, "core-events")); err != nil || string(got) != tc.events {
 					t.Fatalf("installation exceeded the chosen cores: got %q, want %q, error %v\n%s", got, tc.events, err, output)
 				}
-				wantFetch := "SHA256SUMS\n"
-				if !tc.existing {
-					wantFetch += asset + "\n"
-				}
-				if tc.retry || (tc.resume && strings.HasSuffix(tc.input, "1\n")) {
-					wantFetch = ""
+				wantFetch := ""
+				if (!tc.existing && !tc.retry) || tc.input == "2\n0\n" {
+					wantFetch = "SHA256SUMS\n" + asset + "\n"
 				}
 				if got, err := os.ReadFile(filepath.Join(dir, "fetch-events")); err != nil || string(got) != wantFetch {
 					t.Fatalf("unexpected BackPack downloads: got %q, want %q, error %v", got, wantFetch, err)
 				}
+				if tc.existing && wantFetch == "" {
+					if got, err := os.ReadFile(binary); err != nil || string(got) != existingBinary {
+						t.Fatalf("installer replaced working BackPack: %v", err)
+					}
+				}
 				text := string(output)
 				if tc.resume || tc.retry {
 					clear := strings.Index(text, "\x1b[H\x1b[2J")
-					menu := strings.Index(text, "Continue installation")
-					if clear < 0 || menu <= clear || !strings.Contains(text, "[ 1 ]  Resume previous installation") ||
-						!strings.Contains(text, "Saved selection") {
+					menu := strings.Index(text, "BackPack / Resume setup")
+					if clear < 0 || menu <= clear || !strings.Contains(text, "[ 1 ]  Continue saved setup") ||
+						!strings.Contains(text, "Saved cores") {
 						t.Fatalf("resume menu must clear the screen and show the saved selection\n%s", output)
 					}
 					if tc.colorless == strings.Contains(text[:menu], "\x1b[38;2;") {

@@ -289,7 +289,7 @@ print_install_report() {
     *) "$color" "Installation finished with errors (exit $status)." "$install_error" ;;
   esac
   if (( status != 0 )) && [[ -n "$resume_dir" && -f "$resume_dir/plan" ]]; then
-    "$color" 'Rerun the installer and choose Resume previous installation.'
+    "$color" 'Rerun the installer and choose Continue saved setup.'
   fi
   [[ -z "$log_temp" ]] || printf '\nInstallation log: %s\n' "$install_log"
 }
@@ -588,17 +588,17 @@ draw_core_picker() {
     row="  $error"
     install_line "${row:0:width-1}" "$install_error"
   else
-    row='  BackPack included. Use 1,3,5. Ctrl+C exits.'
+    row='  Choose numbers, e.g. 1,3,5. Ctrl+C exits.'
     install_line "${row:0:width-1}" "$install_muted"
   fi
   if (( install_screen )); then printf '\033[?25h'; fi
 }
 
 draw_install_resume() {
-  local selection="$1" explicit="$2" error="${3:-}" height width tool row
-  local summary=BackPack
+  local selection="$1" explicit="$2" error="${3:-}" width tool row
+  local summary= label='  Saved cores   '
   local -a helpers=()
-  read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
+  read -r _ width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
   [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
   (( width <= 68 )) || width=68
   if (( install_live )); then
@@ -608,35 +608,41 @@ draw_install_resume() {
     fi
     printf '\033[H\033[2J\033[?25h'
   fi
-  if [[ "$explicit" == 1 ]]; then
-    IFS=, read -r -a helpers <<< "$selection"
-    for tool in "${helpers[@]}"; do summary+=" + ${report_names[$tool]:-$tool}"; done
-    if (( ${#summary} > width - 3 )); then summary="BackPack + ${#helpers[@]} optional cores"; fi
+  if [[ "$explicit" != 1 ]]; then
+    summary='Automatic'
+  elif [[ -z "$selection" ]]; then
+    summary='BackPack only'
   else
-    summary='BackPack + supported optional cores'
+    IFS=, read -r -a helpers <<< "$selection"
+    for tool in "${helpers[@]}"; do summary+="${summary:+, }${report_names[$tool]:-$tool}"; done
+    if (( ${#label} + ${#summary} >= width && ${#helpers[@]} > 1 )); then summary="${#helpers[@]} optional cores"; fi
   fi
   install_line ''
-  install_line '  BackPack / Installation' "$install_title"
-  install_line '  Continue installation' "$install_accent"
+  row='  BackPack / Resume setup'
+  install_line "${row:0:width-1}" "$install_title"
   install_rule "$((width - 1))" "$install_muted"
-  install_line '  Saved selection' "$install_muted"
-  row="  $summary"
+  row="$label$summary"
   install_line "${row:0:width-1}"
+  if (( working_backpack )); then
+    row='  BackPack      Installed'
+    install_line "${row:0:width-1}" "$install_success"
+  else
+    row='  BackPack      Pending'
+    install_line "${row:0:width-1}" "$install_muted"
+  fi
   install_line ''
-  row='  [ 1 ]  Resume previous installation'
+  row='  [ 1 ]  Continue saved setup'
   install_line "${row:0:width-1}" "$install_accent"
-  row='         Download missing cores from the saved selection.'
-  install_line "${row:0:width-1}" "$install_muted"
-  install_line ''
-  row='  [ 2 ]  Start a new installation'
+  row='  [ 2 ]  Choose cores again'
   install_line "${row:0:width-1}"
-  install_line '         Choose cores again.' "$install_muted"
+  install_line ''
   install_rule "$((width - 1))" "$install_muted"
   if [[ -n "$error" ]]; then
     row="  $error"
     install_line "${row:0:width-1}" "$install_error"
   else
-    install_line '  Enter 1 or 2. Ctrl+C exits.' "$install_muted"
+    row='  Ctrl+C to exit'
+    install_line "${row:0:width-1}" "$install_muted"
   fi
 }
 
@@ -1711,6 +1717,9 @@ fi
 if (( resumed )) && [[ -s "$resume_dir/backpack.sha256" ]] &&
    [[ "$(helper_sha256 "$BIN_PATH" 2>/dev/null)" == "$(cat "$resume_dir/backpack.sha256")" ]] && record_backpack Present; then
   info 'BackPack already finished in the previous run.'
+elif (( working_backpack && ${#BP_ARGS[@]} == 0 )) &&
+     [[ -n "${BP_HELPERS:-}" && "${BP_BUILD_FROM_SOURCE:-0}" == 0 ]]; then
+  info 'BackPack is already installed. Using it for the selected cores.'
 else
   run_install_job backpack "$engine_phase" install_engine
   if (( install_job_status != 0 )); then
