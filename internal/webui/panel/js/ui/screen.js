@@ -55,7 +55,8 @@ async function loadTemplate(name) {
 }
 
 /* Opens `name` as a modal. `pick` selects which block of the template to use
-   when a preview held several. `bind(root, close)` wires it to data. */
+   when a preview held several. `bind(root, close, template)` wires it to data
+   and can reuse markup from the unmounted parts of the template. */
 export async function openScreen(name, { pick = '.dlg', bind } = {}) {
   closeScreen();
   await loadCSS(name);
@@ -118,7 +119,7 @@ export async function openScreen(name, { pick = '.dlg', bind } = {}) {
     node.classList.add('priming');
     const shown = () => node.classList.remove('priming');
     const cap = setTimeout(shown, 6000);
-    try { await bind(node, close); } finally { clearTimeout(cap); shown(); }
+    try { await bind(node, close, holder); } finally { clearTimeout(cap); shown(); }
   }
   return node;
 }

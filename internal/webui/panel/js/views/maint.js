@@ -20,7 +20,7 @@ export async function maintView(ctx) {
 
   openScreen('maint', {
     pick: '.dlg[data-d="maint"]',
-    bind: (root, close) => {
+    bind: (root, close, template) => {
       const from = ctx.query.get('from');
       root.querySelector('.maint-back').addEventListener('click', () => {
         if (from === 'health' || from === 'settings') go('/' + from);
@@ -54,7 +54,7 @@ export async function maintView(ctx) {
         }
       };
       recheck.addEventListener('click', () => checkUpdate(true));
-      checkUpdate();
+      checkUpdate(from === 'health');
 
       const log = root.querySelector('#log6');
       const list = root.querySelector('#lgl');
@@ -198,11 +198,19 @@ export async function maintView(ctx) {
       }
 
       /* tabs */
+      const backupPane = template.querySelector('.dlg[data-d="backup"] .pane6[data-p="bk"]');
+      backupPane.hidden = true;
+      root.querySelector('.panes').append(backupPane);
+      let backupBound = false;
       const tabs = $$('.tabs button', root);
       const panes = $$('.pane6', root);
       tabs.forEach(b => b.addEventListener('click', () => {
         tabs.forEach(x => x.classList.toggle('on', x === b));
         panes.forEach(p => { p.hidden = p.dataset.p !== b.dataset.t6; });
+        if (b.dataset.t6 === 'bk' && !backupBound) {
+          backupBound = true;
+          bindBackupPane(backupPane);
+        }
       }));
 
       ctx.setTeardown(() => { if (poll) clearInterval(poll); close(); });
@@ -217,169 +225,169 @@ export function backupView(ctx) {
       dialogSubtitle(root, store.get().stats || {}, '');
       ctx.setTeardown(close);
 
-      const download = root.querySelector('#dlbtn');
-      download.href = api.backupExportURL();
-      root.querySelector('#bklogin').href = api.base() + '/login';
-
-      const drop = root.querySelector('#drop6');
-      if (drop) {
-        const file = document.createElement('input');
-        file.type = 'file'; file.accept = '.zip,.tar.gz,.tgz'; file.hidden = true;
-        root.append(file);
-        let importing = false;
-        const take = async f => {
-          if (!f || importing) return;
-          if (f.size > 32 * 1024 * 1024) {
-            toast('Choose a backup no larger than 32 MiB.', true);
-            return;
-          }
-          importing = true;
-          try {
-            if (!await confirmBox({
-              title: `Restore from <q>${esc(f.name)}</q>?`,
-              body: 'This restores tunnel configurations and panel settings. You will be signed out.',
-              go: 'Restore', danger: true,
-            })) return;
-            drop.disabled = true;
-            drop.setAttribute('aria-busy', 'true');
-            drop.querySelector('b').textContent = 'Restoring backup…';
-            const r = await api.backupImport(f);
-            if (await showBackupCoreWarnings(r)) return;
-            root.querySelector('#rres').hidden = false;
-            root.querySelector('#rrestxt').textContent =
-              `${r.files} files written · ${(r.tunnels || []).length} tunnels re-registered · ` +
-              `${r.started} started · ${r.failed} failed. Sessions cleared; sign in again.`;
-            root.querySelector('#rres').scrollIntoView({ block: 'nearest' });
-          } catch (e) { oops(e); }
-          finally {
-            importing = false;
-            drop.disabled = false;
-            drop.removeAttribute('aria-busy');
-            drop.querySelector('b').textContent = 'Import a backup';
-          }
-        };
-        drop.addEventListener('click', () => file.click());
-        file.addEventListener('change', () => {
-          const selected = file.files[0];
-          file.value = '';
-          take(selected);
-        });
-        ['dragenter', 'dragover'].forEach(k => drop.addEventListener(k, e => {
-          e.preventDefault(); drop.classList.add('over');
-        }));
-        ['dragleave', 'drop'].forEach(k => drop.addEventListener(k, e => {
-          e.preventDefault(); drop.classList.remove('over');
-        }));
-        drop.addEventListener('drop', e => take(e.dataTransfer.files[0]));
-      }
-
-      const ab = root.querySelector('#ab6');
-      const bkNote = root.querySelector('#bknote');
-      const showAutoBackup = on => {
-        ab.classList.toggle('on', on);
-        ab.setAttribute('aria-pressed', String(on));
-        bkNote.textContent = on
-          ? 'Weekly backup is on. Results are filed with the alerts.'
-          : 'Weekly backup is off.';
-      };
-      api.autoBackup().then(st => {
-        showAutoBackup(!!st.enabled);
-        ab.disabled = false;
-      }).catch(() => { bkNote.textContent = 'Could not load weekly backup settings.'; });
-      ab.addEventListener('click', async () => {
-        const on = !ab.classList.contains('on');
-        ab.disabled = true;
-        try { await api.setAutoBackup(on); showAutoBackup(on); toast(on ? 'Weekly backups on.' : 'Weekly backups off.'); }
-        catch (e) { oops(e); }
-        finally { ab.disabled = false; }
-      });
-
-      const bkPane = root.querySelector('.pane6[data-p="bk"]');
-      if (bkPane) {
-        const box = document.createElement('div');
-        box.className = 'bs6';
-        bkPane.append(box);
-        const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-        const drawSaved = async (note) => {
-          let v;
-          try { v = await api.backups(); } catch (e) { box.textContent = 'Could not load backups kept on this server.'; return; }
-          box.innerHTML = `<div class="lfh"><b>Kept on this server</b><span>${esc(v.dir)}</span>
-              <button class="btn6 solid" id="bsnew">Back up now</button></div>
-            ${v.files.length ? `<div class="bsl">${v.files.map(f => `<div class="bsr" data-n="${esc(f.name)}">
-                <div class="t6"><b>${esc(f.name)}</b><span>${esc(new Date(f.modified * 1000).toLocaleString())} · ${kb(f.size)}</span></div>
-                <button class="btn6" data-b="test">Test</button>
-                <a class="btn6" href="${esc(api.savedBackupURL(f.name))}">Download</a>
-                <button class="btn6 warn" data-b="restore">Restore</button>
-                <button class="btn6 ghost6" data-b="delete" title="Delete" aria-label="Delete">${svg('trash')}</button>
-                <div class="bsout" hidden></div></div>`).join('')}</div>`
-              : '<div class="note6">None yet — the weekly backup and "Back up now" put them here.</div>'}
-            <div class="lfh"><b>Off-site copy</b><span>A command run on every new backup. <code>{}</code> is the file — e.g. <code>rclone copy {} remote:backpack/</code>.</span></div>
-            <div class="osrow"><input id="oscmd" value="${esc(v.offsite || '')}" placeholder="blank — backups stay on this machine" spellcheck="false">
-              <button class="btn6" id="ossave">Save</button><button class="btn6" id="ossend"${v.offsite ? '' : ' disabled'}>Send the newest</button></div>
-            ${note ? `<div class="note6">${note}</div>` : ''}
-            <div style="height:14px"></div>`;
-        };
-        drawSaved();
-        box.addEventListener('click', async ev => {
-          const b = ev.target.closest('button');
-          if (!b) return;
-          const row = b.closest('.bsr');
-          const name = row?.dataset.n;
-          try {
-            if (b.id === 'bsnew') {
-              b.disabled = true;
-              const r = await api.backupCreate();
-              toast(`Backed up: ${r.created}`);
-              return drawSaved();
-            }
-            if (b.id === 'ossave') {
-              await api.setOffsite(box.querySelector('#oscmd').value.trim());
-              toast('Saved.');
-              return drawSaved();
-            }
-            if (b.id === 'ossend') {
-              b.disabled = true;
-              const r = await api.sendOffsite();
-              return drawSaved(`Sent ${esc(r.sent)} — the weekly backups go there too.`);
-            }
-            if (!name) return;
-            if (b.dataset.b === 'test') {
-              const out = row.querySelector('.bsout');
-              out.hidden = false;
-              out.innerHTML = 'Checking it like a real restore — nothing is changed…';
-              const r = await api.backupTest(name);
-              const bits = [`${r.files} files`, `${(r.tunnels || []).length} tunnels${(r.tunnels || []).length ? ': ' + r.tunnels.join(', ') : ''}`];
-              if (r.certificates) bits.push(`${r.certificates} certificates`);
-              if (r.webui) bits.push('the panel settings');
-              if (r.telegram) bits.push('the Telegram bot');
-              out.innerHTML = `<b class="${(r.warnings || []).length ? 'wr' : 'ok'}">${(r.warnings || []).length ? 'Would restore, with notes' : 'Would restore cleanly'}</b>
-                <span>${esc(bits.join(' · '))}</span>${(r.warnings || []).map(w => `<span class="w">! ${esc(w)}</span>`).join('')}
-                ${r.fleetSealed ? '<span class="w">! Managed-server passwords are sealed with this machine\'s fleet key, which is not in the archive — on another machine, restore the key from the menu first.</span>' : ''}`;
-              return;
-            }
-            if (b.dataset.b === 'restore') {
-              if (!await confirmBox({
-                title: `Restore <q>${esc(name)}</q>?`,
-                body: 'Replaces current tunnels and settings; you will be signed out.',
-                go: 'Restore', danger: true,
-              })) return;
-              const r = await api.backupRestoreSaved(name);
-              if (await showBackupCoreWarnings(r)) return;
-              toast(`Restored: ${r.files} files, ${(r.tunnels || []).length} tunnels. Signing you out…`);
-              setTimeout(() => { location.href = api.base() + '/login'; }, 1800);
-              return;
-            }
-            if (b.dataset.b === 'delete') {
-              if (!await confirmBox({ title: `Delete <q>${esc(name)}</q>?`, body: 'The archive is removed from this server.', go: 'Delete', danger: true })) return;
-              await api.backupDelete(name);
-              return drawSaved();
-            }
-          } catch (e) { oops(e); b.disabled = false; }
-        });
-      }
-
+      bindBackupPane(root.querySelector('.pane6[data-p="bk"]'));
     },
   }).catch(oops);
+}
+
+function bindBackupPane(root) {
+  const download = root.querySelector('#dlbtn');
+  download.href = api.backupExportURL();
+  root.querySelector('#bklogin').href = api.base() + '/login';
+
+  const drop = root.querySelector('#drop6');
+  if (drop) {
+    const file = document.createElement('input');
+    file.type = 'file'; file.accept = '.zip,.tar.gz,.tgz'; file.hidden = true;
+    root.append(file);
+    let importing = false;
+    const take = async f => {
+      if (!f || importing) return;
+      if (f.size > 32 * 1024 * 1024) {
+        toast('Choose a backup no larger than 32 MiB.', true);
+        return;
+      }
+      importing = true;
+      try {
+        if (!await confirmBox({
+          title: `Restore from <q>${esc(f.name)}</q>?`,
+          body: 'This restores tunnel configurations and panel settings. You will be signed out.',
+          go: 'Restore', danger: true,
+        })) return;
+        drop.disabled = true;
+        drop.setAttribute('aria-busy', 'true');
+        drop.querySelector('b').textContent = 'Restoring backup…';
+        const r = await api.backupImport(f);
+        if (await showBackupCoreWarnings(r)) return;
+        root.querySelector('#rres').hidden = false;
+        root.querySelector('#rrestxt').textContent =
+          `${r.files} files written · ${(r.tunnels || []).length} tunnels re-registered · ` +
+          `${r.started} started · ${r.failed} failed. Sessions cleared; sign in again.`;
+        root.querySelector('#rres').scrollIntoView({ block: 'nearest' });
+      } catch (e) { oops(e); }
+      finally {
+        importing = false;
+        drop.disabled = false;
+        drop.removeAttribute('aria-busy');
+        drop.querySelector('b').textContent = 'Import a backup';
+      }
+    };
+    drop.addEventListener('click', () => file.click());
+    file.addEventListener('change', () => {
+      const selected = file.files[0];
+      file.value = '';
+      take(selected);
+    });
+    ['dragenter', 'dragover'].forEach(k => drop.addEventListener(k, e => {
+      e.preventDefault(); drop.classList.add('over');
+    }));
+    ['dragleave', 'drop'].forEach(k => drop.addEventListener(k, e => {
+      e.preventDefault(); drop.classList.remove('over');
+    }));
+    drop.addEventListener('drop', e => take(e.dataTransfer.files[0]));
+  }
+
+  const ab = root.querySelector('#ab6');
+  const bkNote = root.querySelector('#bknote');
+  const showAutoBackup = on => {
+    ab.classList.toggle('on', on);
+    ab.setAttribute('aria-pressed', String(on));
+    bkNote.textContent = on
+      ? 'Weekly backup is on. Results are filed with the alerts.'
+      : 'Weekly backup is off.';
+  };
+  api.autoBackup().then(st => {
+    showAutoBackup(!!st.enabled);
+    ab.disabled = false;
+  }).catch(() => { bkNote.textContent = 'Could not load weekly backup settings.'; });
+  ab.addEventListener('click', async () => {
+    const on = !ab.classList.contains('on');
+    ab.disabled = true;
+    try { await api.setAutoBackup(on); showAutoBackup(on); toast(on ? 'Weekly backups on.' : 'Weekly backups off.'); }
+    catch (e) { oops(e); }
+    finally { ab.disabled = false; }
+  });
+
+  const box = document.createElement('div');
+  box.className = 'bs6';
+  root.append(box);
+  const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  const drawSaved = async (note) => {
+    let v;
+    try { v = await api.backups(); } catch (e) { box.textContent = 'Could not load backups kept on this server.'; return; }
+    box.innerHTML = `<div class="lfh"><b>Kept on this server</b><span>${esc(v.dir)}</span>
+        <button class="btn6 solid" id="bsnew">Back up now</button></div>
+      ${v.files.length ? `<div class="bsl">${v.files.map(f => `<div class="bsr" data-n="${esc(f.name)}">
+          <div class="t6"><b>${esc(f.name)}</b><span>${esc(new Date(f.modified * 1000).toLocaleString())} · ${kb(f.size)}</span></div>
+          <button class="btn6" data-b="test">Test</button>
+          <a class="btn6" href="${esc(api.savedBackupURL(f.name))}">Download</a>
+          <button class="btn6 warn" data-b="restore">Restore</button>
+          <button class="btn6 ghost6" data-b="delete" title="Delete" aria-label="Delete">${svg('trash')}</button>
+          <div class="bsout" hidden></div></div>`).join('')}</div>`
+        : '<div class="note6">None yet — the weekly backup and "Back up now" put them here.</div>'}
+      <div class="lfh"><b>Off-site copy</b><span>A command run on every new backup. <code>{}</code> is the file — e.g. <code>rclone copy {} remote:backpack/</code>.</span></div>
+      <div class="osrow"><input id="oscmd" value="${esc(v.offsite || '')}" placeholder="blank — backups stay on this machine" spellcheck="false">
+        <button class="btn6" id="ossave">Save</button><button class="btn6" id="ossend"${v.offsite ? '' : ' disabled'}>Send the newest</button></div>
+      ${note ? `<div class="note6">${note}</div>` : ''}
+      <div style="height:14px"></div>`;
+  };
+  drawSaved();
+  box.addEventListener('click', async ev => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    const row = b.closest('.bsr');
+    const name = row?.dataset.n;
+    try {
+      if (b.id === 'bsnew') {
+        b.disabled = true;
+        const r = await api.backupCreate();
+        toast(`Backed up: ${r.created}`);
+        return drawSaved();
+      }
+      if (b.id === 'ossave') {
+        await api.setOffsite(box.querySelector('#oscmd').value.trim());
+        toast('Saved.');
+        return drawSaved();
+      }
+      if (b.id === 'ossend') {
+        b.disabled = true;
+        const r = await api.sendOffsite();
+        return drawSaved(`Sent ${esc(r.sent)} — the weekly backups go there too.`);
+      }
+      if (!name) return;
+      if (b.dataset.b === 'test') {
+        const out = row.querySelector('.bsout');
+        out.hidden = false;
+        out.innerHTML = 'Checking it like a real restore — nothing is changed…';
+        const r = await api.backupTest(name);
+        const bits = [`${r.files} files`, `${(r.tunnels || []).length} tunnels${(r.tunnels || []).length ? ': ' + r.tunnels.join(', ') : ''}`];
+        if (r.certificates) bits.push(`${r.certificates} certificates`);
+        if (r.webui) bits.push('the panel settings');
+        if (r.telegram) bits.push('the Telegram bot');
+        out.innerHTML = `<b class="${(r.warnings || []).length ? 'wr' : 'ok'}">${(r.warnings || []).length ? 'Would restore, with notes' : 'Would restore cleanly'}</b>
+          <span>${esc(bits.join(' · '))}</span>${(r.warnings || []).map(w => `<span class="w">! ${esc(w)}</span>`).join('')}
+          ${r.fleetSealed ? '<span class="w">! Managed-server passwords are sealed with this machine\'s fleet key, which is not in the archive — on another machine, restore the key from the menu first.</span>' : ''}`;
+        return;
+      }
+      if (b.dataset.b === 'restore') {
+        if (!await confirmBox({
+          title: `Restore <q>${esc(name)}</q>?`,
+          body: 'Replaces current tunnels and settings; you will be signed out.',
+          go: 'Restore', danger: true,
+        })) return;
+        const r = await api.backupRestoreSaved(name);
+        if (await showBackupCoreWarnings(r)) return;
+        toast(`Restored: ${r.files} files, ${(r.tunnels || []).length} tunnels. Signing you out…`);
+        setTimeout(() => { location.href = api.base() + '/login'; }, 1800);
+        return;
+      }
+      if (b.dataset.b === 'delete') {
+        if (!await confirmBox({ title: `Delete <q>${esc(name)}</q>?`, body: 'The archive is removed from this server.', go: 'Delete', danger: true })) return;
+        await api.backupDelete(name);
+        return drawSaved();
+      }
+    } catch (e) { oops(e); b.disabled = false; }
+  });
 }
 
 /* Undo a change — the per-tunnel half of the same idea.
