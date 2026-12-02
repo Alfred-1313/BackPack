@@ -69,3 +69,4 @@ button, a, input, select, textarea, [role="button"], [role="menuitem"] {
 
 .transport-key,.dlg.add .trgrid .key2{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;color:var(--dim);
   background:var(--sunk);padding:1px 6px;border-radius:5px;font-weight:400;white-space:nowrap}
+.core-missing{opacity:.45;cursor:not-allowed}

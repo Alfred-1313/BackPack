@@ -11,6 +11,7 @@ import * as store from '../store.js';
 import { openScreen } from '../ui/screen.js';
 import { oops, toast } from '../ui/toast.js';
 import { svg } from '../lib/icons.js';
+import { coreInventory } from '../lib/core-availability.js';
 
 /* ---- alerts -------------------------------------------------------------- */
 const clock = d => d.toTimeString().slice(0, 5);
@@ -112,6 +113,7 @@ export function healthView(ctx) {
         };
         const counts = { ok: 0, warn: 0, error: 0 };
         checks.forEach(c => { counts[lvl(c)] = (counts[lvl(c)] || 0) + 1; });
+        const cores = coreInventory(checks);
         const versionLabel = c => {
           const version = c.versionLabel || c.Version || c.version;
           return c.coreUpdateId === 'pahlavi' ? pahlaviVersionLabel(version) : version;
@@ -122,6 +124,8 @@ export function healthView(ctx) {
 
         body.innerHTML =
           `<div class="hcsum">
+            <span class="hcpill" data-core-total>${cores.total} cores</span>
+            <span class="hcpill ok" data-core-installed>${cores.installed} installed</span>
             <span class="hcpill ok">${counts.ok} passed</span>
             <span class="hcpill wr">${counts.warn || 0} to look at</span>
             <span class="hcpill er">${counts.error || 0} broken</span>

@@ -1,4 +1,5 @@
 import { easyMeshName, transportDisplay, transportOption } from '../lib/transports.js';
+import { coreError, markCoreAvailability } from '../lib/core-availability.js';
 /* Add a tunnel: pick the side, then the transport family, then the transport,
  * then the settings that side actually has.
  *
@@ -39,6 +40,31 @@ export function addView(ctx, replaceName = '') {
       dialogSubtitle(root, store.get().stats, 'this server’s end — the other is built from its setup link');
       let opts = { families: [], presets: [] };
       try { opts = await api.tunnelOptions(); } catch (e) { oops(e); }
+      // Run before screen.js changes the selected card or dispatches a pick.
+      root.addEventListener('click', event => {
+        const next = event.target.closest('[data-fn="go"]');
+        if (next && Number(next.dataset.args) > 0 &&
+            [...root.querySelectorAll('.step[data-s]')].findIndex(step => !step.hidden) >= 1 &&
+            !requireCore(chosen.direction === 'direct' ? chosen.carrier : chosen.transport)) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          return;
+        }
+        const button = event.target.closest('[data-core-error]');
+        if (!button || !root.contains(button)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        oops(new Error(button.dataset.coreError));
+      }, true);
+      const markCores = container => container.querySelectorAll('[data-fn="setTr"], [data-fn="setCar"]').forEach(button => {
+        const transport = button.dataset.car || button.dataset.args.replaceAll("'", '');
+        markCoreAvailability(button, transport, opts.cores, chosen.side);
+      });
+      const requireCore = transport => {
+        const message = coreError(transport, opts.cores, chosen.side);
+        if (message) oops(new Error(message));
+        return !message;
+      };
 
       const [omniChoices, backhaulChoices, daggerChoices, penguChoices] = await Promise.all([
         api.omniOptions().catch(e => { oops(e); return []; }),
@@ -493,6 +519,7 @@ export function addView(ctx, replaceName = '') {
             data-fn="setCar" data-args="'${esc(c.value)}'" title="${esc(c.desc || '')}">
             <span class="tn2">${transportOption(c.value, c.label)}${needsRoot}</span></button>`;
         }).join('');
+        markCores(grid);
         chosen.carrier = carriers[0].value;
         applyShape();
         showPresetDefaults();
@@ -511,6 +538,7 @@ export function addView(ctx, replaceName = '') {
           return `<button class="tr${item.value === chosen.transport ? ' on' : ''}" data-fn="setTr" data-args="'${esc(item.value)}'">
             <span class="tn2">${transportOption(item.value, item.label)}${root2}</span></button>`;
         }).join('');
+        markCores(list);
         applyFields();
         applyPresets();
       }
@@ -951,6 +979,7 @@ export function addView(ctx, replaceName = '') {
          is whether it came up, so that side watches it come up. The side that
          still has work to do gets the handoff instead. */
       function finish() {
+        if (!requireCore(chosen.direction === 'direct' ? chosen.carrier : chosen.transport)) return;
         const steps = [...root.querySelectorAll('.step[data-s]')];
         const step = steps[steps.length - 1];
         if (!step) return;
@@ -1135,6 +1164,7 @@ export function addView(ctx, replaceName = '') {
         if (fn === 'setSide') {
           chosen.side = value;
           paintTransports();
+          markCores(root);
         }
         if (fn === 'mode3') chosen.direction = value === 'dir' ? 'direct' : 'reverse';
         if (fn === 'setTr') { chosen.transport = value; applyFields(); applyPresets(); }
@@ -2095,15 +2125,23 @@ export function addView(ctx, replaceName = '') {
           root.querySelector('.modeswap [data-args*="' + key + '"]')?.click();
           root.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === key));
         };
-        const selectTransport = value => {
+        const selectTransport = (value, restore = false) => {
           if (!value) return;
+          if (!restore && !requireCore(value)) {
+            transport.select.value = chosen.direction === 'direct' ? chosen.carrier : chosen.transport;
+            return;
+          }
           transport.select.value = value;
           const fn = chosen.direction === 'direct' ? 'setCar' : 'setTr';
           const button = [...root.querySelectorAll('[data-fn="' + fn + '"]')]
             .find(b => b.dataset.args === "'" + value + "'");
-          button?.click();
+          if (restore) {
+            chosen[chosen.direction === 'direct' ? 'carrier' : 'transport'] = value;
+            if (button) [...button.parentElement.children].forEach(item => item.classList.toggle('on', item === button));
+            applyFields(); applyPresets(); applyShape(); showPresetDefaults();
+          } else button?.click();
         };
-        const paintTransportSelect = preferred => {
+        const paintTransportSelect = (preferred, restore = false) => {
           const entries = catalog[chosen.direction];
           const groups = [...new Set(entries.map(item => item.group))];
           const selectedFamily = family.select.value;
@@ -2113,12 +2151,17 @@ export function addView(ctx, replaceName = '') {
           for (const group of groups.filter(g => !family.select.value || g === family.select.value)) {
             const list = entries.filter(entry => entry.group === group).map(entry => {
               const { name, source } = display(entry);
-              return option(entry.value, source && source !== group ? name + ' \u00b7 ' + source : name);
+              const item = option(entry.value, source && source !== group ? name + ' \u00b7 ' + source : name);
+              markCoreAvailability(item, entry.value, opts.cores, chosen.side);
+              return item;
             });
             transport.select.append(el('optgroup', { label: group }, list));
           }
           const hasPreferred = [...transport.select.options].some(e => e.value === preferred);
-          selectTransport(hasPreferred ? preferred : transport.select.options[0]?.value);
+          const available = [...transport.select.options].find(item => !item.dataset.coreError);
+          const value = hasPreferred ? preferred : available?.value;
+          if (value && (restore || !coreError(value, opts.cores, chosen.side))) selectTransport(value, restore);
+          else transport.select.value = hasPreferred ? preferred : '';
         };
         direction.select.addEventListener('change', () => {
           switchDirection(direction.select.value);
@@ -2133,7 +2176,7 @@ export function addView(ctx, replaceName = '') {
           paintTransportSelect(chosen.direction === 'direct' ? chosen.carrier : chosen.transport);
         }));
         switchDirection(replacement.direction);
-        paintTransportSelect(replacement.transport);
+        paintTransportSelect(replacement.transport, true);
 
         for (const field of [root.querySelector('#aname'), directNameRow.querySelector('input')]) {
           field.value = replacement.name;
