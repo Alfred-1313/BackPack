@@ -23,8 +23,10 @@ serves the installed build immediately. A stopped panel stays stopped. If the
 panel restart fails, the installer restores the previous binary and reports
 the failure. Existing tunnel processes continue until their next restart.
 
-In the panel, open **Overview → Health Check → BackPack → Update**. After
-installation, copy the command shown for Kharej and run it on that server:
+In the panel, open **Overview → Health Check → BackPack → Check update**, then
+install the build from **Maintenance**.
+
+To update from the terminal on Kharej:
 
 ```bash
 sudo backpack -update
