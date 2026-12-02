@@ -332,8 +332,8 @@ svg.x{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke
 .dlg.add .trgrid .dc::before,.dlg.add .trgrid .dp::before{content:"";position:absolute;left:0;top:0;bottom:0;
   width:2px;background:var(--tx);transform:scaleY(0);transition:transform .24s var(--spring)}
 .dlg.add .trgrid .dc.on::before,.dlg.add .trgrid .dp.on::before{transform:scaleY(1)}
-.dlg.add .step3direct .trgrid{grid-template-columns:repeat(3,1fr)}
-@media (max-width:640px){ .dlg.add .step3direct .trgrid{grid-template-columns:1fr} }
+.dlg.add #trlist,.dlg.add .step3direct .trgrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:640px){ .dlg.add #trlist,.dlg.add .step3direct .trgrid{grid-template-columns:1fr} }
 .dlg.add .trgrid .rp{position:relative;text-align:left;background:var(--field);border:1px solid var(--ln);
   border-radius:12px;padding:11px 13px;cursor:pointer;overflow:hidden;color:var(--tx);
   transition:border-color .2s ease,background .2s ease,transform .14s ease}
