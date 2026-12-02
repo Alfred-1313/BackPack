@@ -162,8 +162,10 @@ install_rule() {
 
 install_counts() {
   local tool state missing="${1:-Pending}"
+  local -a components=("${report_order[@]}")
+  if (( $# > 1 )); then components=("${@:2}"); fi
   ready=0 failed=0 skipped=0
-  for tool in "${report_order[@]}"; do
+  for tool in "${components[@]}"; do
     state="${report_status[$tool]:-$missing}"
     case "$state" in
       Installed|Ready|Present|'Built in') ready=$((ready + 1)) ;;
@@ -206,6 +208,13 @@ draw_install() {
   read_install_step
   local height width tool row status elapsed=$((SECONDS - install_started))
   local ready failed skipped shown=0 first=0 index=0 marker
+  local -a components=("${report_order[@]}")
+  if [[ -v BP_HELPERS ]]; then
+    components=(backpack)
+    for tool in "${report_order[@]:1}"; do
+      if helper_requested "$tool"; then components+=("$tool"); fi
+    done
+  fi
   read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
   if [[ ! "${width:-}" =~ ^[0-9]+$ || ! "${height:-}" =~ ^[0-9]+$ ]] ||
       (( width < 28 || height < 12 )); then
@@ -216,28 +225,28 @@ draw_install() {
     install_screen=1
   fi
   printf '\033[?25l' >&"$install_console"
-  if (( height - 10 < ${#report_order[@]} )); then
-    for tool in "${report_order[@]}"; do
+  if (( height - 10 < ${#components[@]} )); then
+    for tool in "${components[@]}"; do
       [[ "$tool" != "$install_component" ]] || break
       index=$((index + 1))
     done
     first=$((index > (height - 10) / 2 ? index - (height - 10) / 2 : 0))
-    if (( first + height - 10 > ${#report_order[@]} )); then
-      first=$((${#report_order[@]} - (height - 10)))
+    if (( first + height - 10 > ${#components[@]} )); then
+      first=$((${#components[@]} - (height - 10)))
     fi
   fi
-  install_counts
+  install_counts Pending "${components[@]}"
   {
     printf '\033[H'
     install_line '  BackPack / Installation' "$install_title"
     printf -v row '  Linux / %s  |  Elapsed %02d:%02d' "$ARCH" "$((elapsed / 60))" "$((elapsed % 60))"
     install_line "${row:0:width-1}"
-    row="  Sequential  |  Ready $ready  |  Failed $failed  |  Skipped $skipped"
+    row="  Sequential  |  Selected ${#components[@]}  |  Ready $ready  |  Failed $failed"
     install_line "${row:0:width-1}"
     install_rule "$((width - 1))"
     printf -v row '  %-19s %-12s %s' 'COMPONENT' 'STATUS' 'REPOSITORY'
     install_line "${row:0:width-1}"
-    for tool in "${report_order[@]:first}"; do
+    for tool in "${components[@]:first}"; do
       status="${report_status[$tool]:-Pending}"
       marker=' '
       [[ "$tool" != "$install_component" ]] || marker='>'
@@ -583,6 +592,52 @@ draw_core_picker() {
     install_line "${row:0:width-1}" "$install_muted"
   fi
   if (( install_screen )); then printf '\033[?25h'; fi
+}
+
+draw_install_resume() {
+  local selection="$1" explicit="$2" error="${3:-}" height width tool row
+  local summary=BackPack
+  local -a helpers=()
+  read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
+  [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
+  (( width <= 68 )) || width=68
+  if (( install_live )); then
+    if (( ! install_screen )); then
+      printf '\033[?1049h'
+      install_screen=1
+    fi
+    printf '\033[H\033[2J\033[?25h'
+  fi
+  if [[ "$explicit" == 1 ]]; then
+    IFS=, read -r -a helpers <<< "$selection"
+    for tool in "${helpers[@]}"; do summary+=" + ${report_names[$tool]:-$tool}"; done
+    if (( ${#summary} > width - 3 )); then summary="BackPack + ${#helpers[@]} optional cores"; fi
+  else
+    summary='BackPack + supported optional cores'
+  fi
+  install_line ''
+  install_line '  BackPack / Installation' "$install_title"
+  install_line '  Continue installation' "$install_accent"
+  install_rule "$((width - 1))" "$install_muted"
+  install_line '  Saved selection' "$install_muted"
+  row="  $summary"
+  install_line "${row:0:width-1}"
+  install_line ''
+  row='  [ 1 ]  Resume previous installation'
+  install_line "${row:0:width-1}" "$install_accent"
+  row='         Download missing cores from the saved selection.'
+  install_line "${row:0:width-1}" "$install_muted"
+  install_line ''
+  row='  [ 2 ]  Start a new installation'
+  install_line "${row:0:width-1}"
+  install_line '         Choose cores again.' "$install_muted"
+  install_rule "$((width - 1))" "$install_muted"
+  if [[ -n "$error" ]]; then
+    row="  $error"
+    install_line "${row:0:width-1}" "$install_error"
+  else
+    install_line '  Enter 1 or 2. Ctrl+C exits.' "$install_muted"
+  fi
 }
 
 parse_core_selection() {
@@ -1062,7 +1117,7 @@ trap 'install_interrupt 143' TERM
 
 prepare_install_plan() {
   local mode="$ARCH:${BP_BUILD_FROM_SOURCE:-0}:${BP_HELPERS_ONLY:-0}:$release_is_local"
-  local decision="${BP_INSTALL_RESUME:-}" input menu_input
+  local decision="${BP_INSTALL_RESUME:-}" input menu_input error=
   local -a saved=()
   case "$decision" in ''|0|1) ;; *) err 'BP_INSTALL_RESUME must be 0 or 1.'; return 2 ;; esac
   if [[ -n "$resume_dir" && -f "$resume_dir/plan" ]]; then
@@ -1071,9 +1126,10 @@ prepare_install_plan() {
       if [[ -z "$decision" && -n "${install_console:-}" && -z "${BP_HELPERS+x}" ]] &&
          { exec {menu_input}</dev/tty; } 2>/dev/null; then
         while [[ -z "$decision" ]]; do
-          printf '\nAn unfinished BackPack installation was found.\n  [1] Resume previous installation\n  [2] Start a new installation\nSelect an option: ' >&"$install_console"
+          draw_install_resume "${saved[3]}" "${saved[2]}" "$error" >&"$install_console"
+          printf '  Select an option: ' >&"$install_console"
           if ! IFS= read -r -u "$menu_input" input; then install_interrupt 130; fi
-          case "$input" in 1) decision=1 ;; 2) decision=0 ;; *) printf 'Enter 1 or 2.\n' >&"$install_console" ;; esac
+          case "$input" in 1) decision=1 ;; 2) decision=0 ;; *) error='Invalid choice. Enter 1 or 2.' ;; esac
         done
         exec {menu_input}<&-
       fi

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestInstallerCanRunAgainAfterSuccess(t *testing.T) {
@@ -52,7 +54,9 @@ case "$*" in
   'gost-3 installed') [[ -f "$INSTALLED_CORE" ]] ;;
   'gost-2 installed') [[ -f "$SECOND_CORE" ]] ;;
   'daggerconnect installed') [[ -f "$DAGGER_CORE" ]] ;;
-  'daggerconnect install') touch "$DAGGER_CORE"; echo daggerconnect >> "$CORE_EVENTS" ;;
+  'daggerconnect install')
+    [[ ! -f "$TEST_FAIL_DAGGER" ]] || exit 59
+    touch "$DAGGER_CORE"; echo daggerconnect >> "$CORE_EVENTS" ;;
   'gost-3 install'|'gost-2 install')
     mkdir "$CORE_LOCK" || exit 41
     trap 'rmdir "$CORE_LOCK"' EXIT
@@ -105,6 +109,7 @@ esac
 		"INSTALLED_CORE=" + filepath.Join(dir, "gost-installed"),
 		"SECOND_CORE=" + filepath.Join(dir, "gost2-installed"),
 		"DAGGER_CORE=" + filepath.Join(dir, "dagger-installed"),
+		"TEST_FAIL_DAGGER=" + filepath.Join(dir, "dagger-fails"),
 		"CORE_LOCK=" + filepath.Join(dir, "core-lock"),
 		"CORE_EVENTS=" + filepath.Join(dir, "core-events"),
 		"TEST_ARCHIVE=" + archive,
@@ -276,5 +281,110 @@ esac
 	}
 	if got, err := os.ReadFile(localAsset); err != nil || string(got) != string(archiveBytes) {
 		t.Fatalf("offline release was changed or removed: %v", err)
+	}
+
+	if scriptTool, err := exec.LookPath("script"); err == nil {
+		for _, tc := range []struct {
+			name, saved, input, events         string
+			existing, resume, colorless, retry bool
+		}{
+			{name: "fresh-option-3", input: "3\n", events: "daggerconnect\n"},
+			{name: "repeat-option-3", existing: true, input: "3\n", events: "daggerconnect\n"},
+			{name: "resume-option-3", existing: true, resume: true, saved: "dagger-free", input: "wrong\n\n3\n1\n", events: "daggerconnect\n"},
+			{name: "replace-saved-selection", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n3\n", events: "daggerconnect\n"},
+			{name: "replace-with-backpack-only", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n0\n"},
+			{name: "resume-backpack-only", existing: true, resume: true, input: "1\n"},
+			{name: "resume-without-colors", existing: true, resume: true, colorless: true, saved: "dagger-free", input: "1\n", events: "daggerconnect\n"},
+			{name: "retry-failed-selection", input: "3\n", events: "daggerconnect\n", retry: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				pending := filepath.Join(installDir, ".installer", "pending")
+				if err := os.RemoveAll(pending); err != nil {
+					t.Fatal(err)
+				}
+				for _, path := range []string{binary, filepath.Join(dir, "dagger-installed")} {
+					if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+				}
+				write(filepath.Join(dir, "core-events"), "", 0600)
+				write(filepath.Join(dir, "fetch-events"), "", 0600)
+				write(sums, checksum+fmt.Sprintf("# binary-sha256 %s %x\n", asset, sha256.Sum256(installedBytes)), 0600)
+				if tc.existing {
+					write(binary, string(installedBytes), 0700)
+				}
+				if tc.resume {
+					if err := os.MkdirAll(pending, 0700); err != nil {
+						t.Fatal(err)
+					}
+					write(filepath.Join(pending, "plan"), "amd64:0:0:0\n1\n1\n"+tc.saved+"\n", 0600)
+					write(filepath.Join(pending, "backpack.sha256"), fmt.Sprintf("%x\n", sha256.Sum256(installedBytes)), 0600)
+				}
+				runInteractive := func(input string) ([]byte, error) {
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					defer cancel()
+					cmd := exec.CommandContext(ctx, scriptTool, "-qec", fmt.Sprintf("stty rows 30 cols 100; bash %q </dev/null", scriptPath), "/dev/null")
+					cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
+					if tc.colorless {
+						cmd.Env = append(cmd.Env, "NO_COLOR=1")
+					}
+					cmd.Stdin = strings.NewReader(input)
+					return cmd.CombinedOutput()
+				}
+				if tc.retry {
+					failure := filepath.Join(dir, "dagger-fails")
+					write(failure, "", 0600)
+					output, err := runInteractive(tc.input)
+					plan, planErr := os.ReadFile(filepath.Join(pending, "plan"))
+					if err == nil || planErr != nil || string(plan) != "amd64:0:0:0\n0\n1\ndagger-free\n" {
+						t.Fatalf("failed installation did not retain the exact selection: %v, plan %q, %v\n%s", err, plan, planErr, output)
+					}
+					if err := os.Remove(failure); err != nil {
+						t.Fatal(err)
+					}
+					write(filepath.Join(dir, "fetch-events"), "", 0600)
+					tc.input = "1\n"
+				}
+				output, err := runInteractive(tc.input)
+				if err != nil {
+					t.Fatalf("selected installation failed: %v\n%s", err, output)
+				}
+				if got, err := os.ReadFile(filepath.Join(dir, "core-events")); err != nil || string(got) != tc.events {
+					t.Fatalf("installation exceeded the chosen cores: got %q, want %q, error %v\n%s", got, tc.events, err, output)
+				}
+				wantFetch := "SHA256SUMS\n"
+				if !tc.existing {
+					wantFetch += asset + "\n"
+				}
+				if tc.retry || (tc.resume && strings.HasSuffix(tc.input, "1\n")) {
+					wantFetch = ""
+				}
+				if got, err := os.ReadFile(filepath.Join(dir, "fetch-events")); err != nil || string(got) != wantFetch {
+					t.Fatalf("unexpected BackPack downloads: got %q, want %q, error %v", got, wantFetch, err)
+				}
+				text := string(output)
+				if tc.resume || tc.retry {
+					clear := strings.Index(text, "\x1b[H\x1b[2J")
+					menu := strings.Index(text, "Continue installation")
+					if clear < 0 || menu <= clear || !strings.Contains(text, "[ 1 ]  Resume previous installation") ||
+						!strings.Contains(text, "Saved selection") {
+						t.Fatalf("resume menu must clear the screen and show the saved selection\n%s", output)
+					}
+					if tc.colorless == strings.Contains(text[:menu], "\x1b[38;2;") {
+						t.Fatalf("resume menu did not respect NO_COLOR\n%s", output)
+					}
+				}
+				if tc.events != "" {
+					start, end := strings.Index(text, "Sequential"), strings.Index(text, "BackPack / Installation results")
+					if start < 0 || end <= start || !strings.Contains(text[start:end], "Selected 2") ||
+						strings.Contains(text[start:end], "Alfred-1313/GOST-3") || strings.Contains(text[start:end], "Alfred-1313/WaterWall") {
+						t.Fatalf("live progress must show only BackPack and the chosen optional core\n%s", output)
+					}
+				}
+				if _, err := os.Stat(pending); !os.IsNotExist(err) {
+					t.Fatalf("successful installation left an unfinished plan: %v", err)
+				}
+			})
+		}
 	}
 }
