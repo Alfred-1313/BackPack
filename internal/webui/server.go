@@ -903,7 +903,10 @@ func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		writeJSON(w, updateAnswer.get(r.URL.Query().Get("refresh") == "1"))
 	case http.MethodPost:
-		updateProgress.start()
+		if !updateProgress.tryStart() {
+			http.Error(w, "Another BackPack update or restore is running.", http.StatusConflict)
+			return
+		}
 		go func() {
 			err := manage.ApplyUpdate(updateProgress.log)
 			updateProgress.finish(err)
@@ -969,10 +972,14 @@ type updateRecord struct {
 	err     string
 }
 
-func (u *updateRecord) start() {
+func (u *updateRecord) tryStart() bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if u.running {
+		return false
+	}
 	u.running, u.lines, u.err = true, nil, ""
+	return true
 }
 
 func (u *updateRecord) log(line string) {

@@ -233,10 +233,9 @@ func localUpdateView() map[string]any {
 // runUpkeep runs one long job on the update log the Maintenance screen already
 // follows, and restarts the panel last, after the outcome is recorded.
 func runUpkeep(job func(logf func(string)) error) bool {
-	if running, _, _ := updateProgress.snapshot(); running {
+	if !updateProgress.tryStart() {
 		return false
 	}
-	updateProgress.start()
 	go func() {
 		updateProgress.finish(job(updateProgress.log))
 		manage.FinishDeferredRestarts()

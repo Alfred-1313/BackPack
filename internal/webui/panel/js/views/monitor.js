@@ -143,7 +143,7 @@ export function healthView(ctx) {
                     ${(c.Fix || c.fix) ? `<i class="hcfix">${esc(c.Fix || c.fix)}</i>` : ''}
                   </div>
                   ${c.coreUpdate ? `<button type="button" class="bt hcupdate" data-core="${esc(c.coreUpdateId || 'xray')}" data-version="${esc(c.version || '')}">Update core</button>` : ''}
-                  ${c.coreUpdateId === 'backpack' ? `<a class="bt hcupdate" href="#/maintenance?from=health">Check update</a>`
+                  ${c.coreUpdateId === 'backpack' ? `<button type="button" class="bt hcupdate" data-core="backpack" data-version="${esc(versionLabel(c) || '')}">Update</button>`
                     : c.coreCheckUpdate ? `<button type="button" class="bt hcupdate" data-core="${esc(c.coreUpdateId || 'waterwall')}">Check update</button>` : ''}
                 </div>`).join('')}
             </div>`).join('');
@@ -152,6 +152,9 @@ export function healthView(ctx) {
             selectableCoreDialog(core, ev.currentTarget.dataset.version, load);
           });
         }
+        body.querySelector('[data-core="backpack"]')?.addEventListener('click', ev => {
+          backpackUpdateDialog(ev.currentTarget.dataset.version, load);
+        });
         for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh', 'matrix', 'gost-2', 'gost-3', 'pahlavi', 'paqet']) {
           body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
         }
@@ -174,6 +177,151 @@ export function healthView(ctx) {
       ctx.setTeardown(close);
     },
   }).catch(oops);
+}
+
+function backpackUpdateDialog(current, reloadCheck) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'dlg core-update';
+  dialog.setAttribute('aria-labelledby', 'backpack-update-title');
+  dialog.innerHTML = `
+    <form>
+      <div class="dh">
+        <div class="ttl"><strong id="backpack-update-title">Update BackPack</strong></div>
+        <button class="x" type="button" aria-label="Close">${svg('close')}</button>
+      </div>
+      <div class="panes pane">
+        <p class="xr-note" data-versions>Installed · ${esc(current || 'Unknown')}</p>
+        <p class="xr-status" role="status">Checking for updates…</p>
+        <p class="xr-note backpack-update-note" hidden>A restore point is saved before installation. The panel and tunnels restart during the update.</p>
+        <pre class="backpack-update-log" aria-label="Update log" tabindex="0" hidden></pre>
+        <div class="f backpack-update-command" hidden>
+          <label for="backpack-update-kharej">Run on Kharej</label>
+          <div class="waterwall-copy">
+            <input id="backpack-update-kharej" type="text" readonly value="sudo backpack -update">
+            <button class="bt" type="button">Copy</button>
+          </div>
+          <p class="xr-note">On earlier builds, run <code>sudo backpack</code> and choose <b>Update</b> (8).</p>
+        </div>
+      </div>
+      <div class="df">
+        <span class="sp"></span>
+        <button type="button" class="bt" data-dismiss>Close</button>
+        <button type="button" class="bt" data-check hidden>Check again</button>
+        <a class="bt primary" data-signin hidden>Sign in again</a>
+        <button type="submit" class="bt primary" hidden>Install update</button>
+      </div>
+    </form>`;
+  const status = dialog.querySelector('[role="status"]');
+  const versions = dialog.querySelector('[data-versions]');
+  const log = dialog.querySelector('pre');
+  const submit = dialog.querySelector('[type="submit"]');
+  const recheck = dialog.querySelector('[data-check]');
+  const note = dialog.querySelector('.backpack-update-note');
+  const command = dialog.querySelector('.backpack-update-command');
+  const input = command.querySelector('input');
+  const copy = command.querySelector('button');
+  copy.addEventListener('click', async () => flashCopied(copy, await copyText(input.value, dialog)));
+  const signIn = dialog.querySelector('[data-signin]');
+  signIn.href = api.base() + '/login';
+  const lifetime = new AbortController();
+  const signal = () => AbortSignal.any([lifetime.signal, AbortSignal.timeout(25000)]);
+  const showStatus = (message, error = false) => {
+    status.textContent = message;
+    status.classList.toggle('error', error);
+  };
+  const showRelease = async () => {
+    submit.hidden = recheck.hidden = note.hidden = command.hidden = true;
+    showStatus('Checking for updates…');
+    try {
+      const r = await api.updateCheck(true, signal());
+      if (!dialog.open) return;
+      versions.textContent = `Installed · ${current || 'Unknown'}${r.tag ? ' · Latest · ' + r.tag : ''}`;
+      showStatus(r.summary || 'Release information is unavailable.', !!r.error);
+      submit.hidden = note.hidden = !r.available;
+      command.hidden = !!r.available || !!r.error || !r.tag;
+    } catch (err) {
+      if (dialog.open) showStatus(err.message, true);
+    } finally {
+      recheck.hidden = false;
+    }
+  };
+
+  const watch = async job => {
+    let lastResponse = Date.now();
+    while (dialog.open) {
+      try {
+        job ??= await api.updateStatus(signal());
+        lastResponse = Date.now();
+        if (job.log?.length) {
+          log.textContent = job.log.join('\n');
+          log.hidden = false;
+          log.scrollTop = log.scrollHeight;
+          showStatus(job.log.at(-1));
+        }
+        if (job.error) throw new Error(job.error);
+        if (!job.running) {
+          if (!job.log?.length) {
+            const r = await api.updateCheck(true, signal());
+            if (r.error || r.available) throw new Error(r.summary || 'Could not confirm the installed build.');
+            showStatus(r.summary || 'BackPack is up to date.');
+          }
+          reloadCheck().catch(oops);
+          recheck.hidden = false;
+          command.hidden = false;
+          return;
+        }
+        job = null;
+      } catch (err) {
+        if (!dialog.open) return;
+        if (err.status === 401) {
+          signIn.hidden = false;
+          command.hidden = false;
+          showStatus('Sign in again to check the installed build.');
+          return;
+        }
+        if (job || (err.status && err.status < 500) || Date.now() - lastResponse > 45000) throw err;
+        showStatus(log.hidden ? 'Waiting for update progress…' : 'Waiting for the panel to reconnect…');
+      }
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+  };
+
+  const failed = err => {
+    if (!dialog.open) return;
+    showStatus(err.message, true);
+    recheck.hidden = false;
+  };
+  dialog.querySelector('form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.hidden) return;
+    submit.hidden = recheck.hidden = note.hidden = true;
+    log.hidden = true;
+    showStatus('Starting BackPack update…');
+    try {
+      await api.updateStart();
+      if (dialog.open) await watch(null);
+    } catch (err) {
+      failed(err);
+    }
+  });
+  recheck.addEventListener('click', showRelease);
+  for (const button of dialog.querySelectorAll('.dh button, [data-dismiss]')) {
+    button.addEventListener('click', () => dialog.close());
+  }
+  dialog.addEventListener('keydown', event => {
+    if (event.key === 'Escape') event.stopPropagation();
+  });
+  dialog.addEventListener('close', () => {
+    lifetime.abort();
+    dialog.remove();
+  }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  api.updateStatus(signal()).then(job => {
+    if (!dialog.open) return;
+    if (job.running) watch(job).catch(failed);
+    else showRelease();
+  }).catch(() => { if (dialog.open) showRelease(); });
 }
 
 function selectableCoreDialog(core, current, reload) {
