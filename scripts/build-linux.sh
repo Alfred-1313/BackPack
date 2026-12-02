@@ -26,6 +26,8 @@
 #                    (default ~/.cache/backpack-libpcap, outside the checkout so a
 #                    path with a space in it cannot reach the C build)
 #   ZIG              the zig binary (default: zig)
+#   AMD64_CC         optional native amd64 compiler (e.g. gcc or musl-gcc)
+#                    for an amd64-only release; still links fully statically
 set -euo pipefail
 
 arch="${1:?usage: build-linux.sh <amd64|arm64|386|s390x|armv5|armv6|armv7> [output]}"
@@ -41,7 +43,15 @@ zig_target() { # zig-triple host-triple [cflags]
   cc="$ZIG cc -target $1 $3" ar="$ZIG ar" ranlib="$ZIG ranlib" host="$2" cflags="$3"
 }
 case "$arch" in
-  amd64) goarch=amd64; zig_target x86_64-linux-musl x86_64-linux-musl "" ;;
+  amd64)
+    goarch=amd64
+    if [[ -n "${AMD64_CC:-}" ]]; then
+      [[ "$(uname -m)" == x86_64 ]] || { echo "AMD64_CC requires an x86_64 build host" >&2; exit 2; }
+      cc="$AMD64_CC"
+    else
+      zig_target x86_64-linux-musl x86_64-linux-musl ""
+    fi
+    ;;
   arm64) goarch=arm64; zig_target aarch64-linux-musl aarch64-linux-musl "" ;;
   386)   goarch=386;   zig_target x86-linux-musl i386-linux-musl "" ;;
   s390x) goarch=s390x; zig_target s390x-linux-musl s390x-linux-musl "" ;;

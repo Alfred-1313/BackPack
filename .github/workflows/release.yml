@@ -10,6 +10,7 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -20,6 +21,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: backpack-release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -52,12 +57,17 @@ jobs:
             echo "\"$tag\" is not a release tag (vX.Y.Z or vX.Y.Z-suffix)."
             exit 1
           fi
-          # A manual run creates the tag at this commit. If the tag already
-          # exists somewhere else, publishing would put this commit's binaries
-          # under a release whose tag points at different source.
+          # main refreshes the current version's amd64 assets. The release notes
+          # record this exact source commit; signed binary checksums let installed
+          # copies detect a newer build without changing VERSION or moving tags.
+          refresh=false
           if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            declared="$(tr -d ' \n' < VERSION)"
+            if [ "$GITHUB_REF_NAME" = main ] && [ "$tag" = "$declared" ]; then
+              refresh=true
+            fi
             existing="$(git ls-remote --tags origin "refs/tags/$tag^{}" "refs/tags/$tag" | awk '{print $1}' | tail -1)"
-            if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
+            if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ] && [ "$refresh" != true ]; then
               echo "Tag $tag already exists at $existing, not at $GITHUB_SHA."
               echo "Bump VERSION, or start the run on the tag itself."
               exit 1
@@ -65,6 +75,7 @@ jobs:
           fi
           echo "Publishing $tag from $GITHUB_SHA"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "refresh=$refresh" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@v7
         with:
@@ -77,8 +88,15 @@ jobs:
       # compiler (and gcc-arm-linux-gnueabi for ARMv5, which Zig's musl cannot
       # target). See scripts/build-linux.sh and CONTRIBUTING.md.
       - name: Install the build toolchains
+        env:
+          REFRESH: ${{ steps.tag.outputs.refresh }}
         run: |
           sudo apt-get update
+          if [ "$REFRESH" = true ]; then
+            sudo apt-get install -y --no-install-recommends gcc flex bison
+            echo "AMD64_CC=gcc" >> "$GITHUB_ENV"
+            exit 0
+          fi
           # libc6-dev-armel-cross is only a Recommends of the cross compiler, and
           # --no-install-recommends leaves it out: the compiler is there but has
           # no C library to link against, and libpcap's configure stops with
@@ -107,9 +125,19 @@ jobs:
         # Updaters pin the fork's signing key, so require a signed release.
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          REFRESH: ${{ steps.tag.outputs.refresh }}
+          GITHUB_REF_NAME: ${{ steps.tag.outputs.tag }}
         run: |
-          make release
+          if [ "$REFRESH" = true ]; then
+            make release ARCHES=amd64 ARMS=
+          else
+            make release
+          fi
           test -s release/SHA256SUMS.sig
+          # A fresh server must not need libpcap or a matching host libc.
+          mkdir -p /tmp/backpack-release-root
+          cp dist/backpack-linux-amd64 /tmp/backpack-release-root/backpack
+          sudo chroot /tmp/backpack-release-root /backpack -v
 
       - name: Verify the tag matches the built version
         env:
@@ -150,6 +178,8 @@ jobs:
           if [ ! -s RELEASE_NOTES.md ]; then
             echo "Backpack ${tag}" > RELEASE_NOTES.md
           fi
+          printf '\nBuilt from [%s](https://github.com/%s/commit/%s).\n' \
+            "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> RELEASE_NOTES.md
 
       - name: Publish
         # Pinned to a commit, not the moving v2 tag: this job holds
