@@ -152,13 +152,16 @@ esac
 	run := func(path, cores string, success bool) string {
 		t.Helper()
 		cmd := exec.Command("bash", path)
-		cmd.Env = append([]string(nil), env...)
+		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
 		if cores != "" {
 			cmd.Env = append(cmd.Env, "BP_HELPERS="+cores)
 		}
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != success {
 			t.Fatalf("installer returned %v\n%s", err, out)
+		}
+		if strings.Contains(string(out), "\x1b[2J") {
+			t.Fatalf("installer cleared redirected output\n%s", out)
 		}
 		return string(out)
 	}
@@ -425,8 +428,10 @@ esac
 					}
 				}
 				text := string(output)
-				if strings.Contains(text, "\x1b[2J") || strings.Contains(text, "\x1b[?1049") || strings.Contains(text, "\x1b[3J") {
-					t.Fatalf("installer erased terminal history or moved to the alternate screen\n%s", output)
+				clear, menuStart := strings.Index(text, "\x1b[2J"), strings.Index(text, "Server setup")
+				if clear < 0 || menuStart <= clear || strings.Count(text, "\x1b[2J") != 1 ||
+					strings.Contains(text, "\x1b[?1049") || strings.Contains(text, "\x1b[3J") {
+					t.Fatalf("installer must clear once before the main menu and preserve subsequent output\n%s", output)
 				}
 				if tc.resume || tc.retry {
 					menu := strings.Index(text, "BackPack / Resume setup")

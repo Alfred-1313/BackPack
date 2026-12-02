@@ -123,7 +123,7 @@ printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\nexample.com. 1 IN
 				t.Fatalf("installer menu failed: %v\n%s", err, output)
 			}
 			text := string(output)
-			if tc.back && (strings.Count(text, "Server setup") != 2 || strings.Contains(text, "\x1b[2J") ||
+			if tc.back && (strings.Count(text, "Server setup") != 2 || strings.Count(text, "\x1b[2J") != 1 ||
 				strings.Contains(text, "BackPack / Installation results") || strings.Contains(text, "Running apt-get update")) {
 				t.Fatalf("Back must return directly to the main menu without changing settings\n%s", output)
 			}

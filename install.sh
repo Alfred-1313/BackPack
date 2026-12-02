@@ -101,8 +101,11 @@ install_started=$SECONDS
 install_colors=0
 if [[ -t 1 ]]; then
   exec {install_console}>&1
-  [[ -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]] && install_colors=1
-  [[ "${TERM:-dumb}" != dumb ]] && install_live=1
+  if [[ "${TERM:-dumb}" != dumb ]]; then
+    install_live=1
+    [[ -n "${NO_COLOR:-}" ]] || install_colors=1
+    printf '\033[H\033[2J' >&"$install_console"
+  fi
 fi
 # Keep the persistent transcript free of ANSI added by the installer.
 RED= WHITE= GRAY= NC=
