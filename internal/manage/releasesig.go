@@ -90,7 +90,7 @@ func checkReleaseSignature(pub []byte, tag string, sums, sig []byte) error {
 // fetchReleaseAsset downloads one small file from a release, through the same
 // sources the rest of the updater uses.
 func fetchReleaseAsset(tag, name string) ([]byte, error) {
-	url := fmt.Sprintf("%s/releases/download/%s/%s", repoURL(), tag, name)
+	url := releaseAssetURL(tag, name)
 
 	var lastErr error = fmt.Errorf("no source reachable")
 	for _, s := range sources(30 * time.Second) {

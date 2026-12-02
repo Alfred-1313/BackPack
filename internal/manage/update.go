@@ -49,6 +49,12 @@ func repoURL() string {
 	return fmt.Sprintf("https://github.com/%s/%s", app.RepoOwner, app.RepoName)
 }
 
+func releaseAssetURL(tag, name string) string {
+	// BackPack refreshes a stable tag in place. GitHub can cache each asset
+	// redirect separately, leaving a previous archive beside new checksums.
+	return fmt.Sprintf("%s/releases/download/%s/%s?refresh=%d", repoURL(), tag, name, time.Now().UnixNano())
+}
+
 // InstallPath returns the install directory recorded at install time (used by
 // the uninstaller), falling back to the standard location.
 func InstallPath() string {
@@ -384,7 +390,7 @@ func pickTag(body string, beta bool) string {
 // and returns its path. Sources are tried in order.
 func downloadAsset(tag, destDir string, logf func(string)) (string, error) {
 	asset := app.AssetName()
-	url := fmt.Sprintf("%s/releases/download/%s/%s", repoURL(), tag, asset)
+	url := releaseAssetURL(tag, asset)
 
 	if err := os.MkdirAll(destDir, 0755); err != nil {
 		return "", err
@@ -425,7 +431,7 @@ func downloadAsset(tag, destDir string, logf func(string)) (string, error) {
 // the expected hash for one asset. An empty hash with no error means the
 // release simply does not publish checksums.
 func fetchChecksums(tag, asset string) (sums []byte, want string, err error) {
-	url := fmt.Sprintf("%s/releases/download/%s/SHA256SUMS", repoURL(), tag)
+	url := releaseAssetURL(tag, "SHA256SUMS")
 
 	var lastErr error = fmt.Errorf("no source reachable")
 	for _, s := range sources(30 * time.Second) {
