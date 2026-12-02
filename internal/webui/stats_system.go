@@ -32,9 +32,10 @@ type SystemStats struct {
 	// appears to an outside service. Location and ISP are looked up from this
 	// address, so when it is the inferred one the panel says so rather than
 	// presenting a guess as a fact.
-	IPv4Source string `json:"ipv4Source"`
-	Location   string `json:"location"`
-	ISP        string `json:"isp"`
+	IPv4Source  string `json:"ipv4Source"`
+	Location    string `json:"location"`
+	CountryCode string `json:"countryCode,omitempty"`
+	ISP         string `json:"isp"`
 
 	CPUPercent float64 `json:"cpuPercent"`
 	CPUCores   int     `json:"cpuCores"`
@@ -156,6 +157,7 @@ var (
 // is renumbered.
 type identityInfo struct {
 	ipv4, ipv6, location, isp string
+	countryCode               string
 	ipv4Source                string
 }
 
@@ -192,6 +194,7 @@ func refreshIdentity() {
 	if g := geo.Lookup(next.ipv4); g != nil {
 		next.location = strings.Trim(strings.TrimSpace(g.City+", "+g.Country), ", ")
 		next.isp = g.ISP
+		next.countryCode = g.Code
 	}
 
 	idMu.Lock()
@@ -211,6 +214,9 @@ func refreshIdentity() {
 	}
 	if next.location != "" {
 		idCur.location = next.location
+	}
+	if next.countryCode != "" {
+		idCur.countryCode = next.countryCode
 	}
 	if next.isp != "" {
 		idCur.isp = next.isp
@@ -255,7 +261,7 @@ func GatherSystem() SystemStats {
 	// third parties, and this endpoint is polled every few seconds.
 	id := identity()
 	s.IPv4, s.IPv6, s.Location, s.ISP = id.ipv4, id.ipv6, id.location, id.isp
-	s.IPv4Source = id.ipv4Source
+	s.IPv4Source, s.CountryCode = id.ipv4Source, id.countryCode
 
 	s.MonitorRunning = manage.MonitorRunning()
 	s.Congestion, s.CongestionWanted = network.TunnelCongestion()

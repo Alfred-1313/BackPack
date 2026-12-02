@@ -239,6 +239,8 @@ type server struct {
 	conntest conntestRunner
 	// terminals counts the open root shells; see terminal.go.
 	terminals terminalCount
+	hostTools hostToolJobs
+	netSpeed  netSpeedRunner
 
 	// ctx is the panel's own lifetime, which is what a background job is tied
 	// to. A job tied to the request that started it would be cancelled the
@@ -413,7 +415,9 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc(panelPrefix, s.requireAuth(s.handleOldPanelPath))
 	// The read-scoped endpoints, so a Prometheus scraper or a status page can
 	// watch with a read token and no browser session.
+	mux.HandleFunc("/api/host-tools", s.requireAdmin(s.handleHostTools))
 	mux.HandleFunc("/api/network/icmp", s.requireAdmin(s.handleICMPEcho))
+	mux.HandleFunc("/api/network/netspeed", s.requireAdmin(s.handleNetSpeed))
 	mux.HandleFunc("/api/stats", s.requireReadAuth(s.handleStats))
 	mux.HandleFunc("/api/tunnels", s.requireReadAuth(s.handleTunnels))
 	mux.HandleFunc("/metrics", s.requireReadAuth(s.handlePrometheus))

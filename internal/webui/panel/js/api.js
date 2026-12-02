@@ -423,3 +423,9 @@ export const paqetCoreUpdate = version => post('/api/paqet/core',{version});
 
 export const icmpStatus = () => get('/api/network/icmp');
 export const icmpSet = enabled => post('/api/network/icmp', {enabled});
+export const netSpeedStatus = signal => get('/api/network/netspeed', signal);
+export const netSpeedAction = (action, id, answer, signal) => post('/api/network/netspeed', {action, id, answer}, signal);
+
+export const hostToolStatus = tool => get('/api/host-tools?tool=' + encodeURIComponent(tool), AbortSignal.timeout(6000));
+export const hostToolAction = (tool, request) =>
+  post('/api/host-tools?tool=' + encodeURIComponent(tool), request, AbortSignal.timeout(6000));

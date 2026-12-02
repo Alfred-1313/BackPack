@@ -103,6 +103,10 @@ const usage = `backpack — non-interactive commands
   backpack xray install
   backpack gost-2 install | update <version>
   backpack gost-3 install | update <version>
+  backpack network optimizer apply '<token>'
+                                        run Ubuntu Optimizer on Kharej
+  backpack network netspeed apply '<token>'
+                                        apply a TCP acceleration action on Kharej
   backpack network icmp status
   backpack network icmp apply '<token>'
                                         set IPv4 ping replies until reboot

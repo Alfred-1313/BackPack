@@ -16,6 +16,7 @@ func HealthCheck() {
 	fmt.Println()
 
 	checks := Diagnose()
+	printHealthInventory(checks)
 	okCount, warnCount, failCount := CountByLevel(checks)
 
 	group := ""

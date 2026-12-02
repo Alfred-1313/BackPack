@@ -133,7 +133,7 @@
 .panel .ov-srv > #ovFacts{display:grid}
 .panel .ov-srv .ov-facts{grid-auto-rows:1fr}
 
-/* The rows share whatever height the pair settles on, so the four buttons grow
+/* The rows share whatever height the pair settles on, so the action tiles grow
    together rather than one of them taking up the slack. */
 .panel .ov-acts{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;
   gap:1px;background:var(--ln);
@@ -188,39 +188,88 @@
   .panel .tk-split i{width:var(--w)}
 }
 
-/* Host controls share the Overview cards and stay independent of its polls. */
-.panel .ov-network{grid-column:1/-1;min-width:0;border:1px solid var(--ln);border-top-color:var(--glass-edge);
-  border-radius:15px;background:var(--glass);padding:16px 18px}
-.panel .ov-network-row{display:flex;align-items:center;justify-content:space-between;gap:16px}
-.panel .ov-network-text{min-width:0}
-.panel .ov-network h3{font-size:13px;font-weight:640;margin:0;color:var(--tx)}
-.panel .ov-network p{font-size:11.5px;line-height:1.6;color:var(--dim);margin:5px 0 0}
-.panel .ov-network-toggle{display:flex;align-items:center;gap:10px;flex:none}
-.panel #icmp-state{font-size:11.5px;color:var(--mu)}
-.panel .icmp-switch{display:flex;align-items:center;flex:none;width:42px;height:24px;padding:3px;border:1px solid var(--ln2);
-  border-radius:20px;background:var(--sunk);cursor:pointer}
-.panel .icmp-switch i{display:block;width:16px;height:16px;border-radius:50%;background:var(--dim);transform:translateX(0)}
-.panel .icmp-switch[aria-checked="true"]{background:var(--tx);border-color:var(--tx)}
-.panel .icmp-switch[aria-checked="true"] i{background:var(--bg);transform:translateX(18px)}
-.panel .icmp-switch:disabled{opacity:.45;cursor:default}
-.panel .ov-network-actions{display:flex;align-items:center;gap:8px;margin-top:13px;flex-wrap:wrap}
-.panel .ov-network-button{font:inherit;font-size:11.5px;font-weight:570;padding:8px 11px;border-radius:9px;
-  border:1px solid var(--ln);background:var(--field);color:var(--tx);cursor:pointer;white-space:nowrap}
-.panel .ov-network-button:hover{background:var(--s2);border-color:var(--ln2)}
-.panel .ov-network-button:disabled{opacity:.45;cursor:default}
-.panel .ov-network-note{margin-left:auto;font-size:11px;color:var(--dim)}
-.panel .ov-network .ov-network-error{color:var(--er);margin-top:10px}
-.panel .ov-network-peer{border-top:1px solid var(--ln);margin-top:14px;padding-top:14px}
-.panel .ov-network-peer label{display:block;font-size:11.5px;color:var(--mu);font-weight:570;margin:0 0 6px}
-.panel .ov-network-peer select,.panel .ov-network-peer input{font:inherit;font-size:12px;color:var(--tx);background:var(--field);
-  border:1px solid var(--ln);border-radius:10px;padding:9px 11px;min-width:0}
-.panel .ov-network-peer select{width:min(240px,100%);margin-bottom:14px}
-.panel .ov-network-copy{display:flex;align-items:center;gap:8px}
-.panel .ov-network-copy input{flex:1;width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
-.panel .ov-network button:focus-visible,.panel .ov-network select:focus-visible,.panel .ov-network input:focus-visible{
-  outline:2px solid var(--ac);outline-offset:3px}
-@container pg (max-width:430px){
-  .panel .ov-network-row{align-items:flex-start;flex-wrap:wrap;gap:12px}
-  .panel .ov-network{padding:15px}
-  .panel .ov-network-toggle{margin-left:auto}
+/* Native dialogs opened from the Overview action grid use the panel frame. */
+dialog.dlg.ov-dialog:not([open]){display:none}
+dialog.dlg.ov-dialog{position:fixed;inset:0;margin:auto;padding:0;width:min(580px,calc(100% - 24px));
+  height:fit-content;max-height:calc(100dvh - 24px);color:var(--tx)}
+.ov-dialog::backdrop{background:rgba(0,0,0,.62)}
+body[data-t="light"] .ov-dialog::backdrop{background:rgba(10,10,10,.34)}
+.ov-dialog .dh h2{font-size:17px;font-weight:650;margin:0}
+.ov-dialog .dh .ov-dialog-icon{display:grid;place-items:center;flex:none;
+  background:var(--s2);color:var(--tx2);border:1px solid var(--ln)}
+.ov-dialog-icon svg{width:17px;height:17px}
+.ov-dialog :is(button,a,select,input):focus-visible{outline:2px solid var(--tx);outline-offset:2px}
+dialog.dlg.netspeed{width:min(740px,calc(100% - 24px))}
+.icmp-dialog .icmp-setting{border-top:0;padding:0;align-items:center}
+.icmp-dialog .sww{margin:0}
+.icmp-dialog .sww:disabled{opacity:.45;cursor:default}
+.icmp-dialog #icmp-state{font-size:12px;color:var(--mu)}
+.icmp-dialog .icmp-error{color:var(--er);margin-top:10px;font-size:12px}
+.icmp-dialog .icmp-peer{border-top:1px solid var(--ln);margin-top:16px;padding-top:16px}
+.icmp-dialog .icmp-peer .sel{display:block}
+.icmp-dialog #icmp-peer-command{min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.icmp-dialog .icmp-actions{justify-content:flex-end;flex-wrap:wrap}
+
+.netspeed .netspeed-host{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 18px;color:var(--mu);font-size:11px;border-bottom:1px solid var(--ln)}
+.netspeed .netspeed-host b{font-weight:550;color:var(--tx2);margin-left:4px;overflow-wrap:anywhere}
+.netspeed .netspeed-body{display:grid;gap:14px}
+.netspeed .netspeed-picker{margin:0}
+.netspeed .netspeed-picker select{display:block;color:var(--tx);background:var(--field)}
+.netspeed .netspeed-picker p{margin-top:6px;color:var(--mu)}
+.netspeed .netspeed-body p{font-size:12px;line-height:1.55;color:var(--tx2);margin:0;overflow-wrap:anywhere}
+.netspeed .netspeed-result{padding:13px;border:1px solid var(--ln);border-radius:12px;background:var(--field)}
+.netspeed .netspeed-run-head{display:flex;justify-content:space-between;gap:12px;font-size:12px}
+.netspeed #netspeed-time,.netspeed #netspeed-activity{font-variant-numeric:tabular-nums;color:var(--mu);font-size:11px}
+.netspeed progress{display:block;width:100%;height:6px;border:0;border-radius:4px;overflow:hidden;appearance:none;margin-top:12px;background:var(--ln);accent-color:var(--tx)}
+.netspeed progress::-webkit-progress-bar{background:var(--ln)}
+.netspeed progress::-webkit-progress-value{background:var(--tx)}
+.netspeed progress::-moz-progress-bar{background:var(--tx)}
+.netspeed [data-phase="finished"] progress{accent-color:var(--ok)}
+.netspeed [data-phase="finished"] progress::-webkit-progress-value{background:var(--ok)}
+.netspeed [data-phase="finished"] progress::-moz-progress-bar{background:var(--ok)}
+.netspeed .netspeed-stages{display:flex;justify-content:space-between;gap:10px;margin-top:9px;font-size:11px;color:var(--dim)}
+.netspeed .netspeed-stages [data-state="done"]{color:var(--ok)}
+.netspeed .netspeed-stages [data-state="current"]{color:var(--tx);font-weight:600}
+.netspeed .netspeed-result #netspeed-activity{margin-top:10px}
+.netspeed .netspeed-result #netspeed-message{margin-top:10px;font-size:11.5px}
+.netspeed [data-phase="failed"] #netspeed-status,.netspeed #netspeed-error,.netspeed #netspeed-stop{color:var(--er)}
+.netspeed [data-waiting="true"] #netspeed-status,.netspeed [data-phase="reboot-required"] #netspeed-status{color:var(--wr)}
+.netspeed [data-phase="active"] #netspeed-status{color:var(--ok)}
+.netspeed [data-phase="unavailable"] #netspeed-status{color:var(--wr)}
+.netspeed #netspeed-error-details{margin-top:12px;font-size:12px}
+.netspeed #netspeed-error-details summary{cursor:pointer;color:var(--er)}
+.netspeed #netspeed-error-log{margin:8px 0 0;padding:10px;border-radius:8px;
+  background:var(--sunk);color:var(--tx2);white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 ui-monospace,monospace}
+.netspeed #netspeed-peer{margin:0}
+.netspeed #netspeed-peer-command{min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.netspeed #netspeed-peer .hint{margin-top:6px;color:var(--dim)}
+.netspeed .netspeed-question{background:var(--field);border:1px solid var(--ln);border-radius:12px;padding:12px}
+.netspeed .netspeed-question p{margin-bottom:9px}
+.netspeed .netspeed-question h3{font-size:13px;margin-bottom:6px}
+.netspeed .netspeed-question button{margin:0 6px 3px 0}
+.netspeed [hidden]{display:none!important}
+.netspeed .df{flex-wrap:wrap}
+.netspeed .df .note{color:var(--mu)}
+@media (max-width:440px){
+  .netspeed .netspeed-host{gap:7px 14px}
+  .netspeed .netspeed-body{gap:11px}
+  .netspeed .df{gap:7px;padding:10px 12px}
 }
+
+.panel .qa[hidden],.host-tool [hidden]{display:none!important}
+.host-tool .host-tool-body{display:grid;gap:14px}
+.host-tool .host-tool-body p{margin:0;color:var(--tx2);font-size:13px;line-height:1.5}
+.host-tool .host-tool-state,.host-tool .host-tool-confirm{padding:12px;border:1px solid var(--ln);background:var(--field);border-radius:12px}
+.host-tool .host-tool-state strong{font-size:13px}
+.host-tool progress{display:block;width:100%;height:6px;margin-top:8px;accent-color:var(--tx)}
+.host-tool pre[data-output]{display:block;max-height:320px;margin:12px 0;overflow:auto;white-space:pre;
+  overflow-wrap:normal;word-break:normal;tab-size:4;font:12px/1.65 ui-monospace,monospace}
+.host-tool .host-tool-picker{padding-bottom:0}
+.host-tool .f .hint{font-size:11.5px;color:var(--mu);margin-top:6px}
+.host-tool [data-tool]{min-width:0}
+.host-tool [data-error]{color:var(--er)!important;margin-top:8px!important}
+.host-tool .host-tool-confirm p{margin-bottom:8px}
+.host-tool .host-tool-check{display:block;margin:10px 0 0;color:var(--tx2);font-size:12px;line-height:1.5}
+.host-tool .host-tool-check :is(input,a){vertical-align:middle}
+.host-tool .host-tool-actions{justify-content:flex-end;flex-wrap:wrap}
+.host-tool select.sel{display:block}

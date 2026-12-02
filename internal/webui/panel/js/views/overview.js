@@ -26,6 +26,8 @@ import * as store from '../store.js';
 import * as api from '../api.js';
 import { go } from '../router.js';
 import { icmpControlHTML, bindICMPControl } from '../ui/icmp.js';
+import { netSpeedHTML, bindNetSpeed } from '../ui/netspeed.js';
+import { hostToolActions, hostToolDialogs, bindHostTools } from '../ui/host-tools.js';
 
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -173,15 +175,7 @@ function footer() {
   </div>`;
 }
 
-/* The four things done often enough to deserve a door on the front page.
- *
- * They sit beside the machine's own facts rather than under them, because the
- * pair is what this section is: what this server is, and what you would do to
- * it. Each carries its own icon — four rows of identical grey text is a list
- * to read, and these are meant to be aimed at.
- *
- * Bug reports leaves the panel, so it is an anchor and says so; the other
- * three are screens here. */
+/* Overview actions share one grid and open a panel screen, dialog, or external link. */
 const ACTIONS = [
   { icon: 'pulse', label: 'Health check', to: '/health',
     note: 'What this server would trip over' },
@@ -191,12 +185,20 @@ const ACTIONS = [
     note: 'Where to ask, and what to send' },
   { icon: 'bug', label: 'Bug reports', href: 'https://github.com/Alfred-1313/BackPack/issues',
     note: 'Report one, or read the open ones' },
+  { icon: 'gauge', label: 'TCP acceleration', dialog: 'ovNetSpeed', id: 'netspeed-open',
+    note: 'Configure BBR and TCP tuning' },
+  { icon: 'nodes', label: 'ICMP ping replies', dialog: 'ovICMP', id: 'icmp-open',
+    note: 'Allow or block IPv4 ping replies' },
+  ...hostToolActions,
 ];
 
 function quickActions() {
   return `<div class="ov-acts">${ACTIONS.map(a => {
     const inner = `<span class="qa-ic">${svg(a.icon, 'ic')}</span>
       <span class="qa-tx"><b>${esc(a.label)}</b><span>${esc(a.note)}</span></span>`;
+    if (a.dialog) {
+      return `<button type="button" class="qa" id="${a.id}" aria-haspopup="dialog" aria-controls="${a.dialog}">${inner}</button>`;
+    }
     return a.href
       ? `<a class="qa" href="${esc(a.href)}" target="_blank" rel="noopener">${inner}</a>`
       : `<button class="qa" data-to="${esc(a.to)}">${inner}</button>`;
@@ -326,14 +328,18 @@ export function overview(ctx) {
 
         ${quickActions()}
         <div id="ovFacts"></div>
-        ${icmpControlHTML()}
       </div>
+      ${icmpControlHTML()}
+      ${netSpeedHTML()}
+      ${hostToolDialogs()}
 
       ${footer()}
     </div>`;
 
   const ov = view.querySelector('.ov');
-  const stopICMP = bindICMPControl(view.querySelector('#ovICMP'));
+  const stopICMP = bindICMPControl(view.querySelector('#ovICMP'), view.querySelector('#icmp-open'));
+  const stopNetSpeed = bindNetSpeed(view.querySelector('#ovNetSpeed'), view.querySelector('#netspeed-open'));
+  const stopHostTools = bindHostTools(view);
   const el = id => view.querySelector('#' + id);
   const sigs = new Map();
   /* Replace a region only when what it draws has changed. */
@@ -437,7 +443,7 @@ export function overview(ctx) {
     // on the same cadence as a success rather than on every poll.
     finally { asked = false; dayTotalsAt = Date.now(); }
   });
-  ctx.setTeardown(() => { unsub(); stop(); stopICMP(); });
+  ctx.setTeardown(() => { unsub(); stop(); stopICMP(); stopNetSpeed(); stopHostTools(); });
 
   paint();
 }

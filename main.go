@@ -134,6 +134,20 @@ func main() {
 	// Everything they do is in internal/cli, which returns what to print and
 	// what to exit with rather than doing either — so the whole surface is
 	// testable without a process. This is the only part that needs one.
+	if len(os.Args) >= 3 && os.Args[1] == "network" && (os.Args[2] == "netspeed" || os.Args[2] == "optimizer") {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		command := webui.NetSpeedCommand
+		if os.Args[2] == "optimizer" {
+			command = webui.UbuntuOptimizerCommand
+		}
+		err := command(ctx, os.Args[3:], os.Stdin, os.Stdout)
+		cancel()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && cli.IsCommand(os.Args[1]) {
 		cli.EngineCheck = cmd.CheckConfigFile
 		setCLIOutput()
