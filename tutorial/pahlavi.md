@@ -3,8 +3,10 @@
 BackPack runs the original `Pahlavi.py` as an external Python 3 core. It is
 installed from signed releases of [Alfred-1313/Pahlavi-tunnel](https://github.com/Alfred-1313/Pahlavi-tunnel),
 which forks [Zehnovik/Pahlavi-tunnel](https://github.com/Zehnovik/Pahlavi-tunnel).
-The initial release `r00191506e7c1` identifies the upstream revision; upstream
-does not publish a semantic version for this core.
+The panel displays **v2.0.0**, the version declared in the project's
+`Pahlavi-Tunnel.sh` at the installed revision. The immutable release tag
+`r00191506e7c1` remains in update commands and signature verification to
+identify the exact Python file.
 
 ## Create the tunnel
 

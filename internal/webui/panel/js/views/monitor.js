@@ -72,6 +72,10 @@ export function alertsView(ctx) {
   }).catch(oops);
 }
 
+// The installed revision belongs to the project's v2.0.0 distribution.
+// Keep its immutable release tag for downloads, signatures and update requests.
+const pahlaviVersionLabel = version => version === 'r00191506e7c1' ? 'v2.0.0' : version;
+
 /* ---- health check --------------------------------------------------------
    The API orders engine checks first, followed by system and tunnel diagnostics.
    A check with a Fix carries it; one without does not. */
@@ -108,7 +112,10 @@ export function healthView(ctx) {
         };
         const counts = { ok: 0, warn: 0, error: 0 };
         checks.forEach(c => { counts[lvl(c)] = (counts[lvl(c)] || 0) + 1; });
-        const versionLabel = c => c.versionLabel || c.Version || c.version;
+        const versionLabel = c => {
+          const version = c.versionLabel || c.Version || c.version;
+          return c.coreUpdateId === 'pahlavi' ? pahlaviVersionLabel(version) : version;
+        };
         const repositoryLink = repo => /^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/.test(repo || '')
           ? ` <a href="https://github.com/${esc(repo)}" target="_blank" rel="noopener noreferrer">${esc(repo)}</a>`
           : '';
@@ -319,7 +326,7 @@ function releaseCoreDialog(reload, core) {
       update: version => api.gostCoreUpdate(id, version),
     };
   };
-  const { name, source, restartNote, platform = 'Linux amd64', releases, coreStatus, update } = {
+  const { name, source, restartNote, platform = 'Linux amd64', releases, coreStatus, update, versionLabel = version => version } = {
     'gost-2': gostDialog(2),
     'gost-3': gostDialog(3),
     waterwall: {
@@ -352,7 +359,7 @@ function releaseCoreDialog(reload, core) {
       restartNote: 'UDP Padder tunnels use this release the next time they start.',
       releases: api.udpPadderUpdateCheck, coreStatus: api.udpPadderCoreStatus, update: api.udpPadderCoreUpdate,
     },
-    pahlavi: {name: 'Pahlavi', source: 'Alfred-1313/Pahlavi-tunnel', restartNote: 'Pahlavi tunnels use this release the next time they start.', releases: api.pahlaviUpdateCheck, coreStatus: api.pahlaviCoreStatus, update: api.pahlaviCoreUpdate},
+    pahlavi: {versionLabel: pahlaviVersionLabel, name: 'Pahlavi', source: 'Alfred-1313/Pahlavi-tunnel', restartNote: 'Pahlavi tunnels use this release the next time they start.', releases: api.pahlaviUpdateCheck, coreStatus: api.pahlaviCoreStatus, update: api.pahlaviCoreUpdate},
     pengu: {
       name: 'PenguTunnel', source: 'Alfred-1313/PenguTunnel',
       restartNote: 'PenguTunnel tunnels use this release the next time they start.',
@@ -415,16 +422,16 @@ function releaseCoreDialog(reload, core) {
     submit.hidden = true;
     dismiss.textContent = 'Close';
     while (dialog.open && job.running) {
-      showStatus(job.step || `Preparing ${name} ${job.target}…`);
+      showStatus(job.step || `Preparing ${name} ${versionLabel(job.target)}…`);
       await new Promise(resolve => setTimeout(resolve, 1000));
       if (!dialog.open) return;
       job = await coreStatus(job.id);
     }
     if (!dialog.open) return;
     if (!job.succeeded) throw new Error(job.error || `The ${name} update was interrupted.`);
-    versions.textContent = `Installed on Iran · ${job.target}`;
+    versions.textContent = `Installed on Iran · ${versionLabel(job.target)}`;
     versions.hidden = restart.hidden = false;
-    showStatus(`${name} ${job.target} installed on Iran.`);
+    showStatus(`${name} ${versionLabel(job.target)} installed on Iran.`);
     showCommand(job.command);
     reload().catch(oops);
   }
@@ -439,7 +446,7 @@ function releaseCoreDialog(reload, core) {
       }
       const result = await releases();
       if (!dialog.open) return;
-      versions.textContent = `Installed on Iran · ${result.installed || 'Missing'} · Latest · ${result.latest}`;
+      versions.textContent = `Installed on Iran · ${versionLabel(result.installed) || 'Missing'} · Latest · ${versionLabel(result.latest)}`;
       versions.hidden = false;
       if (result.installed === result.latest && !result.needsInstall) {
         showStatus(`${name} is up to date.`);
@@ -448,7 +455,7 @@ function releaseCoreDialog(reload, core) {
       }
       confirmedVersion = result.latest;
       submit.textContent = result.needsInstall ? 'Install core' : 'Update core';
-      showStatus(`Install ${result.asset} for ${result.latest} on Iran?`);
+      showStatus(`Install ${result.asset} for ${versionLabel(result.latest)} on Iran?`);
       restart.hidden = submit.hidden = false;
       dismiss.textContent = 'Cancel';
     } catch (e) {
@@ -460,7 +467,7 @@ function releaseCoreDialog(reload, core) {
     event.preventDefault();
     if (!confirmedVersion || submit.disabled || submit.hidden) return;
     submit.disabled = true;
-    showStatus(`Starting update to ${confirmedVersion}…`);
+    showStatus(`Starting update to ${versionLabel(confirmedVersion)}…`);
     try {
       await watch(await update(confirmedVersion));
     } catch (e) {
