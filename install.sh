@@ -477,7 +477,7 @@ helper_platform_supported() {
 }
 
 core_picker_option() {
-  local index="$1" width="$2" tool= label row label_width
+  local index="$1" width="$2" tool= label row prefix label_width
   local tone="$install_text" status=
   local naive_hint=' (also installs sing-box if missing)'
   if (( index == 0 )); then
@@ -500,15 +500,16 @@ core_picker_option() {
       status=Unavailable
     fi
   fi
-  label_width=$((width - 8))
+  printf -v prefix '  %-6s  ' "[ $index ]"
+  label_width=$((width - ${#prefix}))
   if [[ -n "$status" ]]; then label_width=$((label_width - 13)); fi
   if [[ "$tool" == naive && ! -v 'picker_installed[sing-box]' ]] && (( label_width >= ${#label} + ${#naive_hint} )); then
     label+="$naive_hint"
   fi
   if [[ -n "$status" ]] && (( label_width > 0 )); then
-    printf -v row '  [%2d]  %-*.*s  %s' "$index" "$label_width" "$label_width" "$label" "$status"
+    printf -v row '%s%-*.*s  %s' "$prefix" "$label_width" "$label_width" "$label" "$status"
   else
-    printf -v row '  [%2d]  %s' "$index" "$label"
+    row="$prefix$label"
   fi
   install_line "${row:0:width}" "$tone"
 }
@@ -551,8 +552,8 @@ draw_core_picker() {
   core_picker_option "${#report_order[@]}" "$((width - 1))"
   if (( install_picker_pages > 1 )); then
     install_line "  Page $((install_picker_page + 1))/$install_picker_pages" "$install_muted"
-    install_line "  [$((${#report_order[@]} + 1))]  Next page" "$install_muted"
-    install_line "  [$((${#report_order[@]} + 2))]  Previous page" "$install_muted"
+    install_line "  [ $((${#report_order[@]} + 1)) ]  Next page" "$install_muted"
+    install_line "  [ $((${#report_order[@]} + 2)) ]  Previous page" "$install_muted"
   fi
   install_rule "$((width - 1))"
   if [[ -n "$error" ]]; then

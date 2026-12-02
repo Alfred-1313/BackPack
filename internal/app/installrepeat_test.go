@@ -188,16 +188,16 @@ esac
 		picker, err := cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(picker), "Invalid selection") ||
 			!strings.Contains(string(picker), "Linux amd64  |  0/16 installed") ||
-			!strings.Contains(string(picker), "[ 1]") ||
+			!strings.Contains(string(picker), "[ 1 ]") ||
 			!strings.Contains(string(picker), "Installation complete.") {
 			t.Fatalf("the colored picker should accept a valid choice after invalid input: %v\n%s", err, picker)
 		}
 		if strings.Contains(string(picker), "DaggerConnect Free") || strings.Contains(string(picker), "itsFLoKi/daggerConnect") {
 			t.Fatalf("the picker must not offer a second legacy DaggerConnect core\n%s", picker)
 		}
-		first := strings.Index(string(picker), "[ 0]  BackPack only")
-		backhaul := strings.Index(string(picker), "[ 1]  Backhaul")
-		waterwall := strings.Index(string(picker), "[ 2]  WaterWall")
+		first := strings.Index(string(picker), "[ 0 ]   BackPack only")
+		backhaul := strings.Index(string(picker), "[ 1 ]   Backhaul")
+		waterwall := strings.Index(string(picker), "[ 2 ]   WaterWall")
 		if first < 0 || backhaul <= first || waterwall <= backhaul || !strings.Contains(string(picker)[backhaul:waterwall], "\n") {
 			t.Fatalf("BackPack must be first, with each core on its own line\n%s", picker)
 		}
@@ -205,9 +205,10 @@ esac
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
 		cmd.Stdin = strings.NewReader("17\n0,9\n")
 		picker, err = cmd.CombinedOutput()
-		greenGOST := "\x1b[38;2;78;154;6m  [ 9]  GOST 3"
+		greenGOST := "\x1b[38;2;78;154;6m  [ 9 ]   GOST 3"
 		if err != nil || !strings.Contains(string(picker), "Select cores:") ||
-			!strings.Contains(string(picker), greenGOST) || !strings.Contains(string(picker), "Page 2/2") ||
+			!strings.Contains(string(picker), greenGOST) || !strings.Contains(string(picker), "[ 10 ]  GOST 2") ||
+			!strings.Contains(string(picker), "[ 17 ]  Next page") || !strings.Contains(string(picker), "Page 2/2") ||
 			!strings.Contains(string(picker), "NaiveProxy (also installs sing-box if missing)") {
 			t.Fatalf("the paged picker must mark installed cores and accept 0 with an optional core: %v\n%s", err, picker)
 		}
