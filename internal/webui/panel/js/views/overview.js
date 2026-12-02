@@ -25,6 +25,7 @@ import { bytes } from '../lib/format.js';
 import * as store from '../store.js';
 import * as api from '../api.js';
 import { go } from '../router.js';
+import { icmpControlHTML, bindICMPControl } from '../ui/icmp.js';
 
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -325,12 +326,14 @@ export function overview(ctx) {
 
         ${quickActions()}
         <div id="ovFacts"></div>
+        ${icmpControlHTML()}
       </div>
 
       ${footer()}
     </div>`;
 
   const ov = view.querySelector('.ov');
+  const stopICMP = bindICMPControl(view.querySelector('#ovICMP'));
   const el = id => view.querySelector('#' + id);
   const sigs = new Map();
   /* Replace a region only when what it draws has changed. */
@@ -434,7 +437,7 @@ export function overview(ctx) {
     // on the same cadence as a success rather than on every poll.
     finally { asked = false; dayTotalsAt = Date.now(); }
   });
-  ctx.setTeardown(() => { unsub(); stop(); });
+  ctx.setTeardown(() => { unsub(); stop(); stopICMP(); });
 
   paint();
 }

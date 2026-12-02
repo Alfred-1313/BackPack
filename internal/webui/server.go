@@ -413,6 +413,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc(panelPrefix, s.requireAuth(s.handleOldPanelPath))
 	// The read-scoped endpoints, so a Prometheus scraper or a status page can
 	// watch with a read token and no browser session.
+	mux.HandleFunc("/api/network/icmp", s.requireAdmin(s.handleICMPEcho))
 	mux.HandleFunc("/api/stats", s.requireReadAuth(s.handleStats))
 	mux.HandleFunc("/api/tunnels", s.requireReadAuth(s.handleTunnels))
 	mux.HandleFunc("/metrics", s.requireReadAuth(s.handlePrometheus))

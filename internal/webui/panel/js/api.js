@@ -420,3 +420,6 @@ export const paqetCreate = form => post('/api/paqet',form);
 export const paqetUpdateCheck = () => get('/api/paqet/update');
 export const paqetCoreStatus = id => get('/api/paqet/core'+(id?'?id='+encodeURIComponent(id):''));
 export const paqetCoreUpdate = version => post('/api/paqet/core',{version});
+
+export const icmpStatus = () => get('/api/network/icmp');
+export const icmpSet = enabled => post('/api/network/icmp', {enabled});

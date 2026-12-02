@@ -103,6 +103,9 @@ const usage = `backpack — non-interactive commands
   backpack xray install
   backpack gost-2 install | update <version>
   backpack gost-3 install | update <version>
+  backpack network icmp status
+  backpack network icmp apply '<token>'
+                                        set IPv4 ping replies until reboot
   backpack version [--json]
 
 Run backpack with no arguments for the interactive menu.
@@ -123,6 +126,8 @@ func Run(args []string) Result {
 		args = append(append([]string{}, args...), "--json")
 	}
 	switch args[0] {
+	case "network":
+		return runNetwork(args[1:])
 	case "tunnel":
 		return runTunnel(args[1:])
 	case "check":
@@ -541,7 +546,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "paqet", "pahlavi", "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3", "sing-box", "xray":
+	case "network", "paqet", "pahlavi", "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3", "sing-box", "xray":
 		return true
 	}
 	return false
