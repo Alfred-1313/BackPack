@@ -37,8 +37,9 @@ continues with the next one. The full APT output and installation report are
 saved in `/var/log/backpack/install.log`.
 
 Set `BP_HELPERS` to a comma-separated list of optional core IDs for unattended use.
-Interactive reruns mark installed cores with `*`. Selecting all supported cores
-keeps installed cores and downloads the missing ones. The installer also keeps
+Interactive reruns show installed cores in green with an `Installed` label.
+Selecting all supported cores keeps installed cores and downloads the missing
+ones. The installer also keeps
 BackPack itself when its checksum matches the current published binary.
 DaggerConnect has one entry. The older
 `daggerconnect` selection ID is accepted as an alias of `dagger-free`.
