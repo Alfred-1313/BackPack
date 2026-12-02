@@ -28,14 +28,14 @@ configured resolvers and ranks the supplied candidates by DNS response time.
 Review the proposed resolver list and confirm to apply it. Both tools save
 existing configuration files in `/root/BackPack/backups/network` before replacing them.
 
-The core selector lists BackPack first. Enter `0` for BackPack alone or select
-one or more optional core numbers separated by commas or spaces. BackPack is
-included automatically with any selection. Use the listed number for all
-supported cores. Invalid input returns to the selector. Ctrl+C stops the
-installation.
+The core selector lists BackPack first. Enter `0` for the default set or select
+one or more optional core numbers separated by commas or spaces. Regular online
+installs include BackPack, sing-box and NaiveProxy where supported. Use the
+listed number for all supported cores. Invalid input returns to the selector.
+Ctrl+C stops the installation.
 On smaller terminals, use the numbered Next and Back options to browse the list.
-Selecting NaiveProxy also installs sing-box if it is missing. BackPack uses
-sing-box at the server end of its Naive tunnel.
+Selecting NaiveProxy in helper-only mode also installs sing-box if it is
+missing. BackPack uses sing-box at the server end of its Naive tunnel.
 
 The live board installs one component at a time and shows its GitHub repository,
 named dependency/build/download stage, and final result. `Get:` lines belong to
@@ -47,7 +47,7 @@ Set `BP_HELPERS` to a comma-separated list of optional core IDs for unattended u
 Interactive reruns show installed cores in green with an `Installed` label.
 When you select optional cores, the installer reuses a working BackPack and
 downloads only missing cores. On a fresh server it installs BackPack first.
-Choose `0` to install or update BackPack by itself.
+Choose `0` to install or update BackPack and fill in any missing default cores.
 DaggerConnect has one entry. The older
 `daggerconnect` selection ID is accepted as an alias of `dagger-free`.
 

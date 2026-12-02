@@ -538,18 +538,32 @@ helper_platform_supported() {
   [[ "$INSTALL_OS" == Linux ]] || return 1
   case "$1" in
     backhaul|waterwall|dagger-free|pengutunnel|pahlavi|paqet|udp-padder) [[ "$ARCH" == amd64 ]] || return 1 ;;
+    naive) getconf GNU_LIBC_VERSION >/dev/null 2>&1 || return 1 ;;
   esac
   [[ "$1" == matrix || "$ARCH" == amd64 || "$ARCH" == arm64 ]]
+}
+
+default_panel_core() {
+  [[ "$1" == sing-box || "$1" == naive ]] &&
+    (( ! release_is_local && ${#BP_ARGS[@]} == 0 )) &&
+    [[ "${BP_HELPERS_ONLY:-0}" != 1 ]] && helper_platform_supported "$1"
+}
+
+base_core_label() {
+  if default_panel_core sing-box; then
+    printf 'BackPack + defaults'
+  else
+    printf 'BackPack only'
+  fi
 }
 
 core_picker_option() {
   local index="$1" width="$2" tool= label row prefix label_width status_width=13
   local tone="$install_text" status='Not installed' status_tone="$install_muted"
-  local naive_hint=' + sing-box'
   if (( width < 48 )); then status_width=7; status=Missing; fi
   if (( index == 0 )); then
     tool=backpack
-    label='BackPack only'
+    label="$(base_core_label)"
     tone="$install_accent"
   elif (( index == ${#report_order[@]} )); then
     label='All supported cores'
@@ -574,8 +588,8 @@ core_picker_option() {
   printf -v prefix '  %-6s  ' "[ $index ]"
   label_width=$((width - ${#prefix}))
   if (( width >= 32 )); then label_width=$((label_width - status_width - 2)); fi
-  if [[ "$tool" == naive && ! -v 'picker_installed[sing-box]' ]] && (( label_width >= ${#label} + ${#naive_hint} )); then
-    label+="$naive_hint"
+  if [[ -n "$tool" ]] && default_panel_core "$tool" && (( label_width >= ${#label} + 10 )); then
+    label+=' (default)'
   fi
   if (( width < 32 )); then
     row="$prefix$label"
@@ -592,7 +606,14 @@ core_picker_option() {
 }
 
 draw_core_picker() {
-  local error="${1:-}" height width capacity first last index row right label_width status_width=13
+  local error="${1:-}" height width capacity first last index row right label_width status_width=13 reserved=15
+  local default_hint=
+  if default_panel_core naive; then
+    default_hint='  Included in every install: sing-box, NaiveProxy'
+  elif default_panel_core sing-box; then
+    default_hint='  Included in every install: sing-box'
+  fi
+  [[ -z "$default_hint" ]] || reserved=16
   read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
   [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
   [[ "${height:-}" =~ ^[0-9]+$ ]] && (( height > 0 )) || height=24
@@ -600,7 +621,7 @@ draw_core_picker() {
   capacity=$((${#report_order[@]} - 1))
   if (( install_live && height >= 17 && width >= 32 )); then
     # Leave room for the fixed choices, prompt and, on short screens, paging.
-    if (( capacity + 12 > height )); then capacity=$((height - 15)); fi
+    if (( capacity + reserved - 3 > height )); then capacity=$((height - reserved)); fi
     if (( ! install_screen )); then
       printf '\033[?1049h'
       install_screen=1
@@ -624,6 +645,7 @@ draw_core_picker() {
   right="${#picker_installed[@]}/${#report_order[@]} installed"
   printf -v row '  %-*s%s' "$((width - 3 - ${#right}))" 'Choose cores' "$right"
   install_line "${row:0:width-1}" "$install_accent"
+  if [[ -n "$default_hint" ]]; then install_line "${default_hint:0:width-1}" "$install_muted"; fi
   install_rule "$((width - 1))" "$install_muted"
   (( width >= 48 )) || status_width=7
   label_width=$((width - 13 - status_width))
@@ -668,7 +690,7 @@ draw_install_resume() {
   if [[ "$explicit" != 1 ]]; then
     summary='Automatic'
   elif [[ -z "$selection" ]]; then
-    summary='BackPack only'
+    summary="$(base_core_label)"
   else
     IFS=, read -r -a helpers <<< "$selection"
     for tool in "${helpers[@]}"; do summary+="${summary:+, }${report_names[$tool]:-$tool}"; done
@@ -886,6 +908,7 @@ helper_sha256() {
 
 helper_requested() {
   local list=",${BP_HELPERS:-},"
+  if default_panel_core "$1"; then return 0; fi
   if (( install_existing )) || [[ -n "${BP_HELPERS+x}" ]]; then
     [[ "$list" == *,"$1",* ||
        ( "$1" == sing-box && ( "$list" == *,naive,* || "$list" == *,anytls,* ) ) ]]

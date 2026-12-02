@@ -45,6 +45,20 @@ func TestInstallerCanRunAgainAfterSuccess(t *testing.T) {
 		"/etc/backpack", filepath.Join(dir, "etc"),
 		"/var/log/backpack/install.log", filepath.Join(dir, "log", "install.log"),
 	).Replace(string(source))
+	const naiveStem = "naiveproxy-v154.0.8037.49-5-linux-x64"
+	if err := os.Mkdir(filepath.Join(payload, naiveStem), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(payload, naiveStem, "naive"), "#!/usr/bin/env bash\n[[ \"$1\" == --version ]] && echo 'naive 154.0.8037.49'\n", 0700)
+	naiveArchive := filepath.Join(payload, naiveStem+".tar.xz")
+	if out, err := exec.Command("tar", "-cJf", naiveArchive, "-C", payload, naiveStem).CombinedOutput(); err != nil {
+		t.Fatalf("creating NaiveProxy fixture: %v\n%s", err, out)
+	}
+	naiveBytes, err := os.ReadFile(naiveArchive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script = strings.Replace(script, "80214dfea1767f6ecf63a3a79dc9f48b203460f51abc609357fff48dd5844c7d", fmt.Sprintf("%x", sha256.Sum256(naiveBytes)), 1)
 	scriptPath := filepath.Join(dir, "install.sh")
 	write(scriptPath, script, 0600)
 	write(filepath.Join(payload, "backpack"), `#!/usr/bin/env bash
@@ -53,6 +67,8 @@ case "$*" in
   'omni bundled'|*' supported') exit 0 ;;
   'gost-3 installed') [[ -f "$INSTALLED_CORE" ]] ;;
   'gost-2 installed') [[ -f "$SECOND_CORE" ]] ;;
+  'sing-box installed') [[ -f "$SING_BOX_CORE" ]] && echo v1.14.7 ;;
+  'sing-box install') touch "$SING_BOX_CORE" ;;
   'daggerconnect installed') [[ -f "$DAGGER_CORE" ]] ;;
   'daggerconnect install')
     [[ ! -f "$TEST_FAIL_DAGGER" ]] || exit 59
@@ -97,7 +113,11 @@ while [[ "$1" == -* ]]; do
   shift
 done
 printf '%s\n' "${1##*/}" >> "$FETCH_EVENTS"
-if [[ "$1" == */SHA256SUMS ]]; then cp "$TEST_SUMS" "$3"; else cp "$TEST_ARCHIVE" "$3"; fi
+case "$1" in
+  */SHA256SUMS) cp "$TEST_SUMS" "$3" ;;
+  */naiveproxy-*.tar.xz) cp "$NAIVE_ARCHIVE" "$3" ;;
+  *) cp "$TEST_ARCHIVE" "$3" ;;
+esac
 `, 0700)
 	// Installer tests must never reach the host's actual panel service.
 	write(filepath.Join(binDir, "systemctl"), `#!/usr/bin/env bash
@@ -115,6 +135,8 @@ esac
 		"HOME=" + dir,
 		"INSTALLED_CORE=" + filepath.Join(dir, "gost-installed"),
 		"SECOND_CORE=" + filepath.Join(dir, "gost2-installed"),
+		"SING_BOX_CORE=" + filepath.Join(dir, "sing-box-installed"),
+		"NAIVE_ARCHIVE=" + naiveArchive,
 		"DAGGER_CORE=" + filepath.Join(dir, "dagger-installed"),
 		"TEST_FAIL_DAGGER=" + filepath.Join(dir, "dagger-fails"),
 		"CORE_LOCK=" + filepath.Join(dir, "core-lock"),
@@ -142,6 +164,12 @@ esac
 	}
 
 	run(scriptPath, "gost", true)
+	naiveBinary := filepath.Join(dir, "lib", "helpers", "naive", "v154.0.8037.49-5-amd64", "naive")
+	for _, path := range []string{filepath.Join(dir, "sing-box-installed"), naiveBinary} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("installing an optional core did not install the default helper: %v", err)
+		}
+	}
 	for _, cores := range []string{"", "gost"} {
 		out := run(scriptPath, cores, true)
 		if !strings.Contains(out, "GOST 3              Present") {
@@ -208,7 +236,7 @@ esac
 		if strings.Contains(string(picker), "DaggerConnect Free") || strings.Contains(string(picker), "itsFLoKi/daggerConnect") {
 			t.Fatalf("the picker must not offer a second legacy DaggerConnect core\n%s", picker)
 		}
-		first := strings.Index(string(picker), "[ 0 ]   BackPack only")
+		first := strings.Index(string(picker), "[ 0 ]   BackPack + defaults")
 		backhaul := strings.Index(string(picker), "[ 1 ]   Backhaul")
 		waterwall := strings.Index(string(picker), "[ 2 ]   WaterWall")
 		if first < 0 || backhaul <= first || waterwall <= backhaul || !strings.Contains(string(picker)[backhaul:waterwall], "\n") {
@@ -222,7 +250,7 @@ esac
 		if err != nil || !strings.Contains(string(picker), "Select cores:") ||
 			!strings.Contains(string(picker), greenGOST) || !strings.Contains(string(picker), "[ 10 ]  GOST 2") ||
 			!strings.Contains(string(picker), "[ 17 ]  Next page") || !strings.Contains(string(picker), "Page 2/2") ||
-			!strings.Contains(string(picker), "NaiveProxy + sing-box") || !strings.Contains(string(picker), "Not installed") {
+			!strings.Contains(string(picker), "NaiveProxy (default)") || !strings.Contains(string(picker), "Not installed") {
 			t.Fatalf("the paged picker must mark installed cores and accept 0 with an optional core: %v\n%s", err, picker)
 		}
 		if log, err := os.ReadFile(filepath.Join(dir, "log", "install.log")); err != nil ||
@@ -243,6 +271,10 @@ esac
 	}
 	if events, err := os.ReadFile(filepath.Join(dir, "core-events")); err != nil || len(events) != 0 {
 		t.Fatalf("already installed cores were downloaded again: %q, %v\n%s", events, err, out)
+	}
+	if !strings.Contains(out, "sing-box is already installed. Skipping download.") ||
+		!strings.Contains(out, "NaiveProxy is already installed. Skipping download.") {
+		t.Fatalf("rerun did not reuse both default helpers\n%s", out)
 	}
 	write(sums, checksum, 0600)
 	write(filepath.Join(dir, "core-events"), "", 0600)
@@ -398,9 +430,9 @@ esac
 				}
 				if tc.events != "" {
 					start, end := strings.Index(text, "Sequential"), strings.Index(text, "BackPack / Installation results")
-					if start < 0 || end <= start || !strings.Contains(text[start:end], "Selected 2") ||
+					if start < 0 || end <= start || !strings.Contains(text[start:end], "Selected 4") ||
 						strings.Contains(text[start:end], "Alfred-1313/GOST-3") || strings.Contains(text[start:end], "Alfred-1313/WaterWall") {
-						t.Fatalf("live progress must show only BackPack and the chosen optional core\n%s", output)
+						t.Fatalf("live progress must show the default set and the chosen optional core\n%s", output)
 					}
 					const progress = "◔  40%  4.0 MiB / 10.0 MiB  |  6.0 MiB left"
 					found := false
