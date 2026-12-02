@@ -51,6 +51,8 @@ case "$*" in
   'omni bundled'|*' supported') exit 0 ;;
   'gost-3 installed') [[ -f "$INSTALLED_CORE" ]] ;;
   'gost-2 installed') [[ -f "$SECOND_CORE" ]] ;;
+  'daggerconnect installed') [[ -f "$DAGGER_CORE" ]] ;;
+  'daggerconnect install') touch "$DAGGER_CORE"; echo daggerconnect >> "$CORE_EVENTS" ;;
   'gost-3 install'|'gost-2 install')
     mkdir "$CORE_LOCK" || exit 41
     trap 'rmdir "$CORE_LOCK"' EXIT
@@ -101,6 +103,7 @@ esac
 		"HOME=" + dir,
 		"INSTALLED_CORE=" + filepath.Join(dir, "gost-installed"),
 		"SECOND_CORE=" + filepath.Join(dir, "gost2-installed"),
+		"DAGGER_CORE=" + filepath.Join(dir, "dagger-installed"),
 		"CORE_LOCK=" + filepath.Join(dir, "core-lock"),
 		"CORE_EVENTS=" + filepath.Join(dir, "core-events"),
 		"TEST_ARCHIVE=" + archive,
@@ -182,10 +185,27 @@ esac
 		cmd.Stdin = strings.NewReader("wrong\n0\n")
 		picker, err := cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(picker), "Invalid selection") ||
-			!strings.Contains(string(picker), "\x1b[1;38;2;83;244;237m[01]") ||
+			!strings.Contains(string(picker), "Choose cores") ||
+			!strings.Contains(string(picker), "[ 1]") ||
 			!strings.Contains(string(picker), "Installation complete.") {
 			t.Fatalf("the colored picker should accept a valid choice after invalid input: %v\n%s", err, picker)
 		}
+		if strings.Contains(string(picker), "DaggerConnect Free") || strings.Contains(string(picker), "itsFLoKi/daggerConnect") {
+			t.Fatalf("the picker must not offer a second legacy DaggerConnect core\n%s", picker)
+		}
+		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 24 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
+		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
+		cmd.Stdin = strings.NewReader("0\n")
+		picker, err = cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(picker), "Select cores:") {
+			t.Fatalf("a repeat interactive installation must still offer core selection: %v\n%s", err, picker)
+		}
+	}
+	write(filepath.Join(dir, "core-events"), "", 0600)
+	out = run(scriptPath, "daggerconnect,dagger-free", true)
+	if got, err := os.ReadFile(filepath.Join(dir, "core-events")); err != nil || string(got) != "daggerconnect\n" ||
+		!strings.Contains(out, "DaggerConnect       Installed") {
+		t.Fatalf("both DaggerConnect selection IDs must install the same core once: %q, %v\n%s", got, err, out)
 	}
 
 	// An unchanged version string must not leave an active panel on the old

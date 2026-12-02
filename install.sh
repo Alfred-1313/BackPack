@@ -64,15 +64,15 @@ fi
 
 if [[ $EUID -ne 0 ]]; then err "Please run as root (sudo)."; exit 1; fi
 
-report_order=(backpack backhaul waterwall daggerconnect dagger-free pengutunnel pahlavi paqet udp-padder omni gost gost-v2 xray sing-box naive matrix easytier)
+report_order=(backpack backhaul waterwall dagger-free pengutunnel pahlavi paqet udp-padder omni gost gost-v2 xray sing-box naive matrix easytier)
 declare -A report_names=(
-  [backpack]=BackPack [backhaul]=Backhaul [waterwall]=WaterWall [daggerconnect]=DaggerConnect
-  [dagger-free]='DaggerConnect Free' [pahlavi]=Pahlavi [paqet]=Paqet [pengutunnel]=PenguTunnel [udp-padder]='UDP Padder' [omni]=OmniTunnel [gost]='GOST 3' [gost-v2]='GOST 2' [xray]=Xray
+  [backpack]=BackPack [backhaul]=Backhaul [waterwall]=WaterWall
+  [dagger-free]=DaggerConnect [pahlavi]=Pahlavi [paqet]=Paqet [pengutunnel]=PenguTunnel [udp-padder]='UDP Padder' [omni]=OmniTunnel [gost]='GOST 3' [gost-v2]='GOST 2' [xray]=Xray
   [sing-box]=sing-box [naive]=NaiveProxy [matrix]='Matrix (Tinc)' [easytier]='Easy-Mesh v2'
 )
 declare -A report_repositories=(
   [backpack]=Alfred-1313/BackPack [backhaul]=Alfred-1313/Backhaul
-  [waterwall]=Alfred-1313/WaterWall [daggerconnect]=itsFLoKi/daggerConnect
+  [waterwall]=Alfred-1313/WaterWall
   [dagger-free]=Alfred-1313/DaggerConnect [pengutunnel]=Alfred-1313/PenguTunnel
   [pahlavi]=Alfred-1313/Pahlavi-tunnel [paqet]=Alfred-1313/Paqet-Tunnel-Manager
   [udp-padder]=Alfred-1313/UDP-Padder [omni]=Alfred-1313/OmniTunnel
@@ -105,14 +105,14 @@ fi
 RED= WHITE= GRAY= NC=
 
 # Shared palette for the picker, progress board and installation results.
-install_bg='13;11;27'
-install_text='233;237;255'
-install_muted='167;172;204'
-install_accent='83;244;237'
-install_title='210;157;255'
-install_success='129;251;174'
-install_error='255;120;159'
-install_warning='255;213;133'
+install_bg='16;18;21'
+install_text='226;229;233'
+install_muted='140;145;151'
+install_accent='6;152;154'
+install_title='255;255;255'
+install_success='78;154;6'
+install_error='204;0;0'
+install_warning='196;160;0'
 
 start_install_log() {
   local dir="${install_log%/*}"
@@ -449,12 +449,19 @@ helpers_validate() {
   [[ -n "$list" ]] || return 0
   if [[ "$list" =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]]; then
     known=",$(IFS=,; printf '%s' "${report_order[*]:1}"),anytls,"
-    local -a helpers
+    local -a helpers normalized=()
     IFS=, read -r -a helpers <<< "$list"
     for helper in "${helpers[@]}"; do
+      # Existing automation may still use the former launcher ID.
+      [[ "$helper" != daggerconnect ]] || helper=dagger-free
       [[ "$known" == *,"$helper",* ]] || break
+      normalized+=("$helper")
     done
-    [[ "$known" != *,"$helper",* ]] || return 0
+    if [[ "$known" == *,"$helper",* ]]; then
+      local IFS=,
+      BP_HELPERS="${normalized[*]}"
+      return 0
+    fi
   fi
   err 'BP_HELPERS accepts a comma-separated list of optional core IDs (and anytls for sing-box).'
   return 2
@@ -469,7 +476,7 @@ helper_platform_supported() {
 }
 
 core_picker_option() {
-  local index="$1" width="$2" tool label badge color="$install_accent"
+  local index="$1" tool label marker=
   if (( index == 0 )); then
     label='BackPack only'
   elif (( index == ${#report_order[@]} )); then
@@ -477,31 +484,20 @@ core_picker_option() {
   else
     tool="${report_order[$index]}"
     label="${report_names[$tool]}"
-    if ! helper_platform_supported "$tool"; then
-      label="$label !"
-      color="$install_muted"
-    fi
+    if ! helper_platform_supported "$tool"; then marker='! '; fi
   fi
-  printf -v badge '[%02d]' "$index"
-  if (( index == ${#report_order[@]} )); then color="$install_title"; fi
-  if (( install_colors )); then
-    printf '\033[1;38;2;%sm%s\033[22;38;2;%sm' "$color" "$badge" "$install_text"
-  else
-    printf '%s' "$badge"
-  fi
-  printf '  %-*s' "$((width - 6))" "${label:0:width-6}"
+  printf '%s[%2d]  %s' "$marker" "$index" "$label"
 }
 
 draw_core_picker() {
-  local error="${1:-}" height width columns=1 cell_width rows capacity first last index column row
+  local error="${1:-}" height width columns=1 cell_width rows capacity first last index column row option
   read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
-  [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 0 )) || width=80
+  [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
   [[ "${height:-}" =~ ^[0-9]+$ ]] && (( height > 0 )) || height=24
   (( width <= 104 )) || width=104
   (( width < 96 )) || columns=3
   if (( width >= 64 && width < 96 )); then columns=2; fi
   cell_width=$(((width - 3) / columns))
-  (( cell_width >= 7 )) || cell_width=7
   rows=$((height - 13))
   (( rows > 0 )) || rows=1
   capacity=$((rows * columns))
@@ -521,27 +517,29 @@ draw_core_picker() {
   (( last <= ${#report_order[@]} )) || last=${#report_order[@]}
 
   install_line ''
-  row='  BACKPACK  /  INSTALLATION'
-  install_line "${row:0:width-1}" "$install_title"
-  row="  Choose cores   /   Linux $ARCH"
-  install_line "${row:0:width-1}" "$install_accent"
+  install_line '  BackPack / Installation' '255;255;255'
+  row="  Choose cores  /  Linux $ARCH"
+  install_line "${row:0:width-1}" '6;152;154'
   install_rule "$((width - 1))"
   row='  BackPack is included in every install.'
-  install_line "${row:0:width-1}" "$install_muted"
+  install_line "${row:0:width-1}" '140;145;151'
   install_line ''
   for (( index=first; index<last; )); do
     row='  '
     for (( column=0; column<columns && index<last; column++, index++ )); do
-      row+="$(core_picker_option "$index" "$cell_width")"
+      option="$(core_picker_option "$index")"
+      printf -v option '%-*s' "$cell_width" "${option:0:cell_width-1}"
+      row+="$option"
     done
     install_line "$row"
   done
   install_line ''
+  row="  $(core_picker_option 0)   $(core_picker_option "${#report_order[@]}")"
   if (( columns == 1 )); then
-    install_line "  $(core_picker_option 0 "$cell_width")"
-    install_line "  $(core_picker_option "${#report_order[@]}" "$cell_width")"
+    install_line "  $(core_picker_option 0)" '6;152;154'
+    install_line "  $(core_picker_option "${#report_order[@]}")" '6;152;154'
   else
-    install_line "  $(core_picker_option 0 "$cell_width")$(core_picker_option "${#report_order[@]}" "$cell_width")"
+    install_line "${row:0:width-1}" '6;152;154'
   fi
   if (( install_picker_pages > 1 )); then
     row="  Page $((install_picker_page + 1))/$install_picker_pages"
@@ -552,14 +550,14 @@ draw_core_picker() {
   else
     row='  NaiveProxy includes sing-box.'
   fi
-  install_line "${row:0:width-1}" "$install_muted"
+  install_line "${row:0:width-1}" '140;145;151'
   install_rule "$((width - 1))"
   if [[ -n "$error" ]]; then
     row="  $error"
-    install_line "${row:0:width-1}" "$install_error"
+    install_line "${row:0:width-1}" '204;0;0'
   else
     row='  Choose numbers, e.g. 1,3,5. Ctrl+C exits.'
-    install_line "${row:0:width-1}" "$install_muted"
+    install_line "${row:0:width-1}" '140;145;151'
   fi
   if (( install_screen )); then printf '\033[?25h'; fi
 }
@@ -598,16 +596,12 @@ parse_core_selection() {
 
 pick_install_cores() {
   local input menu_input error=
-  [[ -n "${install_console:-}" && "$install_existing" == 0 && -z "${BP_HELPERS+x}" &&
-      "${BP_HELPERS_ONLY:-0}" != 1 && ${#BP_ARGS[@]} == 0 && "$release_is_local" == 0 ]] || return 0
+  [[ -n "${install_console:-}" && -z "${BP_HELPERS+x}" &&
+      "${BP_HELPERS_ONLY:-0}" != 1 && ${#BP_ARGS[@]} == 0 ]] || return 0
   if ! { exec {menu_input}</dev/tty; } 2>/dev/null; then return 0; fi
   while true; do
     draw_core_picker "$error" >&"$install_console"
-    if (( install_colors )); then
-      printf '\033[1;38;2;%sm  > Select cores: \033[0m' "$install_accent" >&"$install_console"
-    else
-      printf '  > Select cores: ' >&"$install_console"
-    fi
+    printf '  Select cores: ' >&"$install_console"
     if ! IFS= read -r -u "$menu_input" input; then
       install_interrupt 130
     fi
@@ -634,17 +628,11 @@ pick_install_cores() {
 helper_spec() {
   helper_tool="$1"; helper_arch="$2"
   case "$helper_tool/$helper_arch" in
-    daggerconnect/amd64) helper_sha=0de6ce630b92f06cdb7046561bf328b99d621a4e25cccc014e0552a3139ae929 ;;
-    daggerconnect/arm64) helper_sha=81d41e64a5979e13158bf2fa78229d181e1616f869c72d87bf318675dff21eea ;;
     naive/amd64) helper_sha=80214dfea1767f6ecf63a3a79dc9f48b203460f51abc609357fff48dd5844c7d; helper_arch=x64 ;;
     naive/arm64) helper_sha=8f4d917fa39a5d8cf1c17fc12ffd99ba84c015b62b43461d09cc074ca4114d8d ;;
     *) return 1 ;;
   esac
   case "$helper_tool" in
-    daggerconnect)
-      helper_version=v1.4.1; helper_repo=itsFLoKi/daggerConnect
-      helper_asset=DaggerLauncher; helper_kind=raw
-      [[ "$helper_arch" != arm64 ]] || helper_asset=DaggerLauncher-arm64 ;;
     naive)
       helper_version=v154.0.8037.49-5; helper_repo=klzgrad/naiveproxy
       helper_stem="naiveproxy-$helper_version-linux-$helper_arch"
@@ -658,9 +646,6 @@ helper_location() {
   root="/usr/local/lib/backpack/helpers/$helper_tool"
   final="$root/$helper_version-$ARCH"
   helper_exec="$helper_tool"
-  case "$helper_tool" in
-    daggerconnect) final="$root/$helper_version"; helper_exec=DaggerLauncher ;;
-  esac
 }
 
 executable_file() { [[ -f "$1" && ! -L "$1" && -x "$1" && -s "$1" ]]; }
@@ -695,10 +680,6 @@ helper_present() (
     *)
       helper_location "$1" || return 1
       [[ ! -L "$final" ]] && executable_file "$final/$helper_exec" || return 1
-      case "$1" in
-        daggerconnect) [[ "$(helper_sha256 "$final/$helper_exec")" == "$helper_sha" ]] ;;
-        *) return 0 ;;
-      esac
       ;;
   esac
 )
@@ -718,7 +699,7 @@ install_helper() (
   case "$helper_tool" in
     naive)
       getconf GNU_LIBC_VERSION >/dev/null 2>&1 || { err 'NaiveProxy requires glibc'; exit 1; }
-      command -v xz >/dev/null || { err 'xz is required for the NaiveProxy archive'; exit 1; }
+      ensure_naive_dependencies || exit 1
       ;;
   esac
   mkdir -p "$root" || exit 1
@@ -737,6 +718,10 @@ install_helper() (
   esac
   [[ -f "$stage/payload/$helper_exec" && ! -L "$stage/payload/$helper_exec" && -s "$stage/payload/$helper_exec" ]] || exit 1
   chmod 0755 "$stage/payload" "$stage/payload/$helper_exec" || exit 1
+  "$stage/payload/$helper_exec" --version || {
+    err "The extracted ${report_names[$helper_tool]} core could not start."
+    exit 1
+  }
   # GNU mv's no-clobber protects simultaneous installers too. Confirm that the
   # directory really moved: mv -n itself reports success when it skipped it.
   mv -Tn -- "$stage/payload" "$final" || exit 1
@@ -763,10 +748,6 @@ helper_requested() {
     return
   fi
   case "$1" in
-    daggerconnect)
-      [[ "$list" == *,daggerconnect,* ]] ||
-      [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
-        helper_platform_supported "$1" ;;
     backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder)
       [[ "$list" == *,"$1",* ]] ||
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 && "$ARCH" == amd64 ]] &&
@@ -832,6 +813,21 @@ ensure_udp_padder_dependencies() {
     err 'UDP Padder needs nftables, iproute2, coreutils, libnetfilter_queue and libnfnetlink.'
     return 1
   }
+}
+
+ensure_naive_dependencies() {
+  command -v xz >/dev/null && return 0
+  install_step Dependencies 'Preparing xz-utils from the OS repositories for NaiveProxy'
+  if command -v apt-get >/dev/null; then
+    apt-get update || return 1
+    NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xz-utils || return 1
+  elif command -v dnf >/dev/null; then
+    dnf install -y xz || return 1
+  elif command -v yum >/dev/null; then
+    yum install -y xz || return 1
+  fi
+  command -v xz >/dev/null || { err 'xz is required for the NaiveProxy archive'; return 1; }
+  install_step Downloading 'Downloading and installing NaiveProxy'
 }
 
 install_requested_helper() {
@@ -931,7 +927,7 @@ install_helpers() {
       report_detail[$tool]='Not selected'
     else
       case "$tool" in
-        xray|sing-box|gost|gost-v2|matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder) report_status[$tool]='On demand' ;;
+        xray|sing-box|gost|gost-v2|matrix|easytier|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder) report_status[$tool]='On demand' ;;
         *) report_status[$tool]='Not selected' ;;
       esac
     fi
@@ -987,9 +983,6 @@ install_helpers() {
     report_detail[udp-padder]="$padder_version"
   elif [[ "${report_status[udp-padder]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[udp-padder]='Signed releases from Alfred-1313/UDP-Padder.'
-  fi
-  if [[ "${report_status[daggerconnect]}" == Installed || "${report_status[daggerconnect]}" == Present ]]; then
-    report_detail[daggerconnect]='Official launcher ready. Licensed core loads on first use.'
   fi
   if [[ "${report_status[dagger-free]}" == Installed || "${report_status[dagger-free]}" == Present ]] &&
      dagger_version="$("$BIN_PATH" daggerconnect installed 2>/dev/null)"; then
@@ -1269,7 +1262,10 @@ download_go() {
            "https://golang.google.cn/dl/${file}" \
            "https://mirrors.aliyun.com/golang/${file}"; do
     info "Trying ${u}"
-    curl -fsSL --connect-timeout 15 "$u" -o "$out" || { warn "source failed, trying next..."; continue; }
+    curl -fsSL --connect-timeout 15 --max-time 300 --speed-limit 1024 --speed-time 30 "$u" -o "$out" || {
+      warn "source failed or stalled, trying next..."
+      continue
+    }
 
     if command -v sha256sum >/dev/null 2>&1; then
       got="$(sha256sum "$out" | awk '{print $1}')"

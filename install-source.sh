@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetch the fork's main branch, then hand the terminal to the installer.
+# Fetch main for the installer and an available source-build fallback.
 set -euo pipefail
 
 as_root=()
@@ -33,4 +33,8 @@ else
 fi
 
 cd "$checkout"
-exec "${as_root[@]}" env BP_BUILD_FROM_SOURCE=1 bash ./install.sh "$@"
+install_env=("BP_BUILD_FROM_SOURCE=${BP_BUILD_FROM_SOURCE:-0}")
+for name in BP_HELPERS BP_HELPERS_ONLY NO_COLOR; do
+  [[ ! -v "$name" ]] || install_env+=("$name=${!name}")
+done
+exec "${as_root[@]}" env "${install_env[@]}" bash ./install.sh "$@"

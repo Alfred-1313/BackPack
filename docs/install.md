@@ -17,7 +17,7 @@ It reuses a clean checkout and creates a separate directory if
 `backpack-source` already contains other files.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Alfred-1313/BackPack/main/install-source.sh && bash install-source.sh
+curl -fsSLO https://raw.githubusercontent.com/Alfred-1313/BackPack/main/install-source.sh && BP_BUILD_FROM_SOURCE=1 bash install-source.sh
 ```
 
 When run in a terminal on a fresh online server, the installer lists the
@@ -32,8 +32,10 @@ OS package indexes or dependencies. If one requested core fails, installation
 continues with the next one. The full APT output and installation report are
 saved in `/var/log/backpack/install.log`.
 
-Set `BP_HELPERS` to a comma-separated list of optional core IDs. A repeat install
-keeps the installed cores and adds missing cores only when explicitly requested.
+Set `BP_HELPERS` to a comma-separated list of optional core IDs for unattended use.
+Interactive reruns show the core selector too. A repeat install keeps the installed
+cores and adds any selected missing cores. DaggerConnect has one entry; the older
+`daggerconnect` selection ID is accepted as an alias of `dagger-free`.
 After a successful interactive installation, BackPack opens its menu.
 On Debian and Ubuntu, the installer installs missing source build dependencies, including the libpcap development headers.
 If you are already root, use `BP_BUILD_FROM_SOURCE=1 bash install.sh` inside the checkout.
