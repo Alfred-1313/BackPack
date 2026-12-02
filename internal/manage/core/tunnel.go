@@ -43,7 +43,7 @@ func (t Tunnel) IsDagger() bool { return strings.HasPrefix(t.Transport, "dagger/
 
 // UsesExternalHelper is true when the data plane has its own health and counters.
 func (t Tunnel) UsesExternalHelper() bool {
-	return strings.HasPrefix(t.Transport, "pahlavi/") || t.IsDagger() || strings.HasPrefix(t.Transport, "backhaul/") || strings.HasPrefix(t.Transport, "pengu/")
+	return strings.HasPrefix(t.Transport, "paqet/") || strings.HasPrefix(t.Transport, "pahlavi/") || t.IsDagger() || strings.HasPrefix(t.Transport, "backhaul/") || strings.HasPrefix(t.Transport, "pengu/")
 }
 
 // List scans the config directory and returns all tunnels, sorted by name.
@@ -72,6 +72,16 @@ func List() []Tunnel {
 func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 	t := Tunnel{Name: name, Service: app.ServiceName(name)}
 	switch {
+	case cfg.Paqet.Present():
+		c := cfg.Paqet
+		t.Role, t.Transport = "server", "paqet/kcp"
+		t.Addr = net.JoinHostPort(c.KharejHost, strconv.Itoa(int(c.Port)))
+		if c.Side == "iran" {
+			t.Ports = c.Ports
+		} else {
+			t.Role = "client"
+			t.Addr = net.JoinHostPort(c.IranHost, strconv.Itoa(int(c.Port)))
+		}
 	case cfg.Pahlavi.Present():
 		c := cfg.Pahlavi
 		t.Role, t.Transport = c.Role, "pahlavi/tcp"

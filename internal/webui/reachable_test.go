@@ -30,10 +30,10 @@ import (
 
 var (
 	jsExport = regexp.MustCompile(`(?m)^export const (\w+)\s*=`)
-	// A call, through the namespace import the views use (`api.foo(`) or
-	// bare after a named import.
+	// Calls and callback references through the namespace import. A core's
+	// update/status functions are passed to the shared update dialog.
 	callOf = func(name string) *regexp.Regexp {
-		return regexp.MustCompile(`\b(api\.)?` + regexp.QuoteMeta(name) + `\s*\(`)
+		return regexp.MustCompile(`\bapi\.` + regexp.QuoteMeta(name) + `\b|\b` + regexp.QuoteMeta(name) + `\s*\(`)
 	}
 )
 

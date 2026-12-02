@@ -22,6 +22,7 @@ import (
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/pahlavi"
+	"github.com/backpack/backpack/internal/paqetcore"
 )
 
 const ctGostDirect = gostdirect.ModeV3
@@ -47,6 +48,7 @@ const ctStoppedCleanupLimit = 15 * time.Second
 
 func ctExtraCases() []*connTestCase {
 	cases := make([]*connTestCase, 0, len(omni.Options())+5)
+	cases = append(cases, &connTestCase{kind: "direct", tr: paqetcore.Transport, extra: true})
 	cases = append(cases, &connTestCase{kind: "reverse", tr: pahlavi.Transport, extra: true})
 	cases = append(cases,
 		&connTestCase{kind: matrix.Direct, tr: matrix.DirectID, extra: true},
@@ -256,6 +258,9 @@ func (w *ctExtraWorker) perform(ctx context.Context, link ConnTestLink, job ctEx
 	}
 	switch job.Action {
 	case "port":
+		if job.Mode == paqetcore.Transport {
+			return w.ports.take(job.Mode)
+		}
 		if _, _, ok := ctPenguMode(job.Mode); ok {
 			return w.ports.take(job.Mode)
 		}
@@ -308,6 +313,9 @@ func (w *ctExtraWorker) perform(ctx context.Context, link ConnTestLink, job ctEx
 }
 
 func (w *ctExtraInstance) join(ctx context.Context, link ConnTestLink, job ctExtraJob) error {
+	if job.Mode == paqetcore.Transport {
+		return w.joinPaqet(ctx, link, job)
+	}
 	if job.Mode == pahlavi.Transport {
 		return w.joinPahlavi(ctx, link, job)
 	}
@@ -387,7 +395,7 @@ func ctStartExtraWorker(ctx context.Context, link ConnTestLink, out io.Writer, d
 	}
 	// Install once before announcing readiness, outside individual TUN startup
 	// deadlines. A failed core stays cached and is reported by its own rows.
-	for _, id := range []string{"easy-mesh", "matrix", "gost-2", "gost-3", "backhaul", "pengutunnel", "dagger-free"} {
+	for _, id := range []string{"paqet", "easy-mesh", "matrix", "gost-2", "gost-3", "backhaul", "pengutunnel", "dagger-free"} {
 		if version := link.CoreVersions[id]; version != "" {
 			fmt.Fprintf(out, "Preparing %s core %s...\n", id, version)
 			if err := cores.prepareCore(ctx, id, link.CoreVersions); err != nil {
@@ -536,6 +544,9 @@ func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode str
 	ctrl.mu.Unlock()
 	if !ready {
 		return errors.New("Kharej did not enable the transport-test control channel; update both servers")
+	}
+	if mode == paqetcore.Transport {
+		return s.setupPaqet(ctx, c)
 	}
 	if mode == pahlavi.Transport {
 		return s.setupPahlavi(ctx, c)

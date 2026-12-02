@@ -21,6 +21,7 @@ import (
 	"github.com/backpack/backpack/internal/nativebackhaul"
 	"github.com/backpack/backpack/internal/optimize"
 	"github.com/backpack/backpack/internal/pahlavi"
+	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/utils/network"
 )
@@ -370,6 +371,16 @@ func tunnelChecksFor(t core.Tunnel, pairs [][2]string) []Check {
 		return append(out, nativeConfigCheck(g, cfg.Backhaul))
 	}
 
+	if strings.HasPrefix(t.Transport, "paqet/") {
+		cfg, err := core.LoadTunnelConfig(t.Name)
+		if err == nil {
+			err = paqetcore.Validate(cfg.Paqet)
+		}
+		if err != nil {
+			return append(out, Check{Group: g, Name: "Config", Level: CheckFail, Detail: err.Error()})
+		}
+		return append(out, Check{Group: g, Name: "Config", Level: CheckOK, Detail: "Original Paqet core; direct KCP over raw TCP"})
+	}
 	if strings.HasPrefix(t.Transport, "pahlavi/") {
 		cfg, err := core.LoadTunnelConfig(t.Name)
 		if err == nil {

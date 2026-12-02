@@ -150,6 +150,9 @@ func removalSide(role string) string {
 func peerRemovalIdentity(t Tunnel, cfg config.Config) (string, string) {
 	side := removalSide(t.Role)
 	switch {
+	case cfg.Paqet.Present():
+		c := cfg.Paqet
+		return removalFingerprint("paqet", c.Key, linkPort(c.Port)), c.Side
 	case cfg.Pahlavi.Present() && cfg.Pahlavi.Token != "":
 		c := cfg.Pahlavi
 		return removalFingerprint("pahlavi", c.Token, linkPort(c.Port), linkPort(c.SyncPort)), removalSide(c.Role)

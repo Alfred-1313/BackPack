@@ -35,6 +35,13 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 	acceptUDP := false
 	binds := make(map[helperBind]bool)
 	switch {
+	case cfg.Paqet.Present():
+		c := cfg.Paqet
+		if c.Side == "iran" {
+			rules, acceptUDP = c.Ports, c.AcceptUDP
+		} else {
+			control = ":" + linkPort(c.Port)
+		}
 	case cfg.Pahlavi.Present():
 		c := cfg.Pahlavi
 		if c.Role == "server" {

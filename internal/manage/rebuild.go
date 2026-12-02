@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
@@ -30,14 +31,15 @@ type PahlaviRebuild struct {
 
 // RebuildInfo supplies the common fields of the existing tunnel to Add Tunnel.
 type RebuildInfo struct {
-	Name      string          `json:"name"`
-	Revision  string          `json:"revision"`
-	Direction string          `json:"direction"`
-	Transport string          `json:"transport"`
-	Port      string          `json:"port,omitempty"`
-	Ports     []string        `json:"ports,omitempty"`
-	Preset    string          `json:"preset,omitempty"`
-	Pahlavi   *PahlaviRebuild `json:"pahlavi,omitempty"`
+	Name      string              `json:"name"`
+	Revision  string              `json:"revision"`
+	Direction string              `json:"direction"`
+	Transport string              `json:"transport"`
+	Port      string              `json:"port,omitempty"`
+	Ports     []string            `json:"ports,omitempty"`
+	Preset    string              `json:"preset,omitempty"`
+	Paqet     *config.PaqetConfig `json:"paqet,omitempty"`
+	Pahlavi   *PahlaviRebuild     `json:"pahlavi,omitempty"`
 }
 
 func ReadRebuild(name string) (RebuildInfo, error) {
@@ -69,6 +71,11 @@ func readRebuild(name string) (RebuildInfo, error) {
 		info := RebuildInfo{Name: name, Revision: helperEditRevision(string(raw)), Direction: "reverse",
 			Transport: strings.Replace(t.Transport, "/", "-", 1), Port: addrPort(t.Addr), Ports: t.Ports}
 		switch {
+		case cfg.Paqet.Present():
+			c := cfg.Paqet
+			c.Key = ""
+			info.Paqet = &c
+			info.Direction, info.Preset = "direct", c.Preset
 		case cfg.Pahlavi.Present():
 			info.Preset = cfg.Pahlavi.Preset
 			info.Pahlavi = &PahlaviRebuild{cfg.Pahlavi.SyncPort, cfg.Pahlavi.AutoSync, cfg.Pahlavi.Pool}

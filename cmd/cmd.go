@@ -16,6 +16,7 @@ import (
 	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/nativebackhaul"
 	"github.com/backpack/backpack/internal/pahlavi"
+	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/server"
 	"github.com/backpack/backpack/internal/udppadder"
@@ -107,6 +108,13 @@ func Run(configPath string, ctx context.Context) {
 		logger.Fatalf("%v", err)
 	}
 
+	if cfg.Paqet.Present() {
+		if err := paqetcore.Run(ctx, tunnelNameFromPath(configPath), cfg.Paqet); err != nil {
+			logger.Errorf("Paqet stopped: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if cfg.Pahlavi.Present() {
 		logger.Infof("starting Pahlavi %s tunnel %q", cfg.Pahlavi.Role, tunnelNameFromPath(configPath))
 		if err := pahlavi.Run(ctx, tunnelNameFromPath(configPath), cfg.Pahlavi); err != nil {

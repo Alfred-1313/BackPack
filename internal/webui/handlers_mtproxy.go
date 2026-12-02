@@ -39,7 +39,7 @@ type mtProxyPort struct {
 var mtProxyReverseCarriers = []string{
 	"tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "pck", "quic", "kcp", "gost", "anytls",
 	"native/xtcpmux", "native/xwsmux", "native/dagger-http", "native/dagger-https", "native/dagger-xhttp",
-	"backhaul/xtcpmux", "backhaul/xwsmux",
+	"backhaul/xtcpmux", "backhaul/xwsmux", "paqet/kcp",
 }
 
 func mtProxyEligible(t manage.Tunnel) bool {

@@ -1,11 +1,13 @@
 package manage
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 	"sync"
@@ -20,6 +22,7 @@ type helperPeerEdit struct {
 	Old     removalLink                `json:"old"`
 	Next    string                     `json:"next"`
 	Changes map[string]json.RawMessage `json:"changes"`
+	Resume  string                     `json:"resume,omitempty"`
 }
 
 type HelperEditResult struct {
@@ -48,6 +51,13 @@ func EditHelperTunnel(name string, edit HelperEdit) (HelperEditResult, error) {
 	}
 
 	var result HelperEditResult
+	resumeStop := func() {}
+	keepResume := false
+	defer func() {
+		if !keepResume {
+			resumeStop()
+		}
+	}()
 	if len(shared) > 0 {
 		old, side := peerRemovalIdentity(Tunnel{Name: name}, before)
 		if side == "iran" && old != "" {
@@ -55,13 +65,26 @@ func EditHelperTunnel(name string, edit HelperEdit) (HelperEditResult, error) {
 			if next == "" {
 				return HelperEditResult{}, errors.New("the new settings cannot identify this tunnel on Kharej")
 			}
-			data, err := json.Marshal(helperPeerEdit{Old: removalLink{Name: name, ID: old}, Next: next, Changes: shared})
+			paired := helperPeerEdit{Old: removalLink{Name: name, ID: old}, Next: next, Changes: shared}
+			// A direct KCP client can establish sessions with the old server
+			// while its peer is being edited. Restart the client after Kharej
+			// has applied the new settings, rather than waiting for stale SMUX
+			// sessions to expire. The existing pinned Setup channel acknowledges it.
+			if after.Paqet.Present() {
+				resume, stop, err := paqetEditResume(name, body, after.Paqet.IranHost, after.Paqet.KharejHost)
+				if err != nil {
+					return HelperEditResult{}, err
+				}
+				resumeStop = stop
+				paired.Resume = resume
+			}
+			data, err := json.Marshal(paired)
 			if err != nil {
 				return HelperEditResult{}, err
 			}
 			result.PeerToken = helperEditScheme + base64.RawURLEncoding.EncodeToString(data)
 			kind := "reverse"
-			if before.Pengu.Direction == "direct" || before.Backhaul.Mode == "tun-ipx" || before.Dagger.Flavor == "tun" {
+			if before.Paqet.Present() || before.Pengu.Direction == "direct" || before.Backhaul.Mode == "tun-ipx" || before.Dagger.Flavor == "tun" {
 				kind = "direct"
 			}
 			result.Setup = &SetupLinkInfo{Name: name, Kind: kind, For: "kharej",
@@ -71,7 +94,9 @@ func EditHelperTunnel(name string, edit HelperEdit) (HelperEditResult, error) {
 	if err := checkHelperEditPorts(before, after); err != nil {
 		return HelperEditResult{}, err
 	}
-	return result, writeHelperEdit(name, string(raw), body)
+	err = writeHelperEdit(name, string(raw), body)
+	keepResume = err == nil
+	return result, err
 }
 
 func ApplyHelperPeerEdit(raw, name string) (string, error) {
@@ -113,7 +138,47 @@ func ApplyHelperPeerEdit(raw, name string) (string, error) {
 	if err := checkHelperEditPorts(before, after); err != nil {
 		return "", err
 	}
-	return match.Name, writeHelperEdit(match.Name, string(beforeBody), body)
+	if edit.Resume != "" {
+		link, err := decodePeerJoin(edit.Resume)
+		host, _, _ := net.SplitHostPort(link.Addr)
+		if err != nil || !after.Paqet.Present() || link.Matrix || host != after.Paqet.IranHost {
+			return "", errors.New("invalid Paqet edit acknowledgement")
+		}
+	}
+	if err := writeHelperEdit(match.Name, string(beforeBody), body); err != nil {
+		return "", err
+	}
+	if edit.Resume != "" {
+		if _, err := fetchPeerJoin(edit.Resume); err != nil {
+			return "", fmt.Errorf("settings saved on Kharej; could not restart the Paqet client on Iran: %w", err)
+		}
+	}
+	return match.Name, nil
+}
+
+func paqetEditResume(name, body, host, peer string) (string, context.CancelFunc, error) {
+	lifetime, stop := context.WithCancel(context.Background())
+	info, err := beginPeerJoinAt(lifetime, host, name, "direct", func(_ context.Context, _, remote string) (peerJoinResult, error) {
+		if remote != peer {
+			return peerJoinResult{}, errors.New("this edit belongs to another Kharej")
+		}
+		current, err := os.ReadFile(app.ConfigPath(name))
+		if err != nil || helperEditRevision(string(current)) != helperEditRevision(body) {
+			return peerJoinResult{}, errors.New("Paqet changed after this edit was issued; reopen Edit")
+		}
+		return peerJoinResult{}, core.RestartService(app.ServiceName(name))
+	})
+	if err != nil {
+		stop()
+		return "", nil, err
+	}
+	// Apply has fixed command words followed by one single-quoted Setup token.
+	_, token, ok := strings.Cut(info.Apply, "'")
+	if !ok {
+		stop()
+		return "", nil, errors.New("missing Paqet edit acknowledgement")
+	}
+	return strings.TrimSuffix(token, "'"), stop, nil
 }
 
 func validHelperEditID(s string) bool {

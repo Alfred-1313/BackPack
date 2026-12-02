@@ -634,6 +634,7 @@ type ClientConfig struct {
 // Config represents the complete configuration, including both server and client settings.
 type Config struct {
 	Pahlavi PahlaviConfig `toml:"pahlavi"`
+	Paqet   PaqetConfig   `toml:"paqet"`
 	// Server is the reverse tunnel's Iran end: it listens for the client and
 	// exposes the forwarded ports. Present only in a configuration that asks for
 	// one; the three engines are mutually exclusive.

@@ -10,6 +10,7 @@ import (
 	"github.com/backpack/backpack/internal/nativebackhaul"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/pahlavi"
+	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 )
 
@@ -41,6 +42,10 @@ var setupPerformance = buildSetupPerformance()
 
 func buildSetupPerformance() map[string]SetupPerformance {
 	m := map[string]SetupPerformance{}
+	m[paqetcore.Transport] = performance("Parallel connections", 1, 3, 6, 1, 64)
+	p := m[paqetcore.Transport]
+	p.MTU = true
+	m[paqetcore.Transport] = p
 	m[pahlavi.Transport] = performance("Parallel connections", 64, 128, 256, 1, 2000)
 	for _, mode := range pengutunnel.Options() {
 		p := performance("Parallel connections", 1, 2, 4, 1, 32)
@@ -135,8 +140,12 @@ func setupTuningValue(id string, t SetupTuning) (int, error) {
 	if t.RestartSeconds != nil && (!options.Restart || *t.RestartSeconds < 1 || *t.RestartSeconds > 60) {
 		return 0, fmt.Errorf("restart delay must be supported by the transport and between 1 and 60 seconds")
 	}
-	if t.MTU != nil && (!options.MTU || *t.MTU < 576 || *t.MTU > 1400) {
-		return 0, fmt.Errorf("MTU must be supported by the transport and between 576 and 1400 bytes")
+	maxMTU := 1400
+	if id == paqetcore.Transport {
+		maxMTU = 1500
+	}
+	if t.MTU != nil && (!options.MTU || *t.MTU < 576 || *t.MTU > maxMTU) {
+		return 0, fmt.Errorf("MTU must be supported by the transport and between 576 and %d bytes", maxMTU)
 	}
 	return value, nil
 }

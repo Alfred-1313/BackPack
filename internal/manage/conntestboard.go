@@ -31,6 +31,7 @@ const ctBarSegments = 8
 
 // ctTransportNames are the names the menus use.
 var ctTransportNames = map[string]string{
+	"paqet-kcp":   "KCP",
 	"pahlavi-tcp": "TCP",
 	matrix.ID:     matrix.Label, matrix.DirectID: matrix.Label, matrix.ReverseID: matrix.Label,
 	"tcp": "TCP", "tcpmux": "TCP MUX", "stealth": "Stealth", "pck": "PCK",

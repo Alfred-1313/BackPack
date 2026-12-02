@@ -20,6 +20,7 @@ const gostNames = new Map([
 ]);
 
 export function transportDisplay(id, label) {
+  if (id === 'paqet-kcp' || id === 'paqet/kcp') return { name: 'KCP', source: 'Paqet' };
   if (id === 'pahlavi-tcp' || id === 'pahlavi/tcp') return { name: 'TCP', source: 'Pahlavi' };
   const pengu = id?.match(/^pengu(?:[-/])(?:(?:direct|reverse)-)?(tcpfwd|tls|xhttp|xhttps|num[123]|icmp|ipip|ospf|gre|ah|esp)$/);
   if (pengu) {

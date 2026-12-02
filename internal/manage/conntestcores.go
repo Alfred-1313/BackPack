@@ -13,6 +13,7 @@ import (
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/pahlavi"
+	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
@@ -25,6 +26,8 @@ import (
 // versions. Both ends use the selected release instead of a stale helper pin.
 func ctCoreID(tr string) string {
 	switch {
+	case tr == paqetcore.Transport:
+		return "paqet"
 	case tr == pahlavi.Transport:
 		return "pahlavi"
 	case tr == "naive" || tr == "anytls":
@@ -57,6 +60,11 @@ func ctCoreID(tr string) string {
 
 func ctInstalledTestCore(ctx context.Context, id string) string {
 	switch id {
+	case "paqet":
+		v, _, err := paqetcore.InstalledVersion()
+		if err == nil {
+			return v
+		}
 	case "pahlavi":
 		v, _, err := pahlavi.InstalledVersion()
 		if err == nil {
@@ -118,6 +126,11 @@ func ctInstalledTestCore(ctx context.Context, id string) string {
 func ctInstallTestCore(ctx context.Context, id, version string) error {
 	step := func(string) {}
 	switch id {
+	case "paqet":
+		if version != "" {
+			return paqetcore.InstallUpdate(ctx, version)
+		}
+		return paqetcore.Ensure(ctx)
 	case "pahlavi":
 		if version != "" {
 			return pahlavi.InstallUpdate(ctx, version)

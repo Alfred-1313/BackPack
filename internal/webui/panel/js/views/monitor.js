@@ -148,7 +148,7 @@ export function healthView(ctx) {
             selectableCoreDialog(core, ev.currentTarget.dataset.version, load);
           });
         }
-        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh', 'matrix', 'gost-2', 'gost-3', 'pahlavi']) {
+        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh', 'matrix', 'gost-2', 'gost-3', 'pahlavi', 'paqet']) {
           body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
         }
         /* The footer counted the preview's own example run. */
@@ -359,6 +359,7 @@ function releaseCoreDialog(reload, core) {
       restartNote: 'UDP Padder tunnels use this release the next time they start.',
       releases: api.udpPadderUpdateCheck, coreStatus: api.udpPadderCoreStatus, update: api.udpPadderCoreUpdate,
     },
+    paqet: {name: 'Paqet', source: 'Alfred-1313/Paqet-Tunnel-Manager', restartNote: 'Paqet tunnels use this release the next time they start.', releases: api.paqetUpdateCheck, coreStatus: api.paqetCoreStatus, update: api.paqetCoreUpdate},
     pahlavi: {versionLabel: pahlaviVersionLabel, name: 'Pahlavi', source: 'Alfred-1313/Pahlavi-tunnel', restartNote: 'Pahlavi tunnels use this release the next time they start.', releases: api.pahlaviUpdateCheck, coreStatus: api.pahlaviCoreStatus, update: api.pahlaviCoreUpdate},
     pengu: {
       name: 'PenguTunnel', source: 'Alfred-1313/PenguTunnel',

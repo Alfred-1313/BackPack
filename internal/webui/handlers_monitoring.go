@@ -21,6 +21,7 @@ import (
 	"github.com/backpack/backpack/internal/node"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/pahlavi"
+	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/tunhist"
@@ -87,6 +88,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			}
 			if engines[i].Name == easytier.Label && easytier.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "easy-mesh"
+			}
+			if engines[i].Name == paqetcore.Label {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "paqet"
 			}
 			if engines[i].Name == pahlavi.Label {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "pahlavi"
@@ -161,6 +165,11 @@ func relayEngineChecks(parent context.Context) []healthRow {
 		pah.Level, pah.Version, pah.Detail = "ok", version, source
 	}
 	checks = append(checks, pah)
+	pq := healthRow{Group: group, Name: paqetcore.Label, Level: "fail", Detail: "Paqet core not installed", GitHubRepository: paqetcore.Repository}
+	if version, source, err := paqetcore.InstalledVersion(); err == nil {
+		pq.Level, pq.Version, pq.Detail = "ok", version, source
+	}
+	checks = append(checks, pq)
 	padding := healthRow{Group: group, Name: udppadder.Label, Level: "fail", Detail: "Verified UDP Padder binaries missing"}
 	if version, source, err := udppadder.InstalledVersion(); err == nil {
 		padding.Level, padding.Version, padding.Detail = "ok", version, source

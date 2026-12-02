@@ -82,6 +82,7 @@ export function addView(ctx, replaceName = '') {
           desc: 'Private mesh network. Needs root.' }],
       ]);
       const managedDirect = new Map([
+        ['paqet-kcp', {value: 'paqet-kcp', mode: 'paqet', label: 'KCP', paqet: true, port: true, secret: true, forward: true, udp: true, setupFamilies: ['ipv4']}],
         ...omniEntries('direct'),
         ...daggerEntries('direct'),
         ...penguEntries('direct'),
@@ -143,7 +144,7 @@ export function addView(ctx, replaceName = '') {
           ['stealth', 'naive', 'xhttp', 'reality'].includes(carrier) ? ['native', 'web'] : [];
       }
       function paintMTProxyOptional() {
-        const modes = mtProxyModes();
+        const modes = directSetup()?.paqet ? ['native', 'web'] : mtProxyModes();
         mtMode.disabled = !modes.length;
         for (const option of mtMode.options) option.disabled = !!option.value && !modes.includes(option.value);
         if (mtMode.value && !modes.includes(mtMode.value)) mtMode.value = '';
@@ -245,6 +246,7 @@ export function addView(ctx, replaceName = '') {
       const routedGRE = () => greSelected() && chosen.carrier !== 'gretap';
       const setupProfile = () => opts.setupPerformance?.[chosen.direction === 'direct' ? chosen.carrier : chosen.transport];
       const setupChoices = new Map();
+      let paqetFields;
       let setupGroups, lastSetupProfile, daggerFields, penguFields, pahlaviGroup, pahlaviSync, pahlaviAuto;
       const addressChoice = el('select', { id: 'setupAddressFamily' }, [
         el('option', { value: 'ipv4', text: 'IPv4', selected: true }),
@@ -1493,6 +1495,52 @@ export function addView(ctx, replaceName = '') {
         return { row, title, input };
       }
 
+      function addPaqetFields(details, performance) {
+        const select = (id, label, values, current) => {
+          const input = el('select', {id}, values.map(value => el('option', {value, text: value, selected: value === current})));
+          return {input, row: el('div', {class: 'f3'}, el('label', {for: id, text: label}), input)};
+        };
+        const mode = select('paqetKCPMode', 'KCP mode', ['normal', 'fast', 'fast2', 'fast3', 'manual'], 'fast');
+        const cipher = select('paqetCipher', 'Encryption', ['aes-128-gcm', 'aes', 'aes-128', 'aes-192', 'salsa20', 'sm4', 'blowfish', 'twofish', 'xor', 'none', 'null'], 'aes');
+        const options = new Map();
+        const number = (key, label, max) => {
+          const field = tuningField('paqet_' + key, label);
+          field.input.min = 0; field.input.max = max; field.input.placeholder = 'Core default';
+          options.set(key, field); return field.row;
+        };
+        const buffers = ['pcapSockbuf', 'tcpbuf', 'udpbuf'].map((key, index) => number(key,
+          ['PCAP socket buffer (bytes)', 'TCP buffer (bytes)', 'UDP buffer (bytes)'][index], 268435456));
+        const manualRows = [['nodelay', 'No delay', 1], ['interval', 'Interval (ms)', 5000],
+          ['resend', 'Fast resend', 10], ['nocongestion', 'Disable congestion control', 1],
+          ['rcvwnd', 'Receive window (packets)', 65536], ['sndwnd', 'Send window (packets)', 65536],
+          ['smuxbuf', 'SMUX buffer (bytes)', 268435456], ['streambuf', 'Stream buffer (bytes)', 268435456],
+          ['dshard', 'FEC data shards', 128], ['pshard', 'FEC parity shards', 128]].map(args => number(...args));
+        for (const [key, label] of [['wdelay', 'Delayed writes'], ['acknodelay', 'Immediate ACK']]) {
+          const field = select('paqet_' + key, label, ['', 'true', 'false'], '');
+          field.input.options[0].textContent = 'Core default'; options.set(key, field); manualRows.push(field.row);
+        }
+        const manual = tuningDrawer('Manual KCP settings', manualRows, 'core defaults');
+        const paint = () => { manual.hidden = mode.input.value !== 'manual'; };
+        mode.input.addEventListener('change', paint); paint();
+        const group = el('div', {class: 'grp3', hidden: true}, [
+          el('div', {class: 'gl3', text: 'Paqet settings'}), el('div', {class: 'fgrid'}, mode.row, cipher.row),
+          el('div', {class: 'hint', text: 'Iran runs the original client; Kharej runs the original server. Interface, local IPv4 and gateway MAC are detected separately on each server.'}),
+        ]);
+        const advanced = el('div', {class: 'grp3', hidden: true}, tuningDrawer('Paqet buffers', buffers, 'core defaults'), manual);
+        details.append(group); performance.append(advanced);
+        return {group, mode: mode.input, cipher: cipher.input, options, paint,
+          payload() {
+            const result = {};
+            for (const [key, field] of options) {
+              if (mode.input.value !== 'manual' && !['pcapSockbuf', 'tcpbuf', 'udpbuf'].includes(key)) continue;
+              const value = field.input.value.trim(); if (!value) continue;
+              if (!field.input.checkValidity()) throw new Error('Check ' + field.row.querySelector('label').textContent + '.');
+              result[key] = field.input.tagName === 'SELECT' ? value === 'true' : Number(value);
+            }
+            return result;
+          }, advanced};
+      }
+
       function tuningDrawer(title, rows, note = '') {
         const header = el('button', { type: 'button', class: 'h4b', 'aria-expanded': 'false' }, [
           title, el('span', { class: 'drawcount', text: note }),
@@ -1604,6 +1652,15 @@ export function addView(ctx, replaceName = '') {
 
       function paintSetupTuning() {
         if (!setupGroups) return;
+        if (paqetFields) {
+          const active = !!directSetup()?.paqet;
+          paqetFields.group.hidden = paqetFields.advanced.hidden = !active;
+          if (active) {
+            directPeer.closest('.f3').hidden = true;
+            directPort.closest('.f3').querySelector('.hint').textContent = 'Enter the raw TCP port that Paqet listens on in Kharej.';
+            root.querySelectorAll('[name="localIp"], [name="peerIp"], [name="greKey"]').forEach(input => input.closest('.f3').hidden = true);
+          }
+        }
         if (pahlaviGroup) {
           const active = !!reverseSetup()?.pahlavi;
           pahlaviGroup.hidden = !active;
@@ -1642,7 +1699,7 @@ export function addView(ctx, replaceName = '') {
           lastSetupProfile = null;
           return;
         }
-        if (greSelected() || pairedDirect() || officialDagger() === 'tun' || directSetup()?.mode === 'matrix' || directSetup()?.pengu) {
+        if (greSelected() || pairedDirect() || officialDagger() === 'tun' || directSetup()?.mode === 'matrix' || directSetup()?.pengu || directSetup()?.paqet) {
           const standard = group.parentElement.querySelector('[data-mode="dir"]');
           if (standard) standard.hidden = true;
         }
@@ -1678,6 +1735,10 @@ export function addView(ctx, replaceName = '') {
         delay.row.hidden = !profile.restart;
         delay.input.placeholder = id?.startsWith('gost-direct') || id === 'omni-hysteria' ? '3' : '2';
         mtu.row.hidden = !profile.mtu;
+        const mtuParent = directSetup()?.paqet ? performanceFields : optionalFields;
+        if (mtu.row.parentElement !== mtuParent) mtuParent.append(mtu.row);
+        mtu.input.max = directSetup()?.paqet ? 1500 : 1400;
+        mtu.input.placeholder = directSetup()?.paqet ? '1350' : '1400';
       }
 
       function setupTuningPayload() {
@@ -1937,6 +1998,7 @@ export function addView(ctx, replaceName = '') {
         setupGroups = addSetupTuning(details.querySelector('#atok').closest('.fgrid'), perf, opt);
         daggerFields = addDaggerFields(details);
         penguFields = addPenguFields(details, opt);
+        paqetFields = addPaqetFields(details, perf);
         const sync = tuningField('pahlaviSyncPort', 'Sync port');
         pahlaviSync = sync.input;
         pahlaviSync.value = '7001';
@@ -2086,6 +2148,14 @@ export function addView(ctx, replaceName = '') {
         if (preset && !setupProfile()) {
           [...root.querySelectorAll('.rp')].find(b => inShape(b) &&
             (b.dataset.pre || b.querySelector('.key2')?.textContent) === preset)?.click();
+        }
+        if (replacement.paqet) {
+          const c = replacement.paqet;
+          setupChoices.set('paqet-kcp', preset === 'custom' ? 'turbo' : preset || 'turbo');
+          paqetFields.mode.value = c.Mode; paqetFields.cipher.value = c.Cipher;
+          for (const [key, field] of paqetFields.options) field.input.value = String(c.options?.[key] ?? '');
+          setupGroups.value.input.value = c.Connections; setupGroups.mtu.input.value = c.MTU;
+          paqetFields.paint(); paintSetupTuning();
         }
         if (replacement.pahlavi) {
           setupChoices.set('pahlavi-tcp', preset === 'custom' ? 'turbo' : preset || 'turbo');
@@ -2302,6 +2372,13 @@ export function addView(ctx, replaceName = '') {
         const dagger = officialDagger();
         const setupFamily = addressChoice.value;
         const pengu = penguSetup();
+        if (directSetup()?.paqet) {
+          const port = String(payload.tunnelPort || '');
+          if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error('Enter a Paqet tunnel port from 1 to 65535.');
+          return createDestination('paqet', {name: payload.name, port: Number(port), secret: payload.token || '',
+            ports: payload.ports || '', acceptUdp: !!payload.routedAcceptUdp, setupFamily, tuning,
+            mode: paqetFields.mode.value, cipher: paqetFields.cipher.value, options: paqetFields.payload()}, api.paqetCreate, r => r.setup);
+        }
         if (setup?.pahlavi) {
           if (mtMode.value && mtEntry.value !== mtExit.value) throw new Error('Pahlavi requires the same MTProxy port on Iran and Kharej.');
           if (!pahlaviSync.checkValidity()) throw new Error('Enter a sync port from 1 to 65535.');

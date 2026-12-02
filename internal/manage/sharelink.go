@@ -120,6 +120,7 @@ type ShareLink struct {
 	WaterWallWorkers  int    `json:"www,omitempty"`
 
 	// Imported transports' extra peer settings.
+	PaqetOptions    string `json:"pqo,omitempty"`
 	PeerHost        string `json:"ph,omitempty"`
 	IranIPv6        string `json:"i6,omitempty"`
 	DaggerCipher    string `json:"dci,omitempty"`
@@ -722,6 +723,11 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 	l := ShareLink{Name: name, Host: strings.TrimSpace(host)}
 
 	switch {
+	case cfg.Paqet.Present():
+		if cfg.Paqet.Side != "iran" {
+			return "", fmt.Errorf("generate the Paqet Setup link on Iran")
+		}
+		return paqetShare(name, cfg.Paqet).Encode()
 	case cfg.Pahlavi.Present():
 		if cfg.Pahlavi.Role != "server" {
 			return "", fmt.Errorf("generate the Pahlavi setup link on Iran")

@@ -44,6 +44,8 @@ func mtProxyForwardBody(raw []byte, t Tunnel, rule string, remove bool) (string,
 	switch {
 	case t.Role == "iran":
 		table, ports = "l3", cfg.L3.Ports
+	case t.Role == "server" && cfg.Paqet.Present():
+		table, ports = "paqet", cfg.Paqet.Ports
 	case t.Role == "server" && cfg.Pahlavi.Present():
 		table, ports = "pahlavi", cfg.Pahlavi.Ports
 	case t.Role == "server" && cfg.Backhaul.Present():

@@ -168,6 +168,7 @@ The `tutorial/` directory explains how to actually build a tunnel, step by step,
 
 * [TCP](tutorial/tcp.md)
 * [TCP / Pahlavi](tutorial/pahlavi.md)
+* [KCP / Paqet](docs/paqet.md)
 * [TCP Mux](tutorial/tcp-mux.md)
 * [TCP + Stealth](tutorial/tcp-stealth.md)
 * [TCP + PCK](tutorial/tcp-pck.md)

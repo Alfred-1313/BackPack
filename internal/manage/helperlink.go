@@ -65,7 +65,7 @@ func daggerShare(name string, c config.DaggerConfig) ShareLink {
 }
 
 func importedLink(tr string) bool {
-	return tr == pahlavi.Transport || strings.HasPrefix(tr, pengutunnel.Prefix) || strings.HasPrefix(tr, "native-") || strings.HasPrefix(tr, "backhaul-") || strings.HasPrefix(tr, "dagger-")
+	return tr == "paqet-kcp" || tr == pahlavi.Transport || strings.HasPrefix(tr, pengutunnel.Prefix) || strings.HasPrefix(tr, "native-") || strings.HasPrefix(tr, "backhaul-") || strings.HasPrefix(tr, "dagger-")
 }
 
 func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
@@ -95,6 +95,13 @@ func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 	defer cancel()
+	if l.Tr == "paqet-kcp" {
+		c, err := paqetPeer(l, uint16(port))
+		if err != nil {
+			return LinkApplied{}, err
+		}
+		return applyPaqetPeer(ctx, l.Name, c)
+	}
 	if l.Tr == pahlavi.Transport {
 		return applyPahlaviPeer(ctx, l.Name, pahlaviPeer(l, uint16(port)))
 	}

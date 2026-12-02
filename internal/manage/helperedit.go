@@ -22,6 +22,7 @@ import (
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/nativebackhaul"
 	"github.com/backpack/backpack/internal/pahlavi"
+	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 )
 
@@ -92,6 +93,20 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 	}
 
 	switch {
+	case cfg.Paqet.Present():
+		c := cfg.Paqet
+		s.Family, s.Transport = "Paqet", "KCP"
+		number("port", "Tunnel port", connection, int(c.Port), 1, 65535, true)
+		preset(c.Preset)
+		number("connections", "Parallel connections", tune, c.Connections, 1, 64, true)
+		number("mtu", "MTU (bytes)", tune, c.MTU, 576, 1500, true)
+		choice("mode", "KCP mode", tune, c.Mode, true, "normal", "fast", "fast2", "fast3", "manual")
+		choice("cipher", "Encryption", carrier, c.Cipher, true, "aes-128-gcm", "aes", "aes-128", "aes-192", "salsa20", "sm4", "blowfish", "twofish", "xor", "none", "null")
+		if c.Side == "iran" {
+			forwards(strings.Join(c.Ports, ", "))
+			add("accept_udp", "Carry UDP as well as TCP", ports, "checkbox", c.AcceptUDP, false, 0, 0)
+		}
+		return "paqet", s
 	case cfg.Pahlavi.Present():
 		c := cfg.Pahlavi
 		s.Family, s.Transport = "Pahlavi", "TCP"
@@ -366,7 +381,9 @@ func applyHelperPreset(table string, settings map[string]any, preset string, cha
 	}
 	mode, _ := settings["mode"].(string)
 	key := "lanes"
-	if table == "pahlavi" {
+	if table == "paqet" {
+		key, mode = "connections", paqetcore.Transport
+	} else if table == "pahlavi" {
 		key, mode = "pool", pahlavi.Transport
 	} else if table == "pengu" {
 		key = "pool"
@@ -389,6 +406,8 @@ func applyHelperPreset(table string, settings map[string]any, preset string, cha
 
 func validateHelperEdit(name string, c config.Config) error {
 	switch {
+	case c.Paqet.Present():
+		return paqetcore.Validate(c.Paqet)
 	case c.Pahlavi.Present():
 		return pahlavi.Validate(c.Pahlavi)
 	case c.Matrix.Present():
