@@ -20,8 +20,15 @@ It reuses a clean checkout and creates a separate directory if
 curl -fsSLO https://raw.githubusercontent.com/Alfred-1313/BackPack/main/install-source.sh && BP_BUILD_FROM_SOURCE=1 bash install-source.sh
 ```
 
-When run in a terminal on a fresh online server, the installer lists the
-cores in one column with BackPack first. Enter `0` for BackPack alone or select
+In a terminal, the installer opens with **Install**, **Mirror**, and **DNS**.
+Install opens the core selector or the saved installation on a retry.
+**Mirror** ranks the supplied Ubuntu mirrors by package-index download speed
+and checks the selected source with APT before applying it. **DNS** shows the
+configured resolvers and ranks the supplied candidates by DNS response time.
+Review the proposed resolver list and confirm to apply it. Both tools save
+existing configuration files in `/root/BackPack/backups/network` before replacing them.
+
+The core selector lists BackPack first. Enter `0` for BackPack alone or select
 one or more optional core numbers separated by commas or spaces. BackPack is
 included automatically with any selection. Use the listed number for all
 supported cores. Invalid input returns to the selector. Ctrl+C stops the

@@ -1155,10 +1155,305 @@ install_helpers() {
 }
 
 # End optional protocol helpers.
+
+# Network setup uses the installer lock and runs before its install log opens.
+network_heading() {
+  if (( install_live )); then printf '\033[H\033[2J'; fi
+  install_line ''
+  install_line '  BackPack' "$install_title"
+  install_line "  $1" "$install_accent"
+  install_rule 52 "$install_muted"
+}
+
+network_probe_list() {
+  local probe="$1" stage="$2" candidate index=0 pid
+  shift 2
+  local -a workers=()
+  for candidate in "$@"; do
+    index=$((index + 1))
+    "$probe" "$candidate" "$stage" "$index" > "$stage/$index.result" &
+    workers+=("$!")
+    if (( ${#workers[@]} == 8 || index == $# )); then
+      for pid in "${workers[@]}"; do wait "$pid" || true; done
+      workers=()
+      if (( install_live )); then printf '\r  Checked %d / %d' "$index" "$#"; fi
+    fi
+  done
+  if (( install_live )); then printf '\n'; fi
+}
+
+replace_network_config() {
+  local target="$1" candidate="$2" staged
+  staged="$(mktemp -- "${target}.backpack.XXXXXX")" || return 1
+  if { [[ ! -e "$target" ]] || cp -p -- "$target" "$staged"; } &&
+     { [[ -e "$target" ]] || chmod 0644 -- "$staged"; } &&
+     cat -- "$candidate" > "$staged" && mv -fT -- "$staged" "$target"; then
+    return 0
+  fi
+  rm -f -- "$staged"
+  return 1
+}
+
+backup_network_config() {
+  local target="$1" backup
+  mkdir -p -m 0700 -- "$INSTALL_DIR/backups/network" || return 1
+  backup="$(mktemp -- "$INSTALL_DIR/backups/network/${target##*/}.XXXXXX")" || return 1
+  cp -- "$target" "$backup" || return 1
+  printf '%s\n' "$backup"
+}
+
+probe_ubuntu_mirror() {
+  local mirror="$1" stage="$2" index="$3" speed
+  speed="$(LC_ALL=C curl -fsSL --connect-timeout 4 --max-time 12 --max-filesize 4000000 \
+    -o "$stage/$index.release" -w '%{speed_download}' -- "${mirror%/}/dists/$VERSION_CODENAME/InRelease")" || return 1
+  [[ "$speed" =~ ^[0-9]+([.][0-9]+)?$ ]] || return 1
+  grep -qFx -- '-----BEGIN PGP SIGNED MESSAGE-----' "$stage/$index.release" || return 1
+  printf '%s %s\n' "$speed" "$mirror"
+}
+
+rewrite_ubuntu_mirror() {
+  local file="$1" new_url="$2" known="$3"
+  awk -v selected="$new_url" -v known="$known" '
+    BEGIN { n = split(known, candidates, " "); for (i = 1; i <= n; i++) { sub(/\/$/, "", candidates[i]); allowed[candidates[i]] = 1 } }
+    function replace_urls(line,    out, url, base) {
+      out = ""
+      while (match(line, /https?:\/\/[^[:blank:]#]+/)) {
+        out = out substr(line, 1, RSTART - 1)
+        url = substr(line, RSTART, RLENGTH); base = url; sub(/\/$/, "", base)
+        line = substr(line, RSTART + RLENGTH)
+        if (base in allowed || base ~ /^https?:\/\/(([a-zA-Z0-9-]+\.)?archive|security)\.ubuntu\.com\/ubuntu$/) {
+          url = selected; found = 1
+        }
+        out = out url
+      }
+      return out line
+    }
+    {
+      continuation = uri && $0 ~ /^[[:blank:]]+[^[:blank:]#]/ && $0 !~ /^[[:blank:]]+[[:alnum:]-]+:/
+      uri = ($0 ~ /^URIs:[[:blank:]]*/ || continuation)
+      if (uri || $0 ~ /^[[:blank:]]*deb(-src)?[[:blank:]]+/) {
+        comment = index($0, "#")
+        if (comment) print replace_urls(substr($0, 1, comment - 1)) substr($0, comment)
+        else print replace_urls($0)
+      } else print
+    }
+    END { if (!found) exit 1 }
+  ' "$file"
+}
+
+run_mirror_setup() (
+  local ID= VERSION_CODENAME= stage candidate sources selection speed url row backup index
+  local -a ranked=() mirrors=(
+    https://ubuntu.pishgaman.net/ubuntu http://mirror.aminidc.com/ubuntu https://ubuntu.pars.host
+    https://ir.ubuntu.sindad.cloud/ubuntu https://ubuntu.shatel.ir/ubuntu https://ubuntu.mobinhost.com/ubuntu
+    https://mirror.iranserver.com/ubuntu https://mirror.arvancloud.ir/ubuntu http://ir.archive.ubuntu.com/ubuntu
+    https://ubuntu.parsvds.com/ubuntu/
+  )
+  network_heading 'Mirror / Ubuntu APT'
+  if [[ -r /etc/os-release ]]; then . /etc/os-release; fi
+  if [[ "$ID" != ubuntu || ! "$VERSION_CODENAME" =~ ^[a-z]+$ || ( "$ARCH" != amd64 && "$ARCH" != 386 ) ]]; then
+    install_line '  These mirrors serve Ubuntu x86 packages.' "$install_warning"
+    return 1
+  fi
+  sources=/etc/apt/sources.list.d/ubuntu.sources
+  [[ -f "$sources" ]] || sources=/etc/apt/sources.list
+  if [[ ! -f "$sources" || -L "$sources" ]] || ! command -v curl >/dev/null; then
+    install_line '  Mirror setup requires curl and a standard Ubuntu sources file.' "$install_error"
+    return 1
+  fi
+  stage="$(mktemp -d)" || return 1
+  trap 'rm -rf -- "$stage"' EXIT
+  install_line "  Testing package indexes for $VERSION_CODENAME." "$install_muted"
+  network_probe_list probe_ubuntu_mirror "$stage" "${mirrors[@]}" 2>/dev/null
+  mapfile -t ranked < <(LC_ALL=C sort -k1,1nr -k2,2 "$stage"/*.result)
+  if (( ${#ranked[@]} == 0 )); then
+    install_line '  No mirror served a usable package index.' "$install_error"
+    return 1
+  fi
+  install_line ''
+  printf '  %-6s  %-12s  %s\n' 'OPTION' 'SPEED' 'MIRROR'
+  for index in "${!ranked[@]}"; do
+    read -r speed url <<< "${ranked[$index]}"
+    speed="$(LC_ALL=C awk -v bytes="$speed" 'BEGIN { printf "%.1f KiB/s", bytes / 1024 }')"
+    printf -v row '  %-6s  %-12s  %s' "[ $((index + 1)) ]" "$speed" "$url"
+    if (( index == 0 )); then install_line "$row" "$install_success"; else install_line "$row"; fi
+  done
+  while true; do
+    printf '\n  Select mirror [0 to go back]: '
+    IFS= read -r -u "$menu_input" selection || return 0
+    [[ "$selection" != 0 ]] || return 0
+    if [[ "$selection" =~ ^[1-9][0-9]?$ ]] && (( selection <= ${#ranked[@]} )); then break; fi
+    install_line '  Enter a mirror number from the table.' "$install_error"
+  done
+  read -r _ url <<< "${ranked[selection - 1]}"
+  candidate="$stage/${sources##*/}"
+  if ! rewrite_ubuntu_mirror "$sources" "$url" "${mirrors[*]}" > "$candidate"; then
+    install_line '  No Ubuntu archive entry could be updated in this file.' "$install_error"
+    return 1
+  fi
+  install_line "  Checking APT with $url" "$install_accent"
+  if ! apt-get -o "Dir::Etc::sourcelist=$candidate" -o 'Dir::Etc::sourceparts=-' \
+    -o 'APT::Get::List-Cleanup=0' -o 'APT::Update::Error-Mode=any' update; then
+    install_line '  APT could not validate the selected mirror.' "$install_error"
+    return 1
+  fi
+  backup="$(backup_network_config "$sources")" || return 1
+  replace_network_config "$sources" "$candidate" || return 1
+  install_line "  Mirror applied   $url" "$install_success"
+  install_line "  Backup           $backup" "$install_muted"
+)
+
+dns_query_time() {
+  local server="$1" name="$2"
+  LC_ALL=C dig -r ${server:+"@$server"} "$name" A +time=1 +tries=1 +noall +comments +answer +stats 2>/dev/null |
+    awk '/status: NOERROR,/ { ok = 1 } $4 == "A" && $5 ~ /^[0-9.]+$/ { answer = 1 }
+         /^;; Query time:/ && $4 ~ /^[0-9]+$/ { time = $4 }
+         END { if (ok && answer && time != "") print time; else exit 1 }'
+}
+
+probe_dns_resolver() {
+  local server="$1" first second
+  first="$(dns_query_time "$server" google.com.)" && second="$(dns_query_time "$server" github.com.)" || return 1
+  printf '%d %s\n' "$(( (first + second + 1) / 2 ))" "$server"
+}
+
+install_dns_selection() {
+  local mode="$1" target="$2" candidate="$3" backup= server
+  shift 3
+  if [[ "$mode" == resolved ]]; then
+    mkdir -p -- "${target%/*}" || return 1
+    { printf '[Resolve]\nDNS=\nDNS='; printf '%s ' "$@"; printf '\nDomains=~.\n'; } > "$candidate"
+  else
+    { for server in "$@"; do printf 'nameserver %s\n' "$server"; done
+      awk '$1 != "nameserver"' "$target"; } > "$candidate"
+  fi
+  [[ ! -L "$target" ]] || return 1
+  if [[ -f "$target" ]]; then backup="$(backup_network_config "$target")" || return 1; fi
+  replace_network_config "$target" "$candidate" || return 1
+  if { [[ "$mode" != resolved ]] || systemctl restart systemd-resolved; } && dns_query_time '' github.com. >/dev/null; then
+    install_line "  DNS applied    $*" "$install_success"
+    [[ -z "$backup" ]] || install_line "  Backup         $backup" "$install_muted"
+    return 0
+  fi
+  install_line '  Resolution failed after applying DNS. Restoring the previous settings.' "$install_error"
+  if [[ -n "$backup" ]]; then replace_network_config "$target" "$backup" || return 1
+  else rm -f -- "$target" || return 1
+  fi
+  if [[ "$mode" == resolved ]]; then systemctl restart systemd-resolved || return 1; fi
+  return 1
+}
+
+run_dns_setup() (
+  local resolv=/etc/resolv.conf target=/etc/resolv.conf mode=file stage count limit=3 choice server time index
+  local -a current=() servers=() ranked=() selected=()
+  network_heading 'DNS / Resolver selection'
+  if [[ -L "$resolv" && "$(readlink -f -- "$resolv")" == /run/systemd/resolve/* ]] &&
+      command -v resolvectl >/dev/null && systemctl is-active --quiet systemd-resolved; then
+    mode=resolved
+    target=/etc/systemd/resolved.conf.d/90-backpack-dns.conf
+    limit=5
+    mapfile -t current < <(resolvectl dns | awk -F ': ' 'NF>1 { n=split($2, entries, " "); for(i=1;i<=n;i++) if(entries[i] && !seen[entries[i]]++) print entries[i] }')
+  elif [[ -f "$resolv" && ! -L "$resolv" ]]; then
+    mapfile -t current < <(awk '$1 == "nameserver" && !seen[$2]++ { print $2 }' "$resolv")
+  else
+    install_line '  The system resolver uses an unsupported configuration manager.' "$install_error"
+    return 1
+  fi
+  install_line "  Configured resolvers   ${#current[@]}" "$install_title"
+  for server in "${current[@]}"; do install_line "    $server" "$install_muted"; done
+  while true; do
+    printf '\n  DNS servers to apply [1-%d, default 2, 0 to go back]: ' "$limit"
+    IFS= read -r -u "$menu_input" count || return 0
+    count=${count:-2}
+    [[ "$count" != 0 ]] || return 0
+    if [[ "$count" =~ ^[1-5]$ ]] && (( count <= limit )); then break; fi
+    install_line "  Enter a number from 1 to $limit." "$install_error"
+  done
+  if ! command -v dig >/dev/null; then
+    install_line '  Installing the DNS query tool (dnsutils).' "$install_accent"
+    if ! command -v apt-get >/dev/null || ! apt-get update || ! apt-get install -y --no-install-recommends dnsutils; then
+      install_line '  Install dig with your package manager to run the DNS test.' "$install_error"
+      return 1
+    fi
+  fi
+  # Unique resolver addresses supplied with dns.sh.
+  servers=(
+    217.218.155.155 185.20.163.4 78.157.42.101 31.24.234.37 2.189.44.44 185.20.163.2
+    194.60.210.66 217.218.127.127 2.188.21.130 31.24.200.4 2.185.239.138 5.145.112.39
+    85.185.85.6 217.219.132.88 178.22.122.100 194.36.174.1 185.53.143.3 80.191.209.105
+    78.157.42.100 213.176.123.5 185.55.226.26 185.161.112.38 194.225.152.10 2.188.21.131
+    2.188.21.132 10.202.10.10 37.156.145.21 37.156.145.229 46.224.1.42 80.191.40.41
+    81.91.144.116 91.245.229.1 91.99.101.12 92.119.56.162 185.47.48.26 185.51.200.2
+    185.51.200.10 185.51.200.50 185.55.225.25 185.97.117.187 185.113.59.253 185.161.112.33
+    185.161.112.34 185.187.84.15 185.231.182.126 194.225.62.80 194.225.73.141 194.225.152.12
+    185.105.239.2 185.105.239.3 185.118.144.130 185.128.240.10 185.208.174.4 185.208.174.5
+    194.36.174.161 185.187.54.24 185.213.10.174 185.192.112.15 185.192.112.16 185.234.28.25
+    193.151.136.5 193.151.136.6 185.47.49.34 185.210.240.10 185.210.240.11 8.8.8.8
+    8.8.4.4 1.1.1.1 1.0.0.1 9.9.9.9 149.112.112.112 208.67.222.222
+    208.67.220.220 185.228.168.9 185.228.169.9 76.76.2.0 76.76.10.0 94.140.14.14
+    94.140.15.15 45.90.28.0 45.90.30.0 64.6.64.6 64.6.65.6 8.26.56.26
+    8.20.247.20 77.88.8.8 77.88.8.1 1.1.1.2 1.0.0.2 9.9.9.11
+    149.112.112.11 185.228.168.168 185.228.169.168 94.140.14.15 94.140.15.16 45.90.28.10
+    45.90.30.10 76.76.2.1 76.76.10.1 74.82.42.42 192.71.245.208 89.233.43.71
+    193.138.218.74 91.239.100.100 89.233.43.90 37.235.1.174 37.235.1.177 156.154.70.1
+    156.154.71.1 176.103.130.130 176.103.130.131 94.130.180.225 94.130.180.226 94.130.180.227
+  )
+  stage="$(mktemp -d)" || return 1
+  trap 'rm -rf -- "$stage"' EXIT
+  install_line '  Testing real DNS replies for google.com and github.com.' "$install_muted"
+  network_probe_list probe_dns_resolver "$stage" "${servers[@]}"
+  mapfile -t ranked < <(LC_ALL=C sort -k1,1n -k2,2 "$stage"/*.result)
+  if (( ${#ranked[@]} == 0 )); then
+    install_line '  No resolver returned valid answers for both names.' "$install_error"
+    return 1
+  fi
+  if (( count > ${#ranked[@]} )); then
+    install_line "  Only ${#ranked[@]} resolvers passed. Showing the available selection." "$install_warning"
+    count=${#ranked[@]}
+  fi
+  install_line ''
+  install_line '  Fastest working resolvers' "$install_title"
+  for ((index = 0; index < count; index++)); do
+    read -r time server <<< "${ranked[$index]}"
+    selected+=("$server")
+    printf '    %-18s  %4d ms\n' "$server" "$time"
+  done
+  printf '\n  Apply this selection? [y/N]: '
+  IFS= read -r -u "$menu_input" choice || return 0
+  if [[ "$choice" == y || "$choice" == Y ]]; then install_dns_selection "$mode" "$target" "$stage/resolvers" "${selected[@]}"; fi
+)
+
+choose_installer_action() {
+  local input menu_input error=
+  [[ -n "${install_console:-}" && ! -v BP_HELPERS && ! -v BP_INSTALL_RESUME &&
+     "${BP_HELPERS_ONLY:-0}" != 1 && ${#BP_ARGS[@]} == 0 ]] || return 0
+  if ! { exec {menu_input}</dev/tty; } 2>/dev/null; then return 0; fi
+  while true; do
+    network_heading 'Server setup'
+    install_line '  [ 1 ]  Install   BackPack and optional cores' "$install_accent"
+    install_line '  [ 2 ]  Mirror    Ubuntu package sources'
+    install_line '  [ 3 ]  DNS       Fastest working resolvers'
+    install_rule 52 "$install_muted"
+    if [[ -n "$error" ]]; then install_line "  $error" "$install_error"
+    else install_line '  0 to exit' "$install_muted"; fi
+    printf '  Select an option: '
+    IFS= read -r -u "$menu_input" input || exit 0
+    case "$input" in
+      0) exit 0 ;;
+      1) exec {menu_input}<&-; return 0 ;;
+      2) run_mirror_setup || install_line '  Mirror setup did not complete.' "$install_error" ;;
+      3) run_dns_setup || install_line '  DNS setup did not complete.' "$install_error" ;;
+      *) error='Enter 1, 2, or 3.'; continue ;;
+    esac
+    error=
+    printf '\n  Press Enter to return: '
+    IFS= read -r -u "$menu_input" input || exit 0
+  done
+}
+
 helpers_validate || exit $?
 
 ASSET="backpack_linux_${ARCH}.tar.gz"
-mkdir -p /etc/backpack "$INSTALL_DIR/backups"
 
 if command -v flock >/dev/null; then
   # Hold the lock while workers run, including after an SSH session hangs up.
@@ -1173,6 +1468,8 @@ if command -v flock >/dev/null; then
   if (( ${#BP_ARGS[@]} == 0 )); then resume_dir="$INSTALL_DIR/.installer/pending"; fi
 fi
 
+choose_installer_action >&"${install_console:-1}"
+mkdir -p /etc/backpack "$INSTALL_DIR/backups"
 start_install_log
 trap 'finish_install "$?"' EXIT
 trap 'install_interrupt 130' HUP INT

@@ -196,9 +196,10 @@ esac
 		}
 		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 24 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
-		cmd.Stdin = strings.NewReader("wrong\n0\n")
+		cmd.Stdin = strings.NewReader("wrong\n1\nwrong\n0\n")
 		picker, err := cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(picker), "Invalid selection") ||
+			!strings.Contains(string(picker), "Enter 1, 2, or 3.") ||
 			!strings.Contains(string(picker), "Choose cores") || !strings.Contains(string(picker), "0/16 installed") ||
 			!strings.Contains(string(picker), "[ 1 ]") ||
 			!strings.Contains(string(picker), "Installation complete.") {
@@ -215,7 +216,7 @@ esac
 		}
 		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 24 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
-		cmd.Stdin = strings.NewReader("17\n0,9\n")
+		cmd.Stdin = strings.NewReader("1\n17\n0,9\n")
 		picker, err = cmd.CombinedOutput()
 		greenGOST := "\x1b[38;2;96;211;148m  [ 9 ]   GOST 3"
 		if err != nil || !strings.Contains(string(picker), "Select cores:") ||
@@ -347,7 +348,7 @@ esac
 					if tc.colorless {
 						cmd.Env = append(cmd.Env, "NO_COLOR=1")
 					}
-					cmd.Stdin = strings.NewReader(input)
+					cmd.Stdin = strings.NewReader("1\n" + input)
 					return cmd.CombinedOutput()
 				}
 				if tc.retry {
