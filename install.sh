@@ -70,6 +70,16 @@ declare -A report_names=(
   [dagger-free]='DaggerConnect Free' [pahlavi]=Pahlavi [paqet]=Paqet [pengutunnel]=PenguTunnel [udp-padder]='UDP Padder' [omni]=OmniTunnel [gost]='GOST 3' [gost-v2]='GOST 2' [xray]=Xray
   [sing-box]=sing-box [naive]=NaiveProxy [matrix]='Matrix (Tinc)' [easytier]='Easy-Mesh v2'
 )
+declare -A report_repositories=(
+  [backpack]=Alfred-1313/BackPack [backhaul]=Alfred-1313/Backhaul
+  [waterwall]=Alfred-1313/WaterWall [daggerconnect]=itsFLoKi/daggerConnect
+  [dagger-free]=Alfred-1313/DaggerConnect [pengutunnel]=Alfred-1313/PenguTunnel
+  [pahlavi]=Alfred-1313/Pahlavi-tunnel [paqet]=Alfred-1313/Paqet-Tunnel-Manager
+  [udp-padder]=Alfred-1313/UDP-Padder [omni]=Alfred-1313/OmniTunnel
+  [gost]=Alfred-1313/GOST-3 [gost-v2]=Alfred-1313/GOST-2
+  [xray]=XTLS/Xray-core [sing-box]=SagerNet/sing-box [naive]=klzgrad/naiveproxy
+  [matrix]=Alfred-1313/Matrix-Network [easytier]=Alfred-1313/Easy-Mesh
+)
 declare -A report_status=() report_detail=()
 install_log=/var/log/backpack/install.log
 log_temp=
@@ -82,6 +92,8 @@ install_picker_page=0
 install_picker_pages=1
 install_worker=
 install_component=
+install_step_file=
+install_activity=
 install_started=$SECONDS
 install_colors=0
 if [[ -t 1 ]]; then
@@ -91,6 +103,16 @@ if [[ -t 1 ]]; then
 fi
 # Keep the persistent transcript free of ANSI added by the installer.
 RED= WHITE= GRAY= NC=
+
+# Shared palette for the picker, progress board and installation results.
+install_bg='13;11;27'
+install_text='233;237;255'
+install_muted='167;172;204'
+install_accent='83;244;237'
+install_title='210;157;255'
+install_success='129;251;174'
+install_error='255;120;159'
+install_warning='255;213;133'
 
 start_install_log() {
   local dir="${install_log%/*}"
@@ -111,9 +133,9 @@ start_install_log() {
 }
 
 install_line() {
-  local text="$1" tone="${2:-226;229;233}"
+  local text="$1" tone="${2:-$install_text}"
   if (( install_colors )); then
-    printf '\033[48;2;16;18;21m\033[38;2;%sm%s\033[K\033[0m\n' "$tone" "$text"
+    printf '\033[48;2;%sm\033[38;2;%sm%s\033[K\033[0m\n' "$install_bg" "$tone" "$text"
   else
     printf '%s\n' "$text"
   fi
@@ -121,18 +143,18 @@ install_line() {
 
 install_tone() {
   case "$1" in
-    Installed|Ready|Present|'Built in') printf '78;154;6' ;;
-    Failed|Unusable) printf '204;0;0' ;;
-    Stopped) printf '196;160;0' ;;
-    Downloading|Installing|Building) printf '6;152;154' ;;
-    *) printf '226;229;233' ;;
+    Installed|Ready|Present|'Built in') printf '%s' "$install_success" ;;
+    Failed|Unusable) printf '%s' "$install_error" ;;
+    Stopped) printf '%s' "$install_warning" ;;
+    Downloading|Installing|Building|Dependencies|Toolchain|Verifying) printf '%s' "$install_accent" ;;
+    *) printf '%s' "$install_muted" ;;
   esac
 }
 
 install_rule() {
   local line
   printf -v line '%*s' "$1" ''
-  install_line "${line// /-}" '140;145;151'
+  install_line "${line// /-}" "$install_title"
 }
 
 install_counts() {
@@ -148,10 +170,39 @@ install_counts() {
   done
 }
 
+component_source() { printf 'https://github.com/%s' "${report_repositories[$1]}"; }
+
+# Workers report named phases to the parent. Raw APT/compiler output stays in
+# the full transcript instead of replacing the current core's source URL.
+install_step() {
+  local phase="$1" message="$2"
+  info "$message"
+  [[ -n "${install_step_file:-}" ]] || return 0
+  printf '%s\n%s\n' "$phase" "$message" > "$install_step_file.next"
+  mv -fT -- "$install_step_file.next" "$install_step_file"
+}
+
+read_install_step() {
+  [[ -n "$install_component" && -n "$install_step_file" && -f "$install_step_file" ]] || return 0
+  local phase message
+  { IFS= read -r phase && IFS= read -r message; } < "$install_step_file" || return 0
+  case "$phase" in
+    Downloading|Installing|Building|Dependencies|Toolchain|Verifying)
+      report_status[$install_component]="$phase"
+      install_activity="$message" ;;
+  esac
+}
+
+clear_install_step() {
+  [[ -z "$install_step_file" ]] || rm -f -- "$install_step_file" "$install_step_file.next"
+  install_step_file=
+}
+
 draw_install() {
   (( install_live )) || return 0
-  local height width tool row status detail elapsed=$((SECONDS - install_started))
-  local ready failed skipped shown=0 first=0 index=0 note=
+  read_install_step
+  local height width tool row status elapsed=$((SECONDS - install_started))
+  local ready failed skipped shown=0 first=0 index=0 marker
   read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
   if [[ ! "${width:-}" =~ ^[0-9]+$ || ! "${height:-}" =~ ^[0-9]+$ ]] ||
       (( width < 28 || height < 12 )); then
@@ -162,43 +213,47 @@ draw_install() {
     install_screen=1
   fi
   printf '\033[?25l' >&"$install_console"
-  if (( height - 9 < ${#report_order[@]} )); then
+  if (( height - 10 < ${#report_order[@]} )); then
     for tool in "${report_order[@]}"; do
       [[ "$tool" != "$install_component" ]] || break
       index=$((index + 1))
     done
-    first=$((index > (height - 9) / 2 ? index - (height - 9) / 2 : 0))
-    if (( first + height - 9 > ${#report_order[@]} )); then
-      first=$((${#report_order[@]} - (height - 9)))
+    first=$((index > (height - 10) / 2 ? index - (height - 10) / 2 : 0))
+    if (( first + height - 10 > ${#report_order[@]} )); then
+      first=$((${#report_order[@]} - (height - 10)))
     fi
   fi
   install_counts
   {
     printf '\033[H'
-    install_line '  BackPack / Installation' '255;255;255'
+    install_line '  BackPack / Installation' "$install_title"
     printf -v row '  Linux / %s  |  Elapsed %02d:%02d' "$ARCH" "$((elapsed / 60))" "$((elapsed % 60))"
     install_line "${row:0:width-1}"
-    row="  Ready $ready  |  Failed $failed  |  Skipped $skipped"
+    row="  Sequential  |  Ready $ready  |  Failed $failed  |  Skipped $skipped"
     install_line "${row:0:width-1}"
     install_rule "$((width - 1))"
-    printf -v row '  %-19s %-12s %s' 'COMPONENT' 'STATUS' 'DETAIL'
+    printf -v row '  %-19s %-12s %s' 'COMPONENT' 'STATUS' 'REPOSITORY'
     install_line "${row:0:width-1}"
     for tool in "${report_order[@]:first}"; do
       status="${report_status[$tool]:-Pending}"
-      detail="${report_detail[$tool]:-}"
-      printf -v row '  %-19s %-12s %s' "${report_names[$tool]}" "$status" "$detail"
+      marker=' '
+      [[ "$tool" != "$install_component" ]] || marker='>'
+      printf -v row '%s %-19s %-12s %s' "$marker" "${report_names[$tool]}" "$status" "${report_repositories[$tool]}"
       install_line "${row:0:width-1}" "$(install_tone "$status")"
       shown=$((shown + 1))
-      (( shown < height - 9 )) || break
+      (( shown < height - 10 )) || break
     done
     install_rule "$((width - 1))"
-    if [[ -s "$log_temp" ]]; then
-      note="$(tail -n 8 -- "$log_temp" | LC_ALL=C sed $'s/\x1b\\[[0-?]*[ -/]*[@-~]//g' | awk 'NF { last=$0 } END { print last }' | tr -d '[:cntrl:]' || true)"
+    if [[ "$install_component" == backpack ]] && (( release_is_local )); then
+      row="  Source: Local archive $ASSET"
+    else
+      row="  Source: ${install_component:+$(component_source "$install_component")}"
     fi
-    row="  ${note:-Preparing installation}"
+    install_line "${row:0:width-1}"
+    row="  ${install_activity:-Preparing installation}"
     install_line "${row:0:width-1}"
     row='  Ctrl+C to stop. Full output is saved in the installation log.'
-    install_line "${row:0:width-1}" '140;145;151'
+    install_line "${row:0:width-1}" "$install_muted"
     printf '\033[J'
   } >&"$install_console"
 }
@@ -210,16 +265,16 @@ print_install_report() {
   printf '\n'
   "$color" 'BackPack / Installation results'
   "$color" "Ready $ready  |  Failed $failed  |  Skipped $skipped"
-  printf '%-19s %-15s %s\n' 'COMPONENT' 'STATUS' 'DETAIL'
+  printf '%-19s %-15s %s\n' 'COMPONENT' 'STATUS' 'SOURCE / DETAIL'
   for tool in "${report_order[@]}"; do
     result="${report_status[$tool]:-Not run}"
-    printf -v row '%-19s %-15s %s' "${report_names[$tool]}" "$result" "${report_detail[$tool]:-}"
+    printf -v row '%-19s %-15s %s%s' "${report_names[$tool]}" "$result" "$(component_source "$tool")" "${report_detail[$tool]:+ · ${report_detail[$tool]}}"
     "$color" "$row" "$(install_tone "$result")"
   done
   case "$status" in
     0) "$color" 'Installation complete.' ;;
-    130|143) "$color" 'Installation stopped.' '196;160;0' ;;
-    *) "$color" "Installation finished with errors (exit $status)." '204;0;0' ;;
+    130|143) "$color" 'Installation stopped.' "$install_warning" ;;
+    *) "$color" "Installation finished with errors (exit $status)." "$install_error" ;;
   esac
   [[ -z "$log_temp" ]] || printf '\nInstallation log: %s\n' "$install_log"
 }
@@ -268,6 +323,7 @@ stop_install_worker() {
     wait "$install_worker" 2>/dev/null || true
     install_worker=
   fi
+  clear_install_step
 }
 
 install_interrupt() {
@@ -285,6 +341,9 @@ run_install_job() {
   install_component="$1"
   report_status[$1]="$2"
   shift 2
+  install_step_file="$(mktemp "$INSTALL_DIR/.install-step.XXXXXX")"
+  install_activity="Preparing ${report_names[$install_component]}"
+  info "${report_names[$install_component]} source: $(component_source "$install_component")"
   draw_install
   # A separate process group lets Ctrl+C stop the installer and every
   # downloader it owns without signalling the caller's terminal.
@@ -300,6 +359,13 @@ run_install_job() {
   fi
   install_job_status=0
   wait "$install_worker" || install_job_status=$?
+  read_install_step
+  clear_install_step
+  if (( install_job_status == 0 )); then
+    install_activity="Finished ${report_names[$install_component]}"
+  else
+    install_activity="${report_names[$install_component]} failed; see the installation log"
+  fi
   install_worker=
   install_component=
 }
@@ -403,7 +469,7 @@ helper_platform_supported() {
 }
 
 core_picker_option() {
-  local index="$1" tool label marker=
+  local index="$1" width="$2" tool label badge color="$install_accent"
   if (( index == 0 )); then
     label='BackPack only'
   elif (( index == ${#report_order[@]} )); then
@@ -411,20 +477,31 @@ core_picker_option() {
   else
     tool="${report_order[$index]}"
     label="${report_names[$tool]}"
-    if ! helper_platform_supported "$tool"; then marker='! '; fi
+    if ! helper_platform_supported "$tool"; then
+      label="$label !"
+      color="$install_muted"
+    fi
   fi
-  printf '%s[%2d]  %s' "$marker" "$index" "$label"
+  printf -v badge '[%02d]' "$index"
+  if (( index == ${#report_order[@]} )); then color="$install_title"; fi
+  if (( install_colors )); then
+    printf '\033[1;38;2;%sm%s\033[22;38;2;%sm' "$color" "$badge" "$install_text"
+  else
+    printf '%s' "$badge"
+  fi
+  printf '  %-*s' "$((width - 6))" "${label:0:width-6}"
 }
 
 draw_core_picker() {
-  local error="${1:-}" height width columns=1 cell_width rows capacity first last index column row option
+  local error="${1:-}" height width columns=1 cell_width rows capacity first last index column row
   read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
-  [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
+  [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 0 )) || width=80
   [[ "${height:-}" =~ ^[0-9]+$ ]] && (( height > 0 )) || height=24
   (( width <= 104 )) || width=104
   (( width < 96 )) || columns=3
   if (( width >= 64 && width < 96 )); then columns=2; fi
   cell_width=$(((width - 3) / columns))
+  (( cell_width >= 7 )) || cell_width=7
   rows=$((height - 13))
   (( rows > 0 )) || rows=1
   capacity=$((rows * columns))
@@ -444,29 +521,27 @@ draw_core_picker() {
   (( last <= ${#report_order[@]} )) || last=${#report_order[@]}
 
   install_line ''
-  install_line '  BackPack / Installation' '255;255;255'
-  row="  Choose cores  /  Linux $ARCH"
-  install_line "${row:0:width-1}" '6;152;154'
+  row='  BACKPACK  /  INSTALLATION'
+  install_line "${row:0:width-1}" "$install_title"
+  row="  Choose cores   /   Linux $ARCH"
+  install_line "${row:0:width-1}" "$install_accent"
   install_rule "$((width - 1))"
   row='  BackPack is included in every install.'
-  install_line "${row:0:width-1}" '140;145;151'
+  install_line "${row:0:width-1}" "$install_muted"
   install_line ''
   for (( index=first; index<last; )); do
     row='  '
     for (( column=0; column<columns && index<last; column++, index++ )); do
-      option="$(core_picker_option "$index")"
-      printf -v option '%-*s' "$cell_width" "${option:0:cell_width-1}"
-      row+="$option"
+      row+="$(core_picker_option "$index" "$cell_width")"
     done
     install_line "$row"
   done
   install_line ''
-  row="  $(core_picker_option 0)   $(core_picker_option "${#report_order[@]}")"
   if (( columns == 1 )); then
-    install_line "  $(core_picker_option 0)" '6;152;154'
-    install_line "  $(core_picker_option "${#report_order[@]}")" '6;152;154'
+    install_line "  $(core_picker_option 0 "$cell_width")"
+    install_line "  $(core_picker_option "${#report_order[@]}" "$cell_width")"
   else
-    install_line "${row:0:width-1}" '6;152;154'
+    install_line "  $(core_picker_option 0 "$cell_width")$(core_picker_option "${#report_order[@]}" "$cell_width")"
   fi
   if (( install_picker_pages > 1 )); then
     row="  Page $((install_picker_page + 1))/$install_picker_pages"
@@ -477,14 +552,14 @@ draw_core_picker() {
   else
     row='  NaiveProxy includes sing-box.'
   fi
-  install_line "${row:0:width-1}" '140;145;151'
+  install_line "${row:0:width-1}" "$install_muted"
   install_rule "$((width - 1))"
   if [[ -n "$error" ]]; then
     row="  $error"
-    install_line "${row:0:width-1}" '204;0;0'
+    install_line "${row:0:width-1}" "$install_error"
   else
     row='  Choose numbers, e.g. 1,3,5. Ctrl+C exits.'
-    install_line "${row:0:width-1}" '140;145;151'
+    install_line "${row:0:width-1}" "$install_muted"
   fi
   if (( install_screen )); then printf '\033[?25h'; fi
 }
@@ -528,7 +603,11 @@ pick_install_cores() {
   if ! { exec {menu_input}</dev/tty; } 2>/dev/null; then return 0; fi
   while true; do
     draw_core_picker "$error" >&"$install_console"
-    printf '  Select cores: ' >&"$install_console"
+    if (( install_colors )); then
+      printf '\033[1;38;2;%sm  > Select cores: \033[0m' "$install_accent" >&"$install_console"
+    else
+      printf '  > Select cores: ' >&"$install_console"
+    fi
     if ! IFS= read -r -u "$menu_input" input; then
       install_interrupt 130
     fi
@@ -647,8 +726,10 @@ install_helper() (
   trap 'rm -rf -- "$stage"' EXIT
   archive="$stage/archive"
   fetch "https://github.com/$helper_repo/releases/download/$helper_version/$helper_asset" "$archive" || exit 1
+  install_step Verifying "Verifying ${report_names[$helper_tool]} checksum"
   actual="$(helper_sha256 "$archive")"
   [[ "$actual" == "$helper_sha" ]] || { err "CHECKSUM MISMATCH for $helper_asset"; exit 1; }
+  install_step Installing "Installing ${report_names[$helper_tool]}"
   mkdir "$stage/payload" || exit 1
   case "$helper_kind" in
     raw) mv -- "$archive" "$stage/payload/$helper_exec" || exit 1 ;;
@@ -756,8 +837,11 @@ ensure_udp_padder_dependencies() {
 install_requested_helper() {
   local tool="$1"
   helper_platform_supported "$tool" || { err "${report_names[$tool]} is unsupported on $(uname -s)/$ARCH"; return 1; }
+  install_step Downloading "Downloading and installing ${report_names[$tool]}"
   if [[ "$tool" == udp-padder ]]; then
+    install_step Dependencies 'Preparing UDP Padder system packages from the OS repositories'
     ensure_udp_padder_dependencies || return 1
+    install_step Downloading 'Downloading and installing UDP Padder'
     "$BIN_PATH" udp-padder install
     return
   fi
@@ -943,6 +1027,7 @@ fetch() {
 verify_asset() {
   local file="$1" sums="$2"
   local expected actual
+  install_step Verifying 'Verifying the BackPack release checksum'
 
   expected="$(grep -E "[[:space:]]\\*?${ASSET}\$" "$sums" 2>/dev/null | awk '{print $1}' | head -1)"
   if [[ -z "$expected" ]]; then
@@ -1263,6 +1348,7 @@ ensure_source_dependencies() {
 
 install_backpack_binary() (
   local stage panel_active=0
+  install_step Installing 'Installing BackPack and updating the active web panel'
   stage="$(mktemp -d "${BIN_PATH%/*}/.backpack-install.XXXXXX")" || return 1
   trap 'rm -f -- "$stage/backpack" "$stage/previous"; rmdir -- "$stage"' EXIT
   install -m 0755 "$1" "$stage/backpack" || return 1
@@ -1290,7 +1376,9 @@ install_backpack_binary() (
 
 build_from_source() (
   cd "$SCRIPT_DIR"
+  install_step Dependencies 'Preparing source build packages from the OS repositories'
   ensure_source_dependencies || { err 'Could not install the source build dependencies.'; return 1; }
+  install_step Toolchain "Preparing the Go $GO_VERSION build toolchain"
   ensure_go
   local stage bundle=
   stage="$(mktemp -d "$INSTALL_DIR/.build.XXXXXX")" || return 1
@@ -1299,7 +1387,7 @@ build_from_source() (
   # Preserve an explicitly configured proxy, including its fallback policy.
   export GOPROXY="${GOPROXY:-https://proxy.golang.org|https://mirror-go.runflare.com|https://goproxy.cn|direct}"
   export GOSUMDB=off GOTOOLCHAIN=local
-  info "Building from source."
+  install_step Building 'Building BackPack from the main source checkout'
   if [[ "$ARCH" == amd64 || "$ARCH" == arm64 ]]; then
     if [[ "$ARCH" == amd64 ]] || { command -v cc >/dev/null && command -v python3 >/dev/null; }; then
       bundle="$SCRIPT_DIR/internal/omni/payload/bundle-$ARCH.tar.gz"
@@ -1374,6 +1462,7 @@ install_engine() (
 
   stage="$(mktemp -d "$INSTALL_DIR/.release.XXXXXX")" || return 1
   trap 'rm -rf -- "$stage"' EXIT
+  install_step Downloading 'Downloading the BackPack stable release from GitHub'
   if install_release "$stage"; then
     if install_binary_from_tar "$stage"; then
       info "Installed release binary -> ${BIN_PATH}"

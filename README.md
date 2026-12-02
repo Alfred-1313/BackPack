@@ -41,10 +41,10 @@
 
 ## 1. Install
 
-On both servers, clone the fork and build its `main` branch:
+On both servers, run as root to install the stable build from the fork's GitHub release:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Alfred-1313/BackPack/main/install-source.sh && bash install-source.sh
+curl -fsSLO https://raw.githubusercontent.com/Alfred-1313/BackPack/main/install.sh && bash install.sh
 ```
 
 Then:
@@ -53,7 +53,7 @@ Then:
 sudo backpack
 ```
 
-The installer builds the fork's checkout and opens the CLI. It installs missing build dependencies on Debian and Ubuntu.
+The installer downloads BackPack first, then installs the selected cores one at a time. The live table shows each core's GitHub repository and current stage, and opens the CLI when installation finishes.
 
 Supported release architectures currently include:
 

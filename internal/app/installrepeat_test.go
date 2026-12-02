@@ -50,7 +50,16 @@ case "$*" in
   -v) echo v2.0.11-test ;;
   'omni bundled'|*' supported') exit 0 ;;
   'gost-3 installed') [[ -f "$INSTALLED_CORE" ]] ;;
-  'gost-3 install') [[ ! -e "$INSTALLED_CORE" ]] && touch "$INSTALLED_CORE" ;;
+  'gost-2 installed') [[ -f "$SECOND_CORE" ]] ;;
+  'gost-3 install'|'gost-2 install')
+    mkdir "$CORE_LOCK" || exit 41
+    trap 'rmdir "$CORE_LOCK"' EXIT
+    printf 'start %s\n' "$1" >> "$CORE_EVENTS"
+    echo 'Get:25 http://example.invalid/ubuntu Packages [100 kB]'
+    sleep 0.1
+    if [[ "$1" == gost-3 ]]; then touch "$INSTALLED_CORE"; else touch "$SECOND_CORE"; fi
+    printf 'done %s\n' "$1" >> "$CORE_EVENTS" ;;
+  '') exit 0 ;;
   *' install') echo "Unexpected core install: $*" >&2; exit 40 ;;
   *) exit 1 ;;
 esac
@@ -91,6 +100,9 @@ esac
 		"PATH=" + binDir + ":" + os.Getenv("PATH"),
 		"HOME=" + dir,
 		"INSTALLED_CORE=" + filepath.Join(dir, "gost-installed"),
+		"SECOND_CORE=" + filepath.Join(dir, "gost2-installed"),
+		"CORE_LOCK=" + filepath.Join(dir, "core-lock"),
+		"CORE_EVENTS=" + filepath.Join(dir, "core-events"),
 		"TEST_ARCHIVE=" + archive,
 		"TEST_SUMS=" + sums,
 		"TEST_BINARY=" + binary,
@@ -127,6 +139,54 @@ esac
 	write(localSums, checksum, 0600)
 	run(localScript, "", true)
 	run(localScript, "", true)
+
+	if err := os.Remove(filepath.Join(dir, "gost-installed")); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(dir, "core-events"), "", 0600)
+	out := run(scriptPath, "gost,gost-v2", true)
+	if got, err := os.ReadFile(filepath.Join(dir, "core-events")); err != nil ||
+		string(got) != "start gost-3\ndone gost-3\nstart gost-2\ndone gost-2\n" {
+		t.Fatalf("core downloads must finish sequentially: %q, %v", got, err)
+	}
+	for _, repo := range []string{"https://github.com/Alfred-1313/GOST-3", "https://github.com/Alfred-1313/GOST-2"} {
+		if !strings.Contains(out, repo) {
+			t.Fatalf("download report did not name %s\n%s", repo, out)
+		}
+	}
+	if files, err := filepath.Glob(filepath.Join(installDir, ".install-step.*")); err != nil || len(files) != 0 {
+		t.Fatalf("installer left progress files: %v, %v", files, err)
+	}
+	if scriptTool, err := exec.LookPath("script"); err == nil {
+		for _, name := range []string{"gost-installed", "gost2-installed"} {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 30 cols 120; bash %q", scriptPath), "/dev/null")
+		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color", "BP_HELPERS=gost,gost-v2")
+		board, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("interactive installer failed: %v\n%s", err, board)
+		}
+		if !strings.Contains(string(board), "Source: https://github.com/Alfred-1313/") ||
+			!strings.Contains(string(board), "Sequential") || strings.Contains(string(board), "Get:25") {
+			t.Fatalf("interactive installer must show source and phase without raw APT rows\n%s", board)
+		}
+
+		if err := os.Remove(binary); err != nil {
+			t.Fatal(err)
+		}
+		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 24 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
+		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
+		cmd.Stdin = strings.NewReader("wrong\n0\n")
+		picker, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(picker), "Invalid selection") ||
+			!strings.Contains(string(picker), "\x1b[1;38;2;83;244;237m[01]") ||
+			!strings.Contains(string(picker), "Installation complete.") {
+			t.Fatalf("the colored picker should accept a valid choice after invalid input: %v\n%s", err, picker)
+		}
+	}
 
 	// An unchanged version string must not leave an active panel on the old
 	// inode after a reinstall. A failed restart must restore the working binary.

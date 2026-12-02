@@ -12,6 +12,7 @@ if ! command -v git >/dev/null 2>&1; then
     printf '%s\n' 'Install Git with your system package manager and rerun this command.' >&2
     exit 1
   fi
+  printf '%s\n' 'Preparing Git and CA certificates from the OS package repositories...'
   "${as_root[@]}" apt-get update
   "${as_root[@]}" apt-get install -y --no-install-recommends git ca-certificates
 fi

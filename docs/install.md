@@ -11,7 +11,7 @@ curl -fL https://raw.githubusercontent.com/Alfred-1313/BackPack/main/install.sh 
 
 The installer verifies the archive and installs libpcap if the binary requires it.
 
-To build the current `main` branch, run this command from your home directory.
+To deliberately build the current `main` branch, run this command from your home directory.
 It requires curl and installs Git on Debian or Ubuntu if Git is missing.
 It reuses a clean checkout and creates a separate directory if
 `backpack-source` already contains other files.
@@ -26,10 +26,11 @@ spaces. Enter `0` for BackPack alone, or use the listed number for all supported
 cores. Invalid input returns to the selector. Ctrl+C stops the installation.
 On smaller terminals, use the numbered Next and Back options to browse the list.
 
-The live board shows which component is downloading or building and which
-components succeeded, were skipped, or failed. A requested helper failure does
-not prevent the remaining helpers from being tried. The final report and
-download details are saved in the root-readable `/var/log/backpack/install.log`.
+The live board installs one component at a time and shows its GitHub repository,
+named dependency/build/download stage, and final result. `Get:` lines belong to
+OS package indexes or dependencies. If one requested core fails, installation
+continues with the next one. The full APT output and installation report are
+saved in `/var/log/backpack/install.log`.
 
 Set `BP_HELPERS` to a comma-separated list of optional core IDs. A repeat install
 keeps the installed cores and adds missing cores only when explicitly requested.
