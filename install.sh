@@ -86,6 +86,11 @@ install_log=/var/log/backpack/install.log
 log_temp=
 release_is_local=0
 install_live=0
+install_gum=0
+install_gum_screen=0
+install_border=-
+install_mark='*'
+install_cursor='>'
 install_frame=
 install_selected=0
 install_existing=0
@@ -104,19 +109,25 @@ if [[ -t 1 ]]; then
   if [[ "${TERM:-dumb}" != dumb ]]; then
     install_live=1
     [[ -n "${NO_COLOR:-}" ]] || install_colors=1
+    if command -v gum >/dev/null; then install_gum=1; fi
   fi
+fi
+if [[ "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" =~ [Uu][Tt][Ff]-?8 ]]; then
+  install_border='─'
+  install_mark='◆'
+  install_cursor='❯'
 fi
 # Keep the persistent transcript free of ANSI added by the installer.
 RED= WHITE= GRAY= NC=
 
 # Shared palette for the picker, progress board and installation results.
-install_text='226;229;233'
+install_text=
 install_muted='140;145;151'
 install_accent='0;175;255'
-install_title='255;255;255'
-install_success='78;154;6'
-install_error='204;0;0'
-install_warning='196;160;0'
+install_title="$install_accent"
+install_success='96;211;148'
+install_error='244;105;112'
+install_warning='214;164;60'
 
 start_install_log() {
   local dir="${install_log%/*}"
@@ -137,8 +148,8 @@ start_install_log() {
 }
 
 install_line() {
-  local text="$1" tone="${2:-$install_text}"
-  if (( install_colors )); then
+  local text="$1" tone="${2-$install_text}"
+  if (( install_colors )) && [[ -n "$tone" ]]; then
     printf '\033[38;2;%sm%s\033[K\033[0m\n' "$tone" "$text"
   elif (( install_live )); then
     printf '%s\033[K\n' "$text"
@@ -151,43 +162,141 @@ install_tone() {
   case "$1" in
     Installed|Ready|Present|'Built in') printf '%s' "$install_success" ;;
     Failed|Unusable) printf '%s' "$install_error" ;;
-    Stopped) printf '%s' "$install_warning" ;;
+    Stopped|Queued|Pending) printf '%s' "$install_warning" ;;
     Downloading|Installing|Building|Dependencies|Toolchain|Verifying) printf '%s' "$install_accent" ;;
     *) printf '%s' "$install_muted" ;;
   esac
 }
 
 install_rule() {
-  local line glyph="${3:--}"
+  local line
   printf -v line '%*s' "$1" ''
-  install_line "${line// /$glyph}" "${2:-$install_title}"
+  install_line "${line// /$install_border}" "${2:-$install_title}"
 }
 
 install_heading() {
-  local title="$1" width="$2" columns border='=' mark='*'
+  local title="$1" width="$2" columns
   read -r _ columns < <(stty size </dev/tty 2>/dev/null) || true
   if [[ "${columns:-}" =~ ^[0-9]+$ ]] && (( columns > 4 && width > columns - 2 )); then
     width=$((columns - 2))
   fi
-  if [[ "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" =~ [Uu][Tt][Ff]-?8 ]]; then
-    border='━'
-    mark='◆'
-  fi
   install_line ''
-  install_rule "$width" "$install_accent" "$border"
-  install_line "  $mark  BACKPACK" "$install_title"
-  install_line "     $title" "$install_muted"
-  install_rule "$width" "$install_accent" "$border"
+  install_rule "$width" "$install_accent"
+  install_line "  $install_mark  BACKPACK" "$install_accent"
+  install_line "     ${title:0:width-5}" "$install_title"
+  install_rule "$width" "$install_muted"
 }
 
 install_prompt() {
-  local arrow='>'
-  if [[ "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" =~ [Uu][Tt][Ff]-?8 ]]; then arrow='❯'; fi
   if (( install_colors )); then
-    printf '  \033[1;36m%s\033[0m %s ' "$arrow" "$1"
+    printf '  \033[1;36m%s\033[0m %s ' "$install_cursor" "$1"
   else
-    printf '  %s %s ' "$arrow" "$1"
+    printf '  %s %s ' "$install_cursor" "$1"
   fi
+}
+
+install_keys() {
+  (( install_live )) || return 0
+  local columns keys="  Up/Down move  |  Enter select  |  Esc ${1:-back}"
+  [[ "$install_border" == '-' ]] || keys="${keys/Up\/Down/↑ ↓}"
+  (( ! install_gum )) || keys+='  |  G Gum'
+  read -r _ columns < <(stty size </dev/tty 2>/dev/null) || true
+  if [[ "${columns:-}" =~ ^[1-9][0-9]*$ ]] && (( columns <= ${#keys} )); then
+    keys="  Up/Down  Enter  Esc"
+    [[ "$install_border" == '-' ]] || keys="${keys/Up\/Down/↑ ↓}"
+    (( ! install_gum )) || keys+='  G'
+    keys="${keys:0:columns-1}"
+  fi
+  install_line "$keys" "$install_muted"
+}
+
+# Options are trusted "value|label" pairs. Numeric entry still uses the
+# caller's validation, including comma-separated core selections.
+read_install_choice() {
+  local fd="$1" destination="$2" prompt="$3" back="$4"
+  shift 4
+  if (( ! install_live )); then
+    install_prompt "$prompt"
+    IFS= read -r -u "$fd" "$destination"
+    return $?
+  fi
+  local key part typed= row shown option index=-1 columns result gum_status choice_count=$#
+  local -a options=("$@") gum_options=()
+  read -r _ columns < <(stty size <&"$fd" 2>/dev/null) || true
+  [[ "${columns:-}" =~ ^[0-9]+$ ]] && (( columns > 8 )) || columns=80
+  while true; do
+    if (( index >= 0 )); then
+      option="${options[index]}"
+      row="[ ${option%%|*} ]  ${option#*|}"
+    else
+      row="$prompt${typed:+ }$typed"
+      if [[ -n "$typed" ]] && (( ${#row} > columns - 6 )); then row="$typed"; fi
+    fi
+    shown="${row:0:columns-6}"
+    printf '\r\033[2K'
+    install_prompt "$shown"
+    if ! IFS= read -rsn 1 -u "$fd" key; then
+      printf '\n'
+      return 1
+    fi
+    case "$key" in
+      '') printf '\n'; break ;;
+      $'\e')
+        if ! IFS= read -rsn 1 -t 0.15 -u "$fd" part; then
+          typed="$back" index=-1
+          printf '\n'
+          break
+        fi
+        [[ "$part" == '[' || "$part" == O ]] || continue
+        # Consume the complete CSI sequence, including modifiers.
+        for (( result=0; result<16; result++ )); do
+          IFS= read -rsn 1 -t 0.05 -u "$fd" part || break
+          [[ "$part" != [@-~] ]] || break
+        done
+        case "$part" in
+          A|Z) key=up ;;
+          B) key=down ;;
+          H) key=first ;;
+          F) key=last ;;
+          *) continue ;;
+        esac ;;
+      $'\t')
+        if [[ -n "$typed" ]]; then typed+=' '; continue; fi
+        key=down ;;
+      $'\177'|$'\b') typed="${typed%?}" index=-1; continue ;;
+      $'\025') typed= index=-1; continue ;;
+      $'\004') printf '\n'; return 1 ;;
+      g|G)
+        if (( install_gum && choice_count > 1 )) && [[ -z "$typed" ]]; then
+          if (( ${#gum_options[@]} == 0 )); then
+            for option in "${options[@]}"; do gum_options+=("[ ${option%%|*} ]  ${option#*|}"); done
+          fi
+          install_gum_screen=1
+          printf '\033[?1049h\033[H'
+          gum_status=0
+          result="$(gum choose --header="$prompt" --height=8 --cursor="$install_cursor " \
+            --cursor.foreground=39 --header.foreground=39 --item.foreground='' -- "${gum_options[@]}" <&"$fd")" || gum_status=$?
+          printf '\033[?1049l'
+          install_gum_screen=0
+          if (( gum_status == 0 )); then
+            for index in "${!gum_options[@]}"; do
+              if [[ "$result" == "${gum_options[index]}" ]]; then printf '\n'; break 2; fi
+            done
+          fi
+          index=-1
+          continue
+        fi ;;
+    esac
+    case "$key" in
+      up) (( index > 0 )) && index=$((index - 1)) || index=$((choice_count - 1)); typed= ;;
+      down) index=$(((index + 1) % choice_count)); typed= ;;
+      first) index=0; typed= ;;
+      last) index=$((choice_count - 1)); typed= ;;
+      [[:print:]]) typed+="$key"; index=-1 ;;
+    esac
+  done
+  if (( index >= 0 )); then typed="${options[index]%%|*}"; fi
+  printf -v "$destination" '%s' "$typed"
 }
 
 clear_install_screen() {
@@ -244,8 +353,11 @@ clear_install_step() {
 
 draw_download_progress() {
   local width="$1" progress="$install_step_file.download" total path bytes percent row ring='( )'
+  local filled empty fill_glyph='#' empty_glyph='-'
   local -a rings=('○' '◔' '◑' '◕' '●')
-  if [[ "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" =~ [Uu][Tt][Ff]-?8 ]]; then ring="${rings[0]}"; fi
+  if [[ "$install_border" != '-' ]]; then
+    ring="${rings[0]}" fill_glyph='━' empty_glyph='─'
+  fi
   row="  $ring  Waiting for download data"
   if { IFS= read -r total && IFS= read -r path; } 2>/dev/null < "$progress"; then
     if [[ "$total" == http ]]; then
@@ -267,6 +379,11 @@ draw_download_progress() {
         row="  $ring  $percent%  $(format_download_sizes "$bytes" "$total")"
       else
         row="  $ring  $percent%  $(format_download_sizes "$((total - bytes))" 0) left"
+      fi
+      if (( width - ${#row} >= 18 )); then
+        printf -v filled '%*s' "$((percent / 10))" ''
+        printf -v empty '%*s' "$((10 - percent / 10))" ''
+        row+="   [${filled// /$fill_glyph}${empty// /$empty_glyph}]"
       fi
     else
       row="  $ring  $(format_download_sizes "$bytes" 0) received"
@@ -294,7 +411,7 @@ draw_install() {
   (( install_live )) || return 0
   read_install_step
   local height width tool row status elapsed=$((SECONDS - install_started))
-  local ready failed skipped shown=0 first=0 index=0 marker capacity rows frame
+  local ready failed skipped shown=0 first=0 index=0 marker capacity rows frame name_width=19
   local -a components=("${report_order[@]}")
   if [[ -v BP_HELPERS ]]; then
     components=(backpack)
@@ -322,24 +439,25 @@ draw_install() {
   frame="$height:$width:$rows"
   install_counts Pending "${components[@]}"
   {
-    if [[ -z "$install_frame" ]]; then
+    if [[ "$frame" != "$install_frame" ]]; then
       clear_install_screen
-    elif [[ "$frame" == "$install_frame" ]]; then
+    else
       printf '\033[%dA\r' "$rows"
     fi
-    install_line '  BackPack / Installation' "$install_title"
+    install_line '  BackPack / Installation' "$install_accent"
     printf -v row '  Linux / %s  |  Elapsed %02d:%02d' "$ARCH" "$((elapsed / 60))" "$((elapsed % 60))"
     install_line "${row:0:width-1}"
     row="  Sequential  |  Selected ${#components[@]}  |  Ready $ready  |  Failed $failed"
     install_line "${row:0:width-1}"
     install_rule "$((width - 1))"
-    printf -v row '  %-19s %-12s %s' 'COMPONENT' 'STATUS' 'REPOSITORY'
+    (( width >= 38 )) || name_width=$((width - 17))
+    printf -v row '  %-*s %-14s %s' "$name_width" 'COMPONENT' 'STATUS' 'REPOSITORY'
     install_line "${row:0:width-1}"
     for tool in "${components[@]:first}"; do
       status="${report_status[$tool]:-Pending}"
       marker=' '
-      [[ "$tool" != "$install_component" ]] || marker='>'
-      printf -v row '%s %-19s %-12s %s' "$marker" "${report_names[$tool]}" "$status" "${report_repositories[$tool]}"
+      [[ "$tool" != "$install_component" ]] || marker="$install_cursor"
+      printf -v row '%s %-*.*s %-14s %s' "$marker" "$name_width" "$name_width" "${report_names[$tool]}" "[$status]" "${report_repositories[$tool]}"
       install_line "${row:0:width-1}" "$(install_tone "$status")"
       shown=$((shown + 1))
       (( shown < capacity )) || break
@@ -384,7 +502,7 @@ print_install_report() {
     result="${report_status[$tool]:-Not run}"
     if [[ "$color" == install_line ]]; then
       case "$result" in Skipped|Unsupported|'On demand'|'Not selected'|'Not run') continue ;; esac
-      printf -v row '  %-19s %s' "${report_names[$tool]}" "$result"
+      printf -v row '  %-19s [%s]' "${report_names[$tool]}" "$result"
     else
       printf -v row '%-19s %-15s %s%s' "${report_names[$tool]}" "$result" "$(component_source "$tool")" "${report_detail[$tool]:+ · ${report_detail[$tool]}}"
     fi
@@ -446,6 +564,7 @@ stop_install_worker() {
 install_interrupt() {
   local status="$1"
   trap '' HUP INT TERM
+  if (( install_gum_screen )); then printf '\033[?1049l' >&"$install_console"; fi
   stop_install_worker
   if [[ -n "$install_component" ]]; then
     report_status[$install_component]=Stopped
@@ -622,7 +741,7 @@ core_picker_option() {
   fi
   if [[ -n "$tool" ]]; then
     if [[ -v "picker_installed[$tool]" ]]; then
-      tone='96;211;148'
+      tone="$install_success"
       status=Installed
       (( width >= 48 )) || status=Ready
       status_tone="$tone"
@@ -631,6 +750,9 @@ core_picker_option() {
       status=Unavailable
       (( width >= 48 )) || status='N/A'
     fi
+  fi
+  if [[ -z "$tool" || "$status" != Unavailable && "$status" != 'N/A' ]]; then
+    picker_choices+=("$index|$label")
   fi
   printf -v prefix '  %-6s  ' "[ $index ]"
   label_width=$((width - ${#prefix}))
@@ -645,7 +767,8 @@ core_picker_option() {
   fi
   printf -v row '%s%-*.*s' "$prefix" "$label_width" "$label_width" "$label"
   if (( install_colors )); then
-    printf '\033[38;2;%sm%s  \033[38;2;%sm%s\033[K\033[0m\n' "$tone" "$row" "$status_tone" "$status"
+    if [[ -n "$tone" ]]; then printf '\033[38;2;%sm' "$tone"; fi
+    printf '%s  \033[38;2;%sm%s\033[K\033[0m\n' "$row" "$status_tone" "$status"
   else
     printf '%s  %s\n' "$row" "$status"
   fi
@@ -697,17 +820,19 @@ draw_core_picker() {
   for (( index=first; index<last; index++ )); do
     core_picker_option "$index" "$((width - 1))"
   done
-  install_line ''
   core_picker_option "${#report_order[@]}" "$((width - 1))"
+  picker_choices+=("$((${#report_order[@]} + 1))|Back")
   install_line "  [ $((${#report_order[@]} + 1)) ]  Back" "$install_muted"
   if (( install_picker_pages > 1 )); then
     install_line "  Page $((install_picker_page + 1))/$install_picker_pages" "$install_muted"
     install_line "  [ $((${#report_order[@]} + 2)) ]  Next page" "$install_muted"
     install_line "  [ $((${#report_order[@]} + 3)) ]  Previous page" "$install_muted"
+    picker_choices+=("$((${#report_order[@]} + 2))|Next page" "$((${#report_order[@]} + 3))|Previous page")
   fi
   install_rule "$((width - 1))" "$install_muted"
   row='  Choose numbers, e.g. 1,3,5. Ctrl+C exits.'
   install_line "${row:0:width-1}" "$install_muted"
+  install_keys
 }
 
 draw_install_resume() {
@@ -746,7 +871,7 @@ draw_install_resume() {
   install_line "${row:0:width-1}" "$install_muted"
   install_line ''
   install_rule "$((width - 1))" "$install_muted"
-  install_line '  Ctrl+C to exit' "$install_muted"
+  install_keys
 }
 
 parse_core_selection() {
@@ -778,6 +903,7 @@ parse_core_selection() {
 
 pick_install_cores() {
   local input menu_input tool all="${#report_order[@]}"
+  local -a picker_choices=()
   [[ -n "${install_console:-}" && -z "${BP_HELPERS+x}" &&
       "${BP_HELPERS_ONLY:-0}" != 1 && ${#BP_ARGS[@]} == 0 ]] || return 0
   if ! { exec {menu_input}</dev/tty; } 2>/dev/null; then return 0; fi
@@ -790,8 +916,7 @@ pick_install_cores() {
   install_picker_page=0
   draw_core_picker >&"$install_console"
   while true; do
-    install_prompt 'Select cores:' >&"$install_console"
-    if ! IFS= read -r -u "$menu_input" input; then
+    if ! read_install_choice "$menu_input" input 'Select cores:' "$((all + 1))" "${picker_choices[@]}" >&"$install_console"; then
       install_interrupt 130
     fi
     if [[ "$input" == "$((all + 1))" ]]; then
@@ -804,6 +929,7 @@ pick_install_cores() {
       else
         install_picker_page=$(((install_picker_page + install_picker_pages - 1) % install_picker_pages))
       fi
+      picker_choices=()
       draw_core_picker >&"$install_console"
       continue
     fi
@@ -1313,20 +1439,23 @@ rewrite_ubuntu_mirror() {
 
 run_mirror_setup() (
   local ID= VERSION_CODENAME= stage candidate sources selection speed display_speed url backup index
-  local red= green= blue= cyan= white= reset= divider='======================================='
-  local -a working=() ranked=() mirrors=(
+  local red= green= accent= reset= divider='=======================================' ok='+' failed='x' arrow='->'
+  local -a working=() ranked=() choices=() mirrors=(
     https://ubuntu.pishgaman.net/ubuntu http://mirror.aminidc.com/ubuntu https://ubuntu.pars.host
     https://ir.ubuntu.sindad.cloud/ubuntu https://ubuntu.shatel.ir/ubuntu https://ubuntu.mobinhost.com/ubuntu
     https://mirror.iranserver.com/ubuntu https://mirror.arvancloud.ir/ubuntu http://ir.archive.ubuntu.com/ubuntu
     https://ubuntu.parsvds.com/ubuntu/
   )
+  if [[ "$install_border" != '-' ]]; then ok='✓' failed='✗' arrow='→'; fi
   if (( install_colors )); then
-    red=$'\033[0;31m' green=$'\033[0;32m' blue=$'\033[0;34m'
-    cyan=$'\033[0;36m' white=$'\033[0;37m' reset=$'\033[0m'
+    printf -v red '\033[38;2;%sm' "$install_error"
+    printf -v green '\033[38;2;%sm' "$install_success"
+    printf -v accent '\033[38;2;%sm' "$install_accent"
+    reset=$'\033[0m'
   fi
   clear_install_screen
-  printf '\n%s%s%s\n%s    Ubuntu Mirror Speed Tester%s\n%s%s%s\n\n' \
-    "$blue" "$divider" "$reset" "$white" "$reset" "$blue" "$divider" "$reset"
+  printf '\n%s%s%s\n    Ubuntu Mirror Speed Tester\n%s%s%s\n\n' \
+    "$accent" "$divider" "$reset" "$accent" "$divider" "$reset"
   if [[ -r /etc/os-release ]]; then . /etc/os-release; fi
   if [[ "$ID" != ubuntu || ! "$VERSION_CODENAME" =~ ^[a-z]+$ || ( "$ARCH" != amd64 && "$ARCH" != 386 ) ]]; then
     install_line '  These mirrors serve Ubuntu x86 packages.' "$install_warning"
@@ -1340,7 +1469,7 @@ run_mirror_setup() (
   fi
   stage="$(mktemp -d)" || return 1
   trap 'rm -rf -- "$stage"' EXIT
-  printf '%sTesting mirrors... (this may take a moment)%s\n\n' "$white" "$reset"
+  printf 'Testing mirrors... (this may take a moment)\n\n'
   for index in "${!mirrors[@]}"; do
     url="${mirrors[$index]}"
     if speed="$(probe_ubuntu_mirror "$url" "$stage" "$index" 2>/dev/null)"; then
@@ -1349,15 +1478,15 @@ run_mirror_setup() (
         else printf "%.1f KiB/s", bytes / 1024
       }')"
       working+=("$speed $url $display_speed")
-      printf '  %s✓%s [%d] %s%s%s\n      → Speed: %s%s%s\n\n' \
-        "$green" "$reset" "$((index + 1))" "$cyan" "$url" "$reset" "$green" "$display_speed" "$reset"
+      printf '  %s%s%s [%d] %s%s%s\n      %s Speed: %s%s%s\n\n' \
+        "$green" "$ok" "$reset" "$((index + 1))" "$accent" "$url" "$reset" "$arrow" "$green" "$display_speed" "$reset"
     else
-      printf '  %s✗%s [%d] %s%s%s\n      → %sFailed to connect%s\n\n' \
-        "$red" "$reset" "$((index + 1))" "$cyan" "$url" "$reset" "$red" "$reset"
+      printf '  %s%s%s [%d] %s%s%s\n      %s %sFailed to connect%s\n\n' \
+        "$red" "$failed" "$reset" "$((index + 1))" "$accent" "$url" "$reset" "$arrow" "$red" "$reset"
     fi
   done
-  printf '%s%s%s\n%s    Ranking by Speed (Working Mirrors)%s\n%s%s%s\n\n' \
-    "$blue" "$divider" "$reset" "$white" "$reset" "$blue" "$divider" "$reset"
+  printf '%s%s%s\n    Ranking by Speed (Working Mirrors)\n%s%s%s\n\n' \
+    "$accent" "$divider" "$reset" "$accent" "$divider" "$reset"
   if (( ${#working[@]} == 0 )); then
     printf '%sNo working mirrors found.%s\n' "$red" "$reset"
     return 1
@@ -1365,27 +1494,29 @@ run_mirror_setup() (
   mapfile -t ranked < <(printf '%s\n' "${working[@]}" | LC_ALL=C sort -k1,1nr -k2,2)
   for index in "${!ranked[@]}"; do
     read -r _ url display_speed <<< "${ranked[$index]}"
+    choices+=("$((index + 1))|$url")
     printf '[%d] %s%s%s\n    Speed: %s%s%s\n\n' \
-      "$((index + 1))" "$cyan" "$url" "$reset" "$green" "$display_speed" "$reset"
+      "$((index + 1))" "$accent" "$url" "$reset" "$green" "$display_speed" "$reset"
   done
-  printf '%s%s%s\n[0] Back to main menu\n' "$blue" "$divider" "$reset"
+  printf '%s%s%s\n[0] Back to main menu\n' "$accent" "$divider" "$reset"
+  choices+=('0|Back to main menu')
+  install_keys
   while true; do
-    printf '%sSelect a mirror number to use (1-%d): %s' "$white" "${#ranked[@]}" "$reset"
-    IFS= read -r -u "$menu_input" selection || return 2
+    read_install_choice "$menu_input" selection "Select a mirror number to use (1-${#ranked[@]}):" 0 "${choices[@]}" || return 2
     [[ "$selection" != 0 ]] || return 2
     if [[ "$selection" =~ ^[1-9][0-9]?$ ]] && (( selection <= ${#ranked[@]} )); then break; fi
     printf '%sInvalid selection. Enter a mirror number or 0 to go back.%s\n' "$red" "$reset"
   done
   read -r _ url _ <<< "${ranked[selection - 1]}"
   clear_install_screen
-  printf '→ %s%s%s\n\n%sSetting mirror to:%s %s%s%s\n' \
-    "$green" "$selection" "$reset" "$green" "$reset" "$cyan" "$url" "$reset"
+  printf '%s %s%s%s\n\n%sSetting mirror to:%s %s%s%s\n' \
+    "$arrow" "$green" "$selection" "$reset" "$green" "$reset" "$accent" "$url" "$reset"
   candidate="$stage/${sources##*/}"
   if ! rewrite_ubuntu_mirror "$sources" "$url" "${mirrors[*]}" > "$candidate"; then
     install_line '  No Ubuntu archive entry could be updated in this file.' "$install_error"
     return 1
   fi
-  printf '%sRunning apt-get update...%s\n' "$blue" "$reset"
+  printf '%sRunning apt-get update...%s\n' "$accent" "$reset"
   if ! apt-get -o "Dir::Etc::sourcelist=$candidate" -o 'Dir::Etc::sourceparts=-' \
     -o 'APT::Get::List-Cleanup=0' -o 'APT::Update::Error-Mode=any' update; then
     install_line '  APT could not validate the selected mirror.' "$install_error"
@@ -1439,7 +1570,7 @@ install_dns_selection() {
 
 run_dns_setup() (
   local resolv=/etc/resolv.conf target=/etc/resolv.conf mode=file stage count limit=3 choice server time index
-  local -a current=() servers=() ranked=() selected=()
+  local -a current=() servers=() ranked=() selected=() choices=()
   network_heading 'DNS / Resolver selection'
   if [[ -L "$resolv" && "$(readlink -f -- "$resolv")" == /run/systemd/resolve/* ]] &&
       command -v resolvectl >/dev/null && systemctl is-active --quiet systemd-resolved; then
@@ -1475,12 +1606,14 @@ run_dns_setup() (
     193.138.218.74 91.239.100.100 89.233.43.90 37.235.1.174 37.235.1.177 156.154.70.1
     156.154.71.1 176.103.130.130 176.103.130.131 94.130.180.225 94.130.180.226 94.130.180.227
   )
+  for (( index=1; index<=limit; index++ )); do choices+=("$index|$index DNS server(s)"); done
+  choices+=('0|Back to main menu')
   while true; do
     install_line "  Configured resolvers   ${#current[@]}" "$install_title"
     for server in "${current[@]}"; do install_line "    $server" "$install_muted"; done
+    install_keys
     while true; do
-      printf '\n  DNS servers to apply [1-%d, default 2, 0 to go back]: ' "$limit"
-      IFS= read -r -u "$menu_input" count || return 2
+      read_install_choice "$menu_input" count "DNS servers to apply [1-$limit, default 2, 0 to go back]:" 0 "${choices[@]}" || return 2
       count=${count:-2}
       [[ "$count" != 0 ]] || return 2
       if [[ "$count" =~ ^[1-5]$ ]] && (( count <= limit )); then break; fi
@@ -1511,15 +1644,17 @@ run_dns_setup() (
     fi
     install_line ''
     install_line '  Fastest working resolvers' "$install_title"
+    install_line '    RESOLVER            LATENCY' "$install_muted"
     selected=()
     for ((index = 0; index < count; index++)); do
       read -r time server <<< "${ranked[$index]}"
       selected+=("$server")
       printf '    %-18s  %4d ms\n' "$server" "$time"
     done
+    install_keys
     while true; do
-      printf '\n  Apply this selection? [y/N, 0 to go back]: '
-      IFS= read -r -u "$menu_input" choice || return 2
+      read_install_choice "$menu_input" choice 'Apply this selection? [y/N, 0 to go back]:' 0 \
+        'y|Apply resolvers' 'n|Cancel' '0|Choose the number again' || return 2
       case "$choice" in
         0) break ;;
         y|Y) install_dns_selection "$mode" "$target" "$stage/resolvers" "${selected[@]}"; return $? ;;
@@ -1542,10 +1677,11 @@ choose_installer_action() {
     install_line '  [ 2 ]  Mirror    Ubuntu package sources'
     install_line '  [ 3 ]  DNS       Fastest working resolvers'
     install_line '  [ 0 ]  Exit' "$install_muted"
-    install_rule 52 "$install_muted"
+    install_line ''
+    install_keys exit
     while true; do
-      install_prompt 'Select an option:'
-      IFS= read -r -u "$menu_input" input || exit 0
+      read_install_choice "$menu_input" input 'Select an option:' 0 \
+        '1|Install' '2|Mirror' '3|DNS' '0|Exit' || exit 0
       if [[ "$input" =~ ^[0-3]$ ]]; then break; fi
       install_line '  Enter 0, 1, 2, or 3.' "$install_error"
     done
@@ -1559,8 +1695,8 @@ choose_installer_action() {
     if (( result == 2 )); then continue; fi  # Back from the selection screen
     if (( result != 0 )); then install_line '  Setup did not complete.' "$install_error"; fi
     while true; do
-      printf '\n  [ 0 ]  Back to main menu (or press Enter): '
-      IFS= read -r -u "$menu_input" input || exit 0
+      read_install_choice "$menu_input" input '[ 0 ]  Back to main menu (or press Enter):' 0 \
+        '0|Back to main menu' || exit 0
       if [[ -z "$input" || "$input" == 0 ]]; then break; fi
       install_line '  Enter 0 to go back.' "$install_error"
     done
@@ -1611,8 +1747,10 @@ prepare_install_plan() {
          { exec {menu_input}</dev/tty; } 2>/dev/null; then
         draw_install_resume "${saved[3]}" "${saved[2]}" >&"$install_console"
         while [[ -z "$decision" ]]; do
-          install_prompt 'Select an option:' >&"$install_console"
-          if ! IFS= read -r -u "$menu_input" input; then install_interrupt 130; fi
+          if ! read_install_choice "$menu_input" input 'Select an option:' 0 \
+            '1|Continue saved setup' '2|Choose cores again' '0|Back to main menu' >&"$install_console"; then
+            install_interrupt 130
+          fi
           case "$input" in
             0)
               choose_installer_action >&"$install_console"

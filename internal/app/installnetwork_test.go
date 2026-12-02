@@ -29,6 +29,7 @@ func TestInstallerNetworkMenu(t *testing.T) {
 	const selectedMirror = "https://ubuntu.shatel.ir/ubuntu"
 	for _, tc := range []struct {
 		name, input, sources string
+		gum                  string
 		fail, resolved, back bool
 		screens              int
 	}{
@@ -40,6 +41,9 @@ func TestInstallerNetworkMenu(t *testing.T) {
 		{name: "dns-confirmation-back", input: "3\n2\n0\n0\n0\n", back: true, screens: 5},
 		{name: "dns-reselect-count", input: "3\n2\n0\n1\ny\n0\n0\n", screens: 6},
 		{name: "dns-apply", input: "3\n2\ny\n\n0\n", screens: 4},
+		{name: "dns-keyboard", input: "\x1b[A\x1b[A\n\x1b[B\x1b[B\n\x1b[B\n\n0\n", screens: 4},
+		{name: "gum-selection", gum: "[ 3 ]  DNS", input: "g2\ny\n\n0\n", screens: 4},
+		{name: "gum-fallback", gum: "invalid option", input: "g3\n2\ny\n\n0\n", screens: 4},
 		{name: "dns-cancel", input: "3\n2\nn\n\n0\n", screens: 4},
 		{name: "dns-rollback", input: "3\n2\ny\n\n0\n", fail: true, screens: 4},
 		{name: "dns-resolved", input: "3\n2\ny\n\n0\n", resolved: true, screens: 4},
@@ -81,6 +85,9 @@ func TestInstallerNetworkMenu(t *testing.T) {
 				"/etc/systemd/resolved.conf.d/90-backpack-dns.conf", dir+"/resolved/90-backpack-dns.conf",
 			).Replace(string(source))
 			write("install.sh", script)
+			if tc.gum != "" {
+				write("gum", "#!/usr/bin/env bash\n[[ \"$1\" == choose ]] || exit 1\nprintf '%s\\n' \"$TEST_GUM\"\n")
+			}
 			write("curl", `#!/usr/bin/env bash
 while [[ $# -gt 1 ]]; do
   if [[ "$1" == -o ]]; then destination="$2"; shift; fi
@@ -114,7 +121,8 @@ printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\nexample.com. 1 IN
 			ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, pty, "-qec", `bash "$TEST_INSTALLER" </dev/null`, "/dev/null")
-			cmd.Env = []string{"TERM=xterm-256color", "NO_COLOR=1", "PATH=" + dir + ":" + os.Getenv("PATH"), "TEST_INSTALLER=" + dir + "/install.sh"}
+			cmd.Env = []string{"TERM=xterm-256color", "LC_ALL=C.UTF-8", "NO_COLOR=1", "PATH=" + dir + ":" + os.Getenv("PATH"),
+				"TEST_INSTALLER=" + dir + "/install.sh", "TEST_GUM=" + tc.gum}
 			if tc.fail {
 				cmd.Env = append(cmd.Env, "TEST_FAIL=1")
 			}
@@ -166,7 +174,7 @@ printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\nexample.com. 1 IN
 				}
 			default:
 				want := resolv
-				if tc.name == "dns-apply" {
+				if tc.name == "dns-apply" || tc.name == "dns-keyboard" || tc.gum != "" {
 					want = "nameserver 1.1.1.1\nnameserver 9.9.9.9\nsearch example.com\noptions timeout:2\n"
 				}
 				if tc.name == "dns-reselect-count" {

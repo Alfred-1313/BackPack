@@ -354,6 +354,7 @@ esac
 		}{
 			{name: "fresh-option-3", input: "3\n", events: "daggerconnect\n"},
 			{name: "repeat-option-3", existing: true, input: "3\n", events: "daggerconnect\n"},
+			{name: "keyboard-option-3", existing: true, input: "\x1b[B\x1b[B\x1b[B\x1b[B\n", events: "daggerconnect\n"},
 			{name: "option-3-already-installed", existing: true, input: "3\n", core: true},
 			{name: "resume-before-backpack-installed", resume: true, saved: "dagger-free", input: "1\n", events: "daggerconnect\n"},
 			{name: "resume-option-3", existing: true, resume: true, saved: "dagger-free", input: "wrong\n\n3\n1\n", events: "daggerconnect\n", screens: 3},

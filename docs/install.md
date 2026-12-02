@@ -28,6 +28,10 @@ configured resolvers and ranks the supplied candidates by DNS response time.
 Review the proposed resolver list and confirm to apply it. Both tools save
 existing configuration files in `/root/BackPack/backups/network` before replacing them.
 
+Use the arrow keys or Tab to move, Enter to select, and Esc to go back. The
+numbered shortcuts also work. Press G to open the optional Gum picker if
+`gum` is already on your PATH. Set `NO_COLOR=1` for a color-free display.
+
 The core selector lists BackPack first. Enter `0` for the default set or select
 one or more optional core numbers separated by commas or spaces. Regular online
 installs include BackPack, sing-box and NaiveProxy where supported. Use the
