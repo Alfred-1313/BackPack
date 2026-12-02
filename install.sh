@@ -199,15 +199,66 @@ read_install_step() {
 }
 
 clear_install_step() {
-  [[ -z "$install_step_file" ]] || rm -f -- "$install_step_file" "$install_step_file.next"
+  if [[ -n "$install_step_file" ]]; then
+    rm -f -- "$install_step_file" "$install_step_file.next" "$install_step_file.download" \
+      "$install_step_file.download.next" "$install_step_file.download.headers"
+  fi
   install_step_file=
+}
+
+draw_download_progress() {
+  local width="$1" progress="$install_step_file.download" total path bytes percent row ring='( )'
+  local -a rings=('○' '◔' '◑' '◕' '●')
+  if [[ "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" =~ [Uu][Tt][Ff]-?8 ]]; then ring="${rings[0]}"; fi
+  row="  $ring  Waiting for download data"
+  if { IFS= read -r total && IFS= read -r path; } 2>/dev/null < "$progress"; then
+    if [[ "$total" == http ]]; then
+      # Curl writes one header block per redirect. Count only the last response
+      # and use the full file size from Content-Range when resuming a transfer.
+      total="$(awk '
+        /^HTTP\// { status=$2; lengthValue=rangeValue="" }
+        tolower($1)=="content-length:" { sub(/\r$/, "", $2); lengthValue=$2 }
+        tolower($1)=="content-range:" { sub(/\r$/, "", $3); split($3, range, "/"); rangeValue=range[2] }
+        END { if (status==206) print rangeValue; else if (status==200) print lengthValue }
+      ' "$progress.headers" 2>/dev/null)" || total=
+    fi
+    bytes="$(stat -c '%s' -- "$path" 2>/dev/null)" || bytes=0
+    if [[ "$total" =~ ^[1-9][0-9]{0,13}$ ]]; then
+      (( bytes <= total )) || bytes="$total"
+      percent=$((bytes * 100 / total))
+      if [[ "$ring" != '( )' ]]; then ring="${rings[percent / 25]}"; fi
+      if (( width >= 48 )); then
+        row="  $ring  $percent%  $(format_download_sizes "$bytes" "$total")"
+      else
+        row="  $ring  $percent%  $(format_download_sizes "$((total - bytes))" 0) left"
+      fi
+    else
+      row="  $ring  $(format_download_sizes "$bytes" 0) received"
+    fi
+  fi
+  install_line "${row:0:width-1}" "$install_accent"
+}
+
+format_download_sizes() {
+  LC_ALL=C awk -v received="$1" -v total="$2" '
+    function size(n) {
+      if (n < 1024) return sprintf("%d B", n)
+      if (n < 1048576) return sprintf("%.1f KiB", n / 1024)
+      if (n < 1073741824) return sprintf("%.1f MiB", n / 1048576)
+      return sprintf("%.1f GiB", n / 1073741824)
+    }
+    BEGIN {
+      printf "%s", size(received)
+      if (total > 0) printf " / %s  |  %s left", size(total), size(total - received)
+    }
+  '
 }
 
 draw_install() {
   (( install_live )) || return 0
   read_install_step
   local height width tool row status elapsed=$((SECONDS - install_started))
-  local ready failed skipped shown=0 first=0 index=0 marker
+  local ready failed skipped shown=0 first=0 index=0 marker capacity
   local -a components=("${report_order[@]}")
   if [[ -v BP_HELPERS ]]; then
     components=(backpack)
@@ -225,14 +276,15 @@ draw_install() {
     install_screen=1
   fi
   printf '\033[?25l' >&"$install_console"
-  if (( height - 10 < ${#components[@]} )); then
+  capacity=$((height - 11))
+  if (( capacity < ${#components[@]} )); then
     for tool in "${components[@]}"; do
       [[ "$tool" != "$install_component" ]] || break
       index=$((index + 1))
     done
-    first=$((index > (height - 10) / 2 ? index - (height - 10) / 2 : 0))
-    if (( first + height - 10 > ${#components[@]} )); then
-      first=$((${#components[@]} - (height - 10)))
+    first=$((index > capacity / 2 ? index - capacity / 2 : 0))
+    if (( first + capacity > ${#components[@]} )); then
+      first=$((${#components[@]} - capacity))
     fi
   fi
   install_counts Pending "${components[@]}"
@@ -253,7 +305,7 @@ draw_install() {
       printf -v row '%s %-19s %-12s %s' "$marker" "${report_names[$tool]}" "$status" "${report_repositories[$tool]}"
       install_line "${row:0:width-1}" "$(install_tone "$status")"
       shown=$((shown + 1))
-      (( shown < height - 10 )) || break
+      (( shown < capacity )) || break
     done
     install_rule "$((width - 1))"
     if [[ "$install_component" == backpack ]] && (( release_is_local )); then
@@ -262,6 +314,9 @@ draw_install() {
       row="  Source: ${install_component:+$(component_source "$install_component")}"
     fi
     install_line "${row:0:width-1}"
+    if [[ -n "$install_component" && ( "${report_status[$install_component]}" == Downloading || -f "$install_step_file.download" ) ]]; then
+      draw_download_progress "$width"
+    fi
     row="  ${install_activity:-Preparing installation}"
     install_line "${row:0:width-1}"
     row='  Ctrl+C to stop. Full output is saved in the installation log.'
@@ -353,17 +408,19 @@ install_interrupt() {
 }
 
 run_install_job() {
+  local progress_file=
   install_component="$1"
   report_status[$1]="$2"
   shift 2
   install_step_file="$(mktemp "$INSTALL_DIR/.install-step.XXXXXX")"
+  if (( install_live )); then progress_file="$install_step_file.download"; fi
   install_activity="Preparing ${report_names[$install_component]}"
   info "${report_names[$install_component]} source: $(component_source "$install_component")"
   draw_install
   # A separate process group lets Ctrl+C stop the installer and every
   # downloader it owns without signalling the caller's terminal.
   set -m
-  "$@" </dev/null &
+  BP_INSTALL_PROGRESS_FILE="$progress_file" "$@" </dev/null &
   install_worker=$!
   set +m
   if (( install_live )); then
@@ -1181,8 +1238,24 @@ complete_install_plan() {
 # fetch <url> <out> — straight to GitHub, so TLS terminates there.
 fetch() {
   local url="$1" out="$2"
+  shift 2
   info "Downloading: ${url}"
-  curl -fsSL --connect-timeout 15 --max-time 300 --speed-limit 1024 --speed-time 30 "$url" -o "$out"
+  curl -fsSL --connect-timeout 15 --max-time 300 --speed-limit 1024 --speed-time 30 "$@" "$url" -o "$out"
+}
+
+fetch_asset() {
+  local url="$1" out="$2" progress="${BP_INSTALL_PROGRESS_FILE:-}" status=0
+  shift 2
+  if [[ -z "$progress" ]]; then
+    fetch "$url" "$out" "$@"
+    return
+  fi
+  : > "$progress.headers"
+  printf 'http\n%s\n' "$out" > "$progress.next"
+  mv -fT -- "$progress.next" "$progress"
+  fetch "$url" "$out" -D "$progress.headers" "$@" || status=$?
+  rm -f -- "$progress" "$progress.headers"
+  return "$status"
 }
 
 # A checksum ties a saved partial file to one asset, even when latest keeps
@@ -1198,7 +1271,7 @@ fetch_verified() {
       install_step Verifying "Reusing downloaded ${url##*/}."
     else
       info "Resuming download at $(stat -c '%s' "$file") bytes: $url"
-      curl -fsSL --connect-timeout 15 --max-time 300 --speed-limit 1024 --speed-time 30 -C - "$url" -o "$file" || status=$?
+      fetch_asset "$url" "$file" -C - || status=$?
       case "$status" in
         0) ;;
         33|36) rm -f -- "$file" ;;
@@ -1207,7 +1280,7 @@ fetch_verified() {
       if [[ -f "$file" && "$(helper_sha256 "$file")" != "$expected" ]]; then rm -f -- "$file"; fi
     fi
   fi
-  if [[ ! -s "$file" || "$file" == "$out" ]]; then fetch "$url" "$file" || return $?; fi
+  if [[ ! -s "$file" || "$file" == "$out" ]]; then fetch_asset "$url" "$file" || return $?; fi
   if [[ "$(helper_sha256 "$file")" != "$expected" ]]; then
     err "CHECKSUM MISMATCH for ${url##*/}"
     rm -f -- "$file"

@@ -101,6 +101,12 @@ func Do(client *http.Client, req *http.Request, limit int64) (*http.Response, er
 	if _, err := file.Seek(offset, io.SeekStart); err != nil {
 		return nil, err
 	}
+	total := resp.ContentLength
+	if total >= 0 {
+		total += offset
+	}
+	clearProgress := reportProgress(filepath.Join(dir, part), total)
+	defer clearProgress()
 	n, err := io.Copy(file, io.LimitReader(resp.Body, limit-offset+1))
 	if n > limit-offset {
 		root.Remove(part)
@@ -125,11 +131,29 @@ func Do(client *http.Client, req *http.Request, limit int64) (*http.Response, er
 	return completedResponse(req, file, offset+n), nil
 }
 
+// The installer reads the part file's size while it grows. Reporting is best
+// effort so a terminal display failure cannot interrupt an asset download.
+func reportProgress(part string, total int64) func() {
+	path := os.Getenv("BP_INSTALL_PROGRESS_FILE")
+	if path == "" {
+		return func() {}
+	}
+	next := path + ".next"
+	if err := os.WriteFile(next, []byte(fmt.Sprintf("%d\n%s\n", total, part)), 0600); err != nil {
+		return func() {}
+	}
+	if err := os.Rename(next, path); err != nil {
+		os.Remove(next)
+		return func() {}
+	}
+	return func() { os.Remove(path) }
+}
+
 func completedResponse(req *http.Request, file *os.File, size int64) *http.Response {
 	return &http.Response{
 		Status: "200 OK", StatusCode: http.StatusOK, Request: req,
 		Header: http.Header{"Content-Length": {strconv.FormatInt(size, 10)}},
-		Body: file, ContentLength: size,
+		Body:   file, ContentLength: size,
 	}
 }
 

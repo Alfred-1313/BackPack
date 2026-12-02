@@ -56,6 +56,13 @@ case "$*" in
   'daggerconnect installed') [[ -f "$DAGGER_CORE" ]] ;;
   'daggerconnect install')
     [[ ! -f "$TEST_FAIL_DAGGER" ]] || exit 59
+    if [[ -n "${BP_INSTALL_PROGRESS_FILE:-}" ]]; then
+      part="$BP_INSTALL_DOWNLOAD_DIR/test.part"
+      truncate -s 4194304 "$part"
+      printf '10485760\n%s\n' "$part" > "$BP_INSTALL_PROGRESS_FILE"
+      sleep 0.8
+      rm -f "$BP_INSTALL_PROGRESS_FILE"
+    fi
     touch "$DAGGER_CORE"; echo daggerconnect >> "$CORE_EVENTS" ;;
   'gost-3 install'|'gost-2 install')
     mkdir "$CORE_LOCK" || exit 41
@@ -85,7 +92,7 @@ esac
 	write(filepath.Join(binDir, "curl"), `#!/usr/bin/env bash
 while [[ "$1" == -* ]]; do
   case "$1" in
-    --connect-timeout|--max-time|--speed-limit|--speed-time|-C) shift ;;
+    --connect-timeout|--max-time|--speed-limit|--speed-time|-C|-D) shift ;;
   esac
   shift
 done
@@ -336,7 +343,7 @@ esac
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 					defer cancel()
 					cmd := exec.CommandContext(ctx, scriptTool, "-qec", fmt.Sprintf("stty rows 30 cols 100; bash %q </dev/null", scriptPath), "/dev/null")
-					cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
+					cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color", "LC_ALL=C.UTF-8")
 					if tc.colorless {
 						cmd.Env = append(cmd.Env, "NO_COLOR=1")
 					}
@@ -393,6 +400,18 @@ esac
 					if start < 0 || end <= start || !strings.Contains(text[start:end], "Selected 2") ||
 						strings.Contains(text[start:end], "Alfred-1313/GOST-3") || strings.Contains(text[start:end], "Alfred-1313/WaterWall") {
 						t.Fatalf("live progress must show only BackPack and the chosen optional core\n%s", output)
+					}
+					const progress = "◔  40%  4.0 MiB / 10.0 MiB  |  6.0 MiB left"
+					found := false
+					lines := strings.Split(text[start:end], "\n")
+					for i, line := range lines[1:] {
+						if strings.Contains(lines[i], "Source: https://github.com/Alfred-1313/DaggerConnect") && strings.Contains(line, progress) {
+							found = true
+							break
+						}
+					}
+					if !found {
+						t.Fatalf("missing measured download progress immediately below the source\n%s", output)
 					}
 				}
 				if _, err := os.Stat(pending); !os.IsNotExist(err) {
