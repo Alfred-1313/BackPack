@@ -70,6 +70,19 @@ case "$*" in
   'sing-box installed') [[ -f "$SING_BOX_CORE" ]] && echo v1.14.7 ;;
   'sing-box install') touch "$SING_BOX_CORE" ;;
   'daggerconnect installed') [[ -f "$DAGGER_CORE" ]] ;;
+  'easy-mesh installed') [[ -f "$EASY_MESH_CORE" ]] ;;
+  'easy-mesh install')
+    echo attempt >> "$EASY_MESH_ATTEMPTS"
+    if [[ "${TEST_EASY_MESH:-}" == signature ]]; then
+      echo 'invalid Easy-Mesh release signature' >&2
+      exit 1
+    fi
+    if [[ "${TEST_EASY_MESH:-}" == timeout || ! -f "$BP_INSTALL_DOWNLOAD_DIR/easy-mesh.part" ]]; then
+      printf 'saved bytes' > "$BP_INSTALL_DOWNLOAD_DIR/easy-mesh.part"
+      echo 'could not reach GitHub for Easy-Mesh: context deadline exceeded (Client.Timeout or context cancellation while reading body)' >&2
+      exit 1
+    fi
+    touch "$EASY_MESH_CORE" ;;
   'daggerconnect install')
     [[ ! -f "$TEST_FAIL_DAGGER" ]] || exit 59
     if [[ -n "${BP_INSTALL_PROGRESS_FILE:-}" ]]; then
@@ -138,6 +151,8 @@ esac
 		"SING_BOX_CORE=" + filepath.Join(dir, "sing-box-installed"),
 		"NAIVE_ARCHIVE=" + naiveArchive,
 		"DAGGER_CORE=" + filepath.Join(dir, "dagger-installed"),
+		"EASY_MESH_CORE=" + filepath.Join(dir, "easy-mesh-installed"),
+		"EASY_MESH_ATTEMPTS=" + filepath.Join(dir, "easy-mesh-attempts"),
 		"TEST_FAIL_DAGGER=" + filepath.Join(dir, "dagger-fails"),
 		"CORE_LOCK=" + filepath.Join(dir, "core-lock"),
 		"CORE_EVENTS=" + filepath.Join(dir, "core-events"),
@@ -331,6 +346,8 @@ esac
 			name, saved, input, events               string
 			existing, resume, colorless, retry, core bool
 			backToMenu, exitFromMenu                 bool
+			easyMesh                                 string
+			attempts                                 int
 		}{
 			{name: "fresh-option-3", input: "3\n", events: "daggerconnect\n"},
 			{name: "repeat-option-3", existing: true, input: "3\n", events: "daggerconnect\n"},
@@ -347,19 +364,23 @@ esac
 			{name: "resume-backpack-only", existing: true, resume: true, input: "1\n"},
 			{name: "resume-without-colors", existing: true, resume: true, colorless: true, saved: "dagger-free", input: "1\n", events: "daggerconnect\n"},
 			{name: "retry-failed-selection", input: "3\n", events: "daggerconnect\n", retry: true},
+			{name: "easy-mesh-resumes-after-timeout", existing: true, input: "15\n", easyMesh: "recover", attempts: 2},
+			{name: "easy-mesh-timeout-retains-the-plan", existing: true, input: "15\n", easyMesh: "timeout", attempts: 3},
+			{name: "easy-mesh-signature-error-is-not-retried", existing: true, input: "15\n", easyMesh: "signature", attempts: 1},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				pending := filepath.Join(installDir, ".installer", "pending")
 				if err := os.RemoveAll(pending); err != nil {
 					t.Fatal(err)
 				}
-				for _, path := range []string{binary, filepath.Join(dir, "dagger-installed")} {
+				for _, path := range []string{binary, filepath.Join(dir, "dagger-installed"), filepath.Join(dir, "easy-mesh-installed")} {
 					if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 						t.Fatal(err)
 					}
 				}
 				write(filepath.Join(dir, "core-events"), "", 0600)
 				write(filepath.Join(dir, "fetch-events"), "", 0600)
+				write(filepath.Join(dir, "easy-mesh-attempts"), "", 0600)
 				write(sums, checksum+fmt.Sprintf("# binary-sha256 %s %x\n", asset, sha256.Sum256(installedBytes)), 0600)
 				existingBinary := string(installedBytes) + "\n# Existing build with a different checksum\n"
 				if tc.existing {
@@ -388,6 +409,7 @@ esac
 					defer cancel()
 					cmd := exec.CommandContext(ctx, scriptTool, "-qec", fmt.Sprintf("stty rows 30 cols 100; bash %q </dev/null", scriptPath), "/dev/null")
 					cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color", "LC_ALL=C.UTF-8")
+					cmd.Env = append(cmd.Env, "TEST_EASY_MESH="+tc.easyMesh)
 					if tc.colorless {
 						cmd.Env = append(cmd.Env, "NO_COLOR=1")
 					}
@@ -409,8 +431,31 @@ esac
 					tc.input = "1\n"
 				}
 				output, err := runInteractive(tc.input)
-				if err != nil {
-					t.Fatalf("selected installation failed: %v\n%s", err, output)
+				failed := tc.easyMesh == "timeout" || tc.easyMesh == "signature"
+				if (err != nil) != failed {
+					t.Fatalf("unexpected installation result: %v\n%s", err, output)
+				}
+				if tc.easyMesh != "" {
+					attempts, readErr := os.ReadFile(filepath.Join(dir, "easy-mesh-attempts"))
+					if readErr != nil || strings.Count(string(attempts), "attempt\n") != tc.attempts {
+						t.Fatalf("unexpected Easy-Mesh attempts: %q, %v\n%s", attempts, readErr, output)
+					}
+					if strings.Contains(string(output), "Recent installer messages") || strings.Contains(string(output), "context deadline exceeded") {
+						t.Fatalf("raw download errors belong in the full transcript\n%s", output)
+					}
+					if failed {
+						plan, readErr := os.ReadFile(filepath.Join(pending, "plan"))
+						if readErr != nil || string(plan) != "amd64:0:0:0\n1\n1\neasytier\n" {
+							t.Fatalf("failed Easy-Mesh install did not retain the saved selection: %q, %v", plan, readErr)
+						}
+						if tc.easyMesh == "timeout" {
+							part, readErr := os.ReadFile(filepath.Join(pending, "easytier", "easy-mesh.part"))
+							if readErr != nil || string(part) != "saved bytes" || !strings.Contains(string(output), "GitHub download interrupted after 3 attempts.") {
+								t.Fatalf("failed retry did not keep the partial transfer or show its cause: %q, %v\n%s", part, readErr, output)
+							}
+						}
+						return
+					}
 				}
 				if got, err := os.ReadFile(filepath.Join(dir, "core-events")); err != nil || string(got) != tc.events {
 					t.Fatalf("installation exceeded the chosen cores: got %q, want %q, error %v\n%s", got, tc.events, err, output)

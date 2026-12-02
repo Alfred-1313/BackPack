@@ -111,10 +111,9 @@ fi
 RED= WHITE= GRAY= NC=
 
 # Shared palette for the picker, progress board and installation results.
-install_bg='16;18;21'
 install_text='226;229;233'
 install_muted='140;145;151'
-install_accent='6;152;154'
+install_accent='0;175;255'
 install_title='255;255;255'
 install_success='78;154;6'
 install_error='204;0;0'
@@ -141,7 +140,7 @@ start_install_log() {
 install_line() {
   local text="$1" tone="${2:-$install_text}"
   if (( install_colors )); then
-    printf '\033[48;2;%sm\033[38;2;%sm%s\033[K\033[0m\n' "$install_bg" "$tone" "$text"
+    printf '\033[38;2;%sm%s\033[K\033[0m\n' "$tone" "$text"
   elif (( install_live )); then
     printf '%s\033[K\n' "$text"
   else
@@ -160,9 +159,36 @@ install_tone() {
 }
 
 install_rule() {
-  local line
+  local line glyph="${3:--}"
   printf -v line '%*s' "$1" ''
-  install_line "${line// /-}" "${2:-$install_title}"
+  install_line "${line// /$glyph}" "${2:-$install_title}"
+}
+
+install_heading() {
+  local title="$1" width="$2" columns border='=' mark='*'
+  read -r _ columns < <(stty size </dev/tty 2>/dev/null) || true
+  if [[ "${columns:-}" =~ ^[0-9]+$ ]] && (( columns > 4 && width > columns - 2 )); then
+    width=$((columns - 2))
+  fi
+  if [[ "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" =~ [Uu][Tt][Ff]-?8 ]]; then
+    border='━'
+    mark='◆'
+  fi
+  install_line ''
+  install_rule "$width" "$install_accent" "$border"
+  install_line "  $mark  BACKPACK" "$install_title"
+  install_line "     $title" "$install_muted"
+  install_rule "$width" "$install_accent" "$border"
+}
+
+install_prompt() {
+  local arrow='>'
+  if [[ "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" =~ [Uu][Tt][Ff]-?8 ]]; then arrow='❯'; fi
+  if (( install_colors )); then
+    printf '  \033[1;36m%s\033[0m %s ' "$arrow" "$1"
+  else
+    printf '  %s %s ' "$arrow" "$1"
+  fi
 }
 
 install_counts() {
@@ -197,6 +223,8 @@ read_install_step() {
   local phase message
   { IFS= read -r phase && IFS= read -r message; } < "$install_step_file" || return 0
   case "$phase" in
+    Failed)
+      report_detail[$install_component]="$message" ;;
     Downloading|Installing|Building|Dependencies|Toolchain|Verifying|Present)
       report_status[$install_component]="$phase"
       install_activity="$message" ;;
@@ -334,14 +362,30 @@ print_install_report() {
   local status="$1" color="$2" tool row result
   local ready failed skipped
   install_counts 'Not run'
-  printf '\n'
-  "$color" 'BackPack / Installation results'
+  if [[ "$color" == install_line ]]; then
+    install_heading 'BackPack / Installation results' 52
+  else
+    printf '\n'
+    "$color" 'BackPack / Installation results'
+  fi
   "$color" "Ready $ready  |  Failed $failed  |  Skipped $skipped"
-  printf '%-19s %-15s %s\n' 'COMPONENT' 'STATUS' 'SOURCE / DETAIL'
+  if [[ "$color" == install_line ]]; then
+    install_rule 32 "$install_muted"
+  else
+    printf '%-19s %-15s %s\n' 'COMPONENT' 'STATUS' 'SOURCE / DETAIL'
+  fi
   for tool in "${report_order[@]}"; do
     result="${report_status[$tool]:-Not run}"
-    printf -v row '%-19s %-15s %s%s' "${report_names[$tool]}" "$result" "$(component_source "$tool")" "${report_detail[$tool]:+ · ${report_detail[$tool]}}"
+    if [[ "$color" == install_line ]]; then
+      case "$result" in Skipped|Unsupported|'On demand'|'Not selected'|'Not run') continue ;; esac
+      printf -v row '  %-19s %s' "${report_names[$tool]}" "$result"
+    else
+      printf -v row '%-19s %-15s %s%s' "${report_names[$tool]}" "$result" "$(component_source "$tool")" "${report_detail[$tool]:+ · ${report_detail[$tool]}}"
+    fi
     "$color" "$row" "$(install_tone "$result")"
+    if [[ "$color" == install_line && ( "$result" == Failed || "$result" == Unusable ) && -n "${report_detail[$tool]:-}" ]]; then
+      install_line "    ${report_detail[$tool]}" "$install_error"
+    fi
   done
   case "$status" in
     0) "$color" 'Installation complete.' ;;
@@ -357,7 +401,7 @@ print_install_report() {
 plain_install_line() { printf '%s\n' "$1"; }
 
 finish_install() {
-  local status="$1" recent=
+  local status="$1"
   trap - EXIT
   if [[ -n "$install_worker" ]]; then
     stop_install_worker
@@ -371,15 +415,10 @@ finish_install() {
     if ! wait "$log_pid" || ! mv -fT -- "$log_temp" "$install_log"; then
       warn "Could not save the installation log to $install_log"
       rm -f -- "$log_temp"
-    elif (( install_live && status != 0 && status != 130 && status != 143 )); then
-      recent="$(sed '/^BackPack \/ Installation results$/,$d' "$install_log" | tail -n 12 || true)"
     fi
   fi
   if (( install_live )); then
     print_install_report "$status" install_line >&"$install_console"
-    if [[ -n "$recent" ]]; then
-      printf '\nRecent installer messages\n%s\n' "$recent" >&"$install_console"
-    fi
   fi
 }
 
@@ -600,8 +639,7 @@ core_picker_option() {
   fi
   printf -v row '%s%-*.*s' "$prefix" "$label_width" "$label_width" "$label"
   if (( install_colors )); then
-    printf '\033[48;2;%sm\033[38;2;%sm%s  \033[38;2;%sm%s\033[K\033[0m\n' \
-      "$install_bg" "$tone" "$row" "$status_tone" "$status"
+    printf '\033[38;2;%sm%s  \033[38;2;%sm%s\033[K\033[0m\n' "$tone" "$row" "$status_tone" "$status"
   else
     printf '%s  %s\n' "$row" "$status"
   fi
@@ -681,10 +719,7 @@ draw_install_resume() {
     for tool in "${helpers[@]}"; do summary+="${summary:+, }${report_names[$tool]:-$tool}"; done
     if (( ${#label} + ${#summary} >= width && ${#helpers[@]} > 1 )); then summary="${#helpers[@]} optional cores"; fi
   fi
-  install_line ''
-  row='  BackPack / Resume setup'
-  install_line "${row:0:width-1}" "$install_title"
-  install_rule "$((width - 1))" "$install_muted"
+  install_heading 'BackPack / Resume setup' "$((width - 1))"
   row="$label$summary"
   install_line "${row:0:width-1}"
   if (( working_backpack )); then
@@ -747,7 +782,7 @@ pick_install_cores() {
   install_picker_page=0
   draw_core_picker >&"$install_console"
   while true; do
-    printf '  Select cores: ' >&"$install_console"
+    install_prompt 'Select cores:' >&"$install_console"
     if ! IFS= read -r -u "$menu_input" input; then
       install_interrupt 130
     fi
@@ -980,6 +1015,30 @@ ensure_naive_dependencies() {
   install_step Downloading 'Downloading and installing NaiveProxy'
 }
 
+install_easymesh() {
+  local attempt output status
+  for attempt in 1 2 3; do
+    if output=$("$BIN_PATH" easy-mesh install 2>&1); then
+      printf '%s\n' "$output"
+      return 0
+    else
+      status=$?
+    fi
+    printf '%s\n' "$output" >&2
+    case "$output" in
+      *'context deadline exceeded'*|*'unexpected EOF'*|*'connection reset by peer'*|*'returned HTTP 502'*|*'returned HTTP 503'*|*'returned HTTP 504'*)
+        if (( attempt == 3 )); then
+          install_step Failed 'GitHub download interrupted after 3 attempts.'
+          return "$status"
+        fi
+        install_step Downloading "GitHub connection interrupted. Retrying Easy-Mesh ($((attempt + 1))/3)"
+        sleep "$attempt"
+        ;;
+      *) return "$status" ;;
+    esac
+  done
+}
+
 install_requested_helper() {
   local tool="$1"
   if [[ -n "$resume_dir" ]]; then
@@ -1014,7 +1073,7 @@ install_requested_helper() {
     return
   fi
   if [[ "$tool" == easytier ]]; then
-    "$BIN_PATH" easy-mesh install
+    install_easymesh
     return
   fi
   if [[ "$tool" == dagger-free ]]; then
@@ -1079,7 +1138,7 @@ install_helpers() {
           find "$resume_dir/$tool" -maxdepth 1 -type f -name '*.complete' -delete
         fi
         report_status[$tool]=Failed
-        report_detail[$tool]='See the installation log'
+        report_detail[$tool]="${report_detail[$tool]:-See the installation log}"
         err "${report_names[$tool]} installation failed (exit $install_job_status)."
         failed=1
       fi
@@ -1164,10 +1223,7 @@ install_helpers() {
 
 # Network setup uses the installer lock and runs before its install log opens.
 network_heading() {
-  install_line ''
-  install_line '  BackPack' "$install_title"
-  install_line "  $1" "$install_accent"
-  install_rule 52 "$install_muted"
+  install_heading "$1" 52
 }
 
 network_probe_list() {
@@ -1475,7 +1531,7 @@ choose_installer_action() {
     install_line '  [ 0 ]  Exit' "$install_muted"
     install_rule 52 "$install_muted"
     if [[ -n "$error" ]]; then install_line "  $error" "$install_error"; fi
-    printf '  Select an option: '
+    install_prompt 'Select an option:'
     IFS= read -r -u "$menu_input" input || exit 0
     result=0
     case "$input" in
@@ -1541,7 +1597,7 @@ prepare_install_plan() {
          { exec {menu_input}</dev/tty; } 2>/dev/null; then
         draw_install_resume "${saved[3]}" "${saved[2]}" >&"$install_console"
         while [[ -z "$decision" ]]; do
-          printf '  Select an option: ' >&"$install_console"
+          install_prompt 'Select an option:' >&"$install_console"
           if ! IFS= read -r -u "$menu_input" input; then install_interrupt 130; fi
           case "$input" in
             0)

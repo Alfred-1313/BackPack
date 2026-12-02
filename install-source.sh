@@ -7,14 +7,21 @@ if (( EUID != 0 )); then
   as_root=(sudo)
 fi
 
+prepare_checkout() {
+  local output status
+  if output=$("$@" 2>&1); then return 0; else status=$?; fi
+  printf 'BackPack setup could not complete this step.\n%s\n' "$output" >&2
+  return "$status"
+}
+
 if ! command -v git >/dev/null 2>&1; then
   if ! command -v apt-get >/dev/null 2>&1; then
     printf '%s\n' 'Install Git with your system package manager and rerun this command.' >&2
     exit 1
   fi
   printf '%s\n' 'Preparing Git and CA certificates from the OS package repositories...'
-  "${as_root[@]}" apt-get update
-  "${as_root[@]}" apt-get install -y --no-install-recommends git ca-certificates
+  prepare_checkout "${as_root[@]}" apt-get update
+  prepare_checkout "${as_root[@]}" apt-get install -y --no-install-recommends git ca-certificates
 fi
 
 repo=https://github.com/Alfred-1313/BackPack.git
@@ -23,13 +30,13 @@ if [[ -d "$checkout/.git" && ! -L "$checkout" && ! -L "$checkout/.git" ]] &&
    [[ "$(git -C "$checkout" remote get-url origin 2>/dev/null)" == "$repo" ]] &&
    [[ "$(git -C "$checkout" branch --show-current)" == main ]] &&
    status="$(git -C "$checkout" status --porcelain)" && [[ -z "$status" ]]; then
-  git -C "$checkout" pull --ff-only origin main
+  prepare_checkout git -C "$checkout" pull --ff-only --quiet origin main
 else
   if [[ -e "$checkout" || -L "$checkout" ]]; then
     checkout="$(mktemp -d ./backpack-source.XXXXXX)"
     printf 'Using a fresh checkout in %s.\n' "$checkout"
   fi
-  git clone --depth 1 --branch main "$repo" "$checkout"
+  prepare_checkout git clone --quiet --depth 1 --branch main "$repo" "$checkout"
 fi
 
 cd "$checkout"

@@ -30,25 +30,57 @@ func TestInstallerBootstrapUsesReleaseUnlessSourceRequested(t *testing.T) {
 				}
 			}
 			write("bootstrap.sh", strings.ReplaceAll(strings.ReplaceAll(string(source), "\r\n", "\n"), "if (( EUID != 0 )); then", "if false; then"))
-			write("git", "#!/usr/bin/env bash\n[[ \"$1\" == clone ]] || exit 2\nmkdir backpack-source\ncp \"$TEST_INSTALLER\" backpack-source/install.sh\n")
+			write("git", `#!/usr/bin/env bash
+if [[ "$1" == clone ]]; then
+  echo 'Cloning into backpack-source...' >&2
+  mkdir -p backpack-source/.git
+  cp "$TEST_INSTALLER" backpack-source/install.sh
+  exit
+fi
+[[ "$1" == -C && "$2" == backpack-source ]] || exit 2
+shift 2
+case "$*" in
+  'remote get-url origin') echo 'https://github.com/Alfred-1313/BackPack.git' ;;
+  'branch --show-current') echo main ;;
+  'status --porcelain') ;;
+  'pull --ff-only --quiet origin main')
+    echo 'From https://github.com/Alfred-1313/BackPack' >&2
+    echo 'Fast-forward'
+    [[ -z ${TEST_PULL_ERROR:-} ]] || { echo 'GitHub unavailable' >&2; exit 1; }
+    ;;
+  *) exit 2 ;;
+esac
+`)
 			write("installer", "#!/usr/bin/env bash\nprintf 'build=%s helpers=%s args=%s\\n' \"$BP_BUILD_FROM_SOURCE\" \"$BP_HELPERS\" \"$*\"\n")
-			cmd := exec.Command("bash", filepath.Join(dir, "bootstrap.sh"), "link", "apply", "test-link")
-			cmd.Dir = dir
+			var env []string
 			for _, item := range os.Environ() {
 				if !strings.HasPrefix(item, "BP_BUILD_FROM_SOURCE=") && !strings.HasPrefix(item, "BP_HELPERS=") && !strings.HasPrefix(item, "PATH=") {
-					cmd.Env = append(cmd.Env, item)
+					env = append(env, item)
 				}
 			}
-			cmd.Env = append(cmd.Env, "PATH="+dir+":"+os.Getenv("PATH"), "BP_HELPERS=gost", "TEST_INSTALLER="+filepath.Join(dir, "installer"))
+			env = append(env, "PATH="+dir+":"+os.Getenv("PATH"), "BP_HELPERS=gost", "TEST_INSTALLER="+filepath.Join(dir, "installer"))
 			want := requested
 			if requested == "" {
 				want = "0"
 			} else {
-				cmd.Env = append(cmd.Env, "BP_BUILD_FROM_SOURCE="+requested)
+				env = append(env, "BP_BUILD_FROM_SOURCE="+requested)
 			}
-			out, err := cmd.CombinedOutput()
-			if err != nil || !strings.Contains(string(out), "build="+want+" helpers=gost args=link apply test-link") {
-				t.Fatalf("bootstrap did not forward installation mode and selection: %v\n%s", err, out)
+			run := func(extra string) (string, error) {
+				cmd := exec.Command("bash", filepath.Join(dir, "bootstrap.sh"), "link", "apply", "test-link")
+				cmd.Dir = dir
+				cmd.Env = append(append([]string(nil), env...), extra)
+				out, err := cmd.CombinedOutput()
+				return string(out), err
+			}
+			for _, step := range []string{"clone", "pull"} {
+				out, err := run("TEST_PULL_ERROR=")
+				if err != nil || out != "build="+want+" helpers=gost args=link apply test-link\n" {
+					t.Fatalf("bootstrap %s did not quietly forward installation mode and selection: %v\n%s", step, err, out)
+				}
+			}
+			out, err := run("TEST_PULL_ERROR=1")
+			if err == nil || !strings.Contains(out, "GitHub unavailable") || strings.Contains(out, "args=link apply test-link") {
+				t.Fatalf("bootstrap failed to report the Git error: %v\n%s", err, out)
 			}
 		})
 	}
