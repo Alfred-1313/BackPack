@@ -78,6 +78,8 @@ install_live=0
 install_screen=0
 install_selected=0
 install_existing=0
+install_picker_page=0
+install_picker_pages=1
 install_worker=
 install_component=
 install_started=$SECONDS
@@ -159,6 +161,7 @@ draw_install() {
     printf '\033[?1049h\033[?25l' >&"$install_console"
     install_screen=1
   fi
+  printf '\033[?25l' >&"$install_console"
   if (( height - 9 < ${#report_order[@]} )); then
     for tool in "${report_order[@]}"; do
       [[ "$tool" != "$install_component" ]] || break
@@ -400,7 +403,7 @@ helper_platform_supported() {
 }
 
 core_picker_option() {
-  local index="$1" tool label
+  local index="$1" tool label marker=
   if (( index == 0 )); then
     label='BackPack only'
   elif (( index == ${#report_order[@]} )); then
@@ -408,36 +411,82 @@ core_picker_option() {
   else
     tool="${report_order[$index]}"
     label="${report_names[$tool]}"
-    if ! helper_platform_supported "$tool"; then label="$label (unsupported)"; fi
+    if ! helper_platform_supported "$tool"; then marker='! '; fi
   fi
-  printf '  %2d  %s' "$index" "$label"
+  printf '%s[%2d]  %s' "$marker" "$index" "$label"
 }
 
 draw_core_picker() {
-  local height width left right row index
+  local error="${1:-}" height width columns=1 cell_width rows capacity first last index column row option
   read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
-  install_line '  BackPack / Installation' '255;255;255'
-  install_line "  CORE SELECTION  |  Linux / $ARCH"
-  install_rule 42
-  install_line "$(core_picker_option 0)" '6;152;154'
-  # Two columns fit the whole selector on a standard terminal.
-  right=$((${#report_order[@]} / 2 + 1))
-  for (( index=1; index<${#report_order[@]}; index++ )); do
-    left="$(core_picker_option "$index")"
-    if [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width >= 74 )); then
-      (( index < right )) || break
-      row=
-      if (( index + right - 1 < ${#report_order[@]} )); then
-        row="$(core_picker_option "$((index + right - 1))")"
-      fi
-      printf -v left '%-36s%s' "$left" "$row"
+  [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
+  [[ "${height:-}" =~ ^[0-9]+$ ]] && (( height > 0 )) || height=24
+  (( width <= 104 )) || width=104
+  (( width < 96 )) || columns=3
+  if (( width >= 64 && width < 96 )); then columns=2; fi
+  cell_width=$(((width - 3) / columns))
+  rows=$((height - 13))
+  (( rows > 0 )) || rows=1
+  capacity=$((rows * columns))
+  if (( install_live && height >= 14 && width >= 32 )); then
+    if (( ! install_screen )); then
+      printf '\033[?1049h'
+      install_screen=1
     fi
-    install_line "$left"
+    printf '\033[?25l\033[H\033[J'
+  else
+    capacity=${#report_order[@]}
+  fi
+  install_picker_pages=$(( (${#report_order[@]} - 2 + capacity) / capacity ))
+  (( install_picker_page < install_picker_pages )) || install_picker_page=$((install_picker_pages - 1))
+  first=$((install_picker_page * capacity + 1))
+  last=$((first + capacity))
+  (( last <= ${#report_order[@]} )) || last=${#report_order[@]}
+
+  install_line ''
+  install_line '  BackPack / Installation' '255;255;255'
+  row="  Choose cores  /  Linux $ARCH"
+  install_line "${row:0:width-1}" '6;152;154'
+  install_rule "$((width - 1))"
+  row='  BackPack is included in every install.'
+  install_line "${row:0:width-1}" '140;145;151'
+  install_line ''
+  for (( index=first; index<last; )); do
+    row='  '
+    for (( column=0; column<columns && index<last; column++, index++ )); do
+      option="$(core_picker_option "$index")"
+      printf -v option '%-*s' "$cell_width" "${option:0:cell_width-1}"
+      row+="$option"
+    done
+    install_line "$row"
   done
-  install_line "$(core_picker_option "${#report_order[@]}")" '6;152;154'
-  install_rule 42
-  install_line '  Enter numbers such as 1,3,5 or 1 3 5.'
-  install_line '  NaiveProxy also needs sing-box. Ctrl+C to exit.'
+  install_line ''
+  row="  $(core_picker_option 0)   $(core_picker_option "${#report_order[@]}")"
+  if (( columns == 1 )); then
+    install_line "  $(core_picker_option 0)" '6;152;154'
+    install_line "  $(core_picker_option "${#report_order[@]}")" '6;152;154'
+  else
+    install_line "${row:0:width-1}" '6;152;154'
+  fi
+  if (( install_picker_pages > 1 )); then
+    row="  Page $((install_picker_page + 1))/$install_picker_pages"
+    row+="   [$((${#report_order[@]} + 1))] Next"
+    row+="   [$((${#report_order[@]} + 2))] Back"
+  elif [[ "$ARCH" != amd64 ]]; then
+    row='  ! Unavailable on this CPU.'
+  else
+    row='  NaiveProxy includes sing-box.'
+  fi
+  install_line "${row:0:width-1}" '140;145;151'
+  install_rule "$((width - 1))"
+  if [[ -n "$error" ]]; then
+    row="  $error"
+    install_line "${row:0:width-1}" '204;0;0'
+  else
+    row='  Choose numbers, e.g. 1,3,5. Ctrl+C exits.'
+    install_line "${row:0:width-1}" '140;145;151'
+  fi
+  if (( install_screen )); then printf '\033[?25h'; fi
 }
 
 parse_core_selection() {
@@ -473,21 +522,29 @@ parse_core_selection() {
 }
 
 pick_install_cores() {
-  local input menu_input invalid=0
+  local input menu_input error=
   [[ -n "${install_console:-}" && "$install_existing" == 0 && -z "${BP_HELPERS+x}" &&
       "${BP_HELPERS_ONLY:-0}" != 1 && ${#BP_ARGS[@]} == 0 && "$release_is_local" == 0 ]] || return 0
   if ! { exec {menu_input}</dev/tty; } 2>/dev/null; then return 0; fi
   while true; do
-    draw_core_picker >&"$install_console"
-    if (( invalid )); then
-      install_line '  Invalid selection. Choose the displayed numbers.' '204;0;0' >&"$install_console"
-    fi
+    draw_core_picker "$error" >&"$install_console"
     printf '  Select cores: ' >&"$install_console"
     if ! IFS= read -r -u "$menu_input" input; then
       install_interrupt 130
     fi
+    if (( install_picker_pages > 1 )); then
+      if [[ "$input" == "$((${#report_order[@]} + 1))" ]]; then
+        install_picker_page=$(((install_picker_page + 1) % install_picker_pages))
+        error=
+        continue
+      elif [[ "$input" == "$((${#report_order[@]} + 2))" ]]; then
+        install_picker_page=$(((install_picker_page + install_picker_pages - 1) % install_picker_pages))
+        error=
+        continue
+      fi
+    fi
     if parse_core_selection "$input"; then break; fi
-    invalid=1
+    error='Invalid selection. Use the listed numbers.'
   done
   exec {menu_input}<&-
   install_selected=1

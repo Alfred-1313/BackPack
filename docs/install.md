@@ -24,6 +24,7 @@ When run in a terminal on a fresh online server, the installer lists the
 optional cores with numbers. Enter one or more numbers separated by commas or
 spaces. Enter `0` for BackPack alone, or use the listed number for all supported
 cores. Invalid input returns to the selector. Ctrl+C stops the installation.
+On smaller terminals, use the numbered Next and Back options to browse the list.
 
 The live board shows which component is downloading or building and which
 components succeeded, were skipped, or failed. A requested helper failure does
