@@ -1210,7 +1210,7 @@ probe_ubuntu_mirror() {
     -o "$stage/$index.release" -w '%{speed_download}' -- "${mirror%/}/dists/$VERSION_CODENAME/InRelease")" || return 1
   [[ "$speed" =~ ^[0-9]+([.][0-9]+)?$ ]] || return 1
   grep -qFx -- '-----BEGIN PGP SIGNED MESSAGE-----' "$stage/$index.release" || return 1
-  printf '%s %s\n' "$speed" "$mirror"
+  printf '%s\n' "$speed"
 }
 
 rewrite_ubuntu_mirror() {
@@ -1244,14 +1244,20 @@ rewrite_ubuntu_mirror() {
 }
 
 run_mirror_setup() (
-  local ID= VERSION_CODENAME= stage candidate sources selection speed url row backup index
-  local -a ranked=() mirrors=(
+  local ID= VERSION_CODENAME= stage candidate sources selection speed display_speed url backup index
+  local red= green= blue= cyan= white= reset= divider='======================================='
+  local -a working=() ranked=() mirrors=(
     https://ubuntu.pishgaman.net/ubuntu http://mirror.aminidc.com/ubuntu https://ubuntu.pars.host
     https://ir.ubuntu.sindad.cloud/ubuntu https://ubuntu.shatel.ir/ubuntu https://ubuntu.mobinhost.com/ubuntu
     https://mirror.iranserver.com/ubuntu https://mirror.arvancloud.ir/ubuntu http://ir.archive.ubuntu.com/ubuntu
     https://ubuntu.parsvds.com/ubuntu/
   )
-  network_heading 'Mirror / Ubuntu APT'
+  if (( install_colors )); then
+    red=$'\033[0;31m' green=$'\033[0;32m' blue=$'\033[0;34m'
+    cyan=$'\033[0;36m' white=$'\033[0;37m' reset=$'\033[0m'
+  fi
+  printf '\n%s%s%s\n%s    Ubuntu Mirror Speed Tester%s\n%s%s%s\n\n' \
+    "$blue" "$divider" "$reset" "$white" "$reset" "$blue" "$divider" "$reset"
   if [[ -r /etc/os-release ]]; then . /etc/os-release; fi
   if [[ "$ID" != ubuntu || ! "$VERSION_CODENAME" =~ ^[a-z]+$ || ( "$ARCH" != amd64 && "$ARCH" != 386 ) ]]; then
     install_line '  These mirrors serve Ubuntu x86 packages.' "$install_warning"
@@ -1265,36 +1271,51 @@ run_mirror_setup() (
   fi
   stage="$(mktemp -d)" || return 1
   trap 'rm -rf -- "$stage"' EXIT
-  install_line "  Testing package indexes for $VERSION_CODENAME." "$install_muted"
-  network_probe_list probe_ubuntu_mirror "$stage" "${mirrors[@]}" 2>/dev/null
-  mapfile -t ranked < <(LC_ALL=C sort -k1,1nr -k2,2 "$stage"/*.result)
-  if (( ${#ranked[@]} == 0 )); then
-    install_line '  No mirror served a usable package index.' "$install_error"
+  printf '%sTesting mirrors... (this may take a moment)%s\n\n' "$white" "$reset"
+  for index in "${!mirrors[@]}"; do
+    url="${mirrors[$index]}"
+    if speed="$(probe_ubuntu_mirror "$url" "$stage" "$index" 2>/dev/null)"; then
+      display_speed="$(LC_ALL=C awk -v bytes="$speed" 'BEGIN {
+        if (bytes >= 1048576) printf "%.2f MiB/s", bytes / 1048576
+        else printf "%.1f KiB/s", bytes / 1024
+      }')"
+      working+=("$speed $url $display_speed")
+      printf '  %s✓%s [%d] %s%s%s\n      → Speed: %s%s%s\n\n' \
+        "$green" "$reset" "$((index + 1))" "$cyan" "$url" "$reset" "$green" "$display_speed" "$reset"
+    else
+      printf '  %s✗%s [%d] %s%s%s\n      → %sFailed to connect%s\n\n' \
+        "$red" "$reset" "$((index + 1))" "$cyan" "$url" "$reset" "$red" "$reset"
+    fi
+  done
+  printf '%s%s%s\n%s    Ranking by Speed (Working Mirrors)%s\n%s%s%s\n\n' \
+    "$blue" "$divider" "$reset" "$white" "$reset" "$blue" "$divider" "$reset"
+  if (( ${#working[@]} == 0 )); then
+    printf '%sNo working mirrors found.%s\n' "$red" "$reset"
     return 1
   fi
-  install_line ''
-  printf '  %-6s  %-12s  %s\n' 'OPTION' 'SPEED' 'MIRROR'
+  mapfile -t ranked < <(printf '%s\n' "${working[@]}" | LC_ALL=C sort -k1,1nr -k2,2)
   for index in "${!ranked[@]}"; do
-    read -r speed url <<< "${ranked[$index]}"
-    speed="$(LC_ALL=C awk -v bytes="$speed" 'BEGIN { printf "%.1f KiB/s", bytes / 1024 }')"
-    printf -v row '  %-6s  %-12s  %s' "[ $((index + 1)) ]" "$speed" "$url"
-    if (( index == 0 )); then install_line "$row" "$install_success"; else install_line "$row"; fi
+    read -r _ url display_speed <<< "${ranked[$index]}"
+    printf '[%d] %s%s%s\n    Speed: %s%s%s\n\n' \
+      "$((index + 1))" "$cyan" "$url" "$reset" "$green" "$display_speed" "$reset"
   done
-  install_line '  [ 0 ]  Back to main menu' "$install_muted"
+  printf '%s%s%s\n[0] Back to main menu\n' "$blue" "$divider" "$reset"
   while true; do
-    printf '\n  Select mirror: '
+    printf '%sSelect a mirror number to use (1-%d): %s' "$white" "${#ranked[@]}" "$reset"
     IFS= read -r -u "$menu_input" selection || return 2
     [[ "$selection" != 0 ]] || return 2
     if [[ "$selection" =~ ^[1-9][0-9]?$ ]] && (( selection <= ${#ranked[@]} )); then break; fi
-    install_line '  Enter a mirror number from the table.' "$install_error"
+    printf '%sInvalid selection. Enter a mirror number or 0 to go back.%s\n' "$red" "$reset"
   done
-  read -r _ url <<< "${ranked[selection - 1]}"
+  read -r _ url _ <<< "${ranked[selection - 1]}"
+  printf '→ %s%s%s\n\n%sSetting mirror to:%s %s%s%s\n' \
+    "$green" "$selection" "$reset" "$green" "$reset" "$cyan" "$url" "$reset"
   candidate="$stage/${sources##*/}"
   if ! rewrite_ubuntu_mirror "$sources" "$url" "${mirrors[*]}" > "$candidate"; then
     install_line '  No Ubuntu archive entry could be updated in this file.' "$install_error"
     return 1
   fi
-  install_line "  Checking APT with $url" "$install_accent"
+  printf '%sRunning apt-get update...%s\n' "$blue" "$reset"
   if ! apt-get -o "Dir::Etc::sourcelist=$candidate" -o 'Dir::Etc::sourceparts=-' \
     -o 'APT::Get::List-Cleanup=0' -o 'APT::Update::Error-Mode=any' update; then
     install_line '  APT could not validate the selected mirror.' "$install_error"
@@ -1302,7 +1323,7 @@ run_mirror_setup() (
   fi
   backup="$(backup_network_config "$sources")" || return 1
   replace_network_config "$sources" "$candidate" || return 1
-  install_line "  Mirror applied   $url" "$install_success"
+  printf '%sDone! Mirror updated successfully.%s\n' "$green" "$reset"
   install_line "  Backup           $backup" "$install_muted"
 )
 

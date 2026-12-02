@@ -34,7 +34,7 @@ func TestInstallerNetworkMenu(t *testing.T) {
 		{name: "mirror-deb822", input: "2\n1\n\n0\n", sources: deb822},
 		{name: "mirror-legacy", input: "2\n1\n\n0\n", sources: legacy},
 		{name: "mirror-apt-failure", input: "2\n1\n\n0\n", sources: deb822, fail: true},
-		{name: "mirror-back", input: "2\n0\n0\n", sources: deb822, back: true},
+		{name: "mirror-back", input: "2\nwrong\n0\n0\n", sources: deb822, back: true},
 		{name: "dns-count-back", input: "3\n0\n0\n", back: true},
 		{name: "dns-confirmation-back", input: "3\n2\n0\n0\n0\n", back: true},
 		{name: "dns-reselect-count", input: "3\n2\n0\n1\ny\n0\n0\n"},
@@ -124,11 +124,27 @@ printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\nexample.com. 1 IN
 			}
 			text := string(output)
 			if tc.back && (strings.Count(text, "Server setup") != 2 || strings.Contains(text, "\x1b[2J") ||
-				strings.Contains(text, "BackPack / Installation results") || strings.Contains(text, "Checking APT with")) {
+				strings.Contains(text, "BackPack / Installation results") || strings.Contains(text, "Running apt-get update")) {
 				t.Fatalf("Back must return directly to the main menu without changing settings\n%s", output)
 			}
 			switch {
 			case tc.sources != "":
+				header := strings.Index(text, "Ubuntu Mirror Speed Tester")
+				probe := strings.Index(text, "✓ [5] "+selectedMirror)
+				ranking := strings.Index(text, "Ranking by Speed (Working Mirrors)")
+				fastest := strings.Index(text, "\n[1] "+selectedMirror)
+				next := strings.Index(text, "\n[2] https://mirror.iranserver.com/ubuntu")
+				if header < 0 || probe <= header || ranking <= probe || fastest <= ranking || next <= fastest ||
+					!strings.Contains(text, "✗ [1] https://ubuntu.pishgaman.net/ubuntu") ||
+					!strings.Contains(text, "Select a mirror number to use (1-2)") {
+					t.Fatalf("expected smirror's probe output followed by a ranked selection\n%s", output)
+				}
+				if tc.back && !strings.Contains(text, "Invalid selection. Enter a mirror number or 0 to go back.") {
+					t.Fatalf("invalid mirror selection must keep the prompt available\n%s", output)
+				}
+				if strings.Contains(text, "Done! Mirror updated successfully.") == (tc.fail || tc.back) {
+					t.Fatalf("mirror update success must follow successful APT validation\n%s", output)
+				}
 				want := tc.sources
 				if !tc.fail && !tc.back {
 					want = strings.ReplaceAll(want, "http://archive.ubuntu.com/ubuntu", selectedMirror)
