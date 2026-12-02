@@ -20,7 +20,7 @@ export async function maintView(ctx) {
 
   openScreen('maint', {
     pick: '.dlg[data-d="maint"]',
-    bind: (root, close, template) => {
+    bind: (root, close) => {
       const from = ctx.query.get('from');
       root.querySelector('.maint-back').addEventListener('click', () => {
         if (from === 'health' || from === 'settings') go('/' + from);
@@ -198,19 +198,11 @@ export async function maintView(ctx) {
       }
 
       /* tabs */
-      const backupPane = template.querySelector('.dlg[data-d="backup"] .pane6[data-p="bk"]');
-      backupPane.hidden = true;
-      root.querySelector('.panes').append(backupPane);
-      let backupBound = false;
       const tabs = $$('.tabs button', root);
       const panes = $$('.pane6', root);
       tabs.forEach(b => b.addEventListener('click', () => {
         tabs.forEach(x => x.classList.toggle('on', x === b));
         panes.forEach(p => { p.hidden = p.dataset.p !== b.dataset.t6; });
-        if (b.dataset.t6 === 'bk' && !backupBound) {
-          backupBound = true;
-          bindBackupPane(backupPane);
-        }
       }));
 
       ctx.setTeardown(() => { if (poll) clearInterval(poll); close(); });

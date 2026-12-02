@@ -158,7 +158,7 @@ These belong to the machine rather than to one tunnel.
 | Alerts | `#/alerts` | The alert history: what fired, when, and about which tunnel. | The alert history |
 | Routed tunnels | `#/omni` | Opens the OmniTunnel management dialog from Manage. | — |
 | Health check | `#/health` | Machine-level checks and fixes. **Check update** on the BackPack row opens Maintenance. | Manage → Health Check |
-| Maintenance | `#/maintenance` | Update from a release or an uploaded archive, roll back to a restore point, or manage ZIP backups. | 8 Update |
+| Maintenance | `#/maintenance` | Update from a release or an uploaded archive and roll back to a restore point. | 8 Update |
 | Backup | `#/backup` | Open below Health check in Overview. Download a ZIP, import a ZIP or an older tar.gz, and test, restore, or delete backups kept on this server. | 4 Backup & Restore |
 | Support | `#/support` | Static. Addresses copy on click. | — |
 | Enjoying Backpack? | `#/star` | Static. | — |
