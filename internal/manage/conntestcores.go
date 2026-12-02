@@ -12,6 +12,7 @@ import (
 	"github.com/backpack/backpack/internal/gostcore"
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/matrix"
+	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
@@ -24,6 +25,8 @@ import (
 // versions. Both ends use the selected release instead of a stale helper pin.
 func ctCoreID(tr string) string {
 	switch {
+	case tr == pahlavi.Transport:
+		return "pahlavi"
 	case tr == "naive" || tr == "anytls":
 		return "sing-box"
 	case tr == "xhttp" || tr == "reality":
@@ -54,6 +57,11 @@ func ctCoreID(tr string) string {
 
 func ctInstalledTestCore(ctx context.Context, id string) string {
 	switch id {
+	case "pahlavi":
+		v, _, err := pahlavi.InstalledVersion()
+		if err == nil {
+			return v
+		}
 	case "xray":
 		v, err := xraycore.InstalledVersion(ctx)
 		if err == nil {
@@ -110,6 +118,11 @@ func ctInstalledTestCore(ctx context.Context, id string) string {
 func ctInstallTestCore(ctx context.Context, id, version string) error {
 	step := func(string) {}
 	switch id {
+	case "pahlavi":
+		if version != "" {
+			return pahlavi.InstallUpdate(ctx, version)
+		}
+		return pahlavi.Ensure(ctx)
 	case "naive":
 		return naive.EnsureClient(ctx)
 	case "xray":

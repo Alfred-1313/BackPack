@@ -50,6 +50,12 @@ type SetupLinkInfo struct {
 // link names; empty uses this server's public address, as the menu does.
 func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 	cfg, cfgErr := LoadTunnelConfig(name)
+	if cfgErr == nil && cfg.Pahlavi.Present() {
+		if cfg.Pahlavi.Role != "server" {
+			return SetupLinkInfo{}, fmt.Errorf("open Setup link on Iran for Pahlavi")
+		}
+		return importedSetupLink(pahlaviShare(name, cfg.Pahlavi))
+	}
 	if cfgErr == nil && cfg.Pengu.Present() {
 		if cfg.Pengu.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open Setup link on Iran for PenguTunnel")

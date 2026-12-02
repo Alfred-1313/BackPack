@@ -12,16 +12,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/backpack/backpack/internal/optimize"
-
+	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage/backup"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/host"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
-
-	"github.com/backpack/backpack/config"
-	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/nativebackhaul"
+	"github.com/backpack/backpack/internal/optimize"
+	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/utils/network"
 )
@@ -371,6 +370,16 @@ func tunnelChecksFor(t core.Tunnel, pairs [][2]string) []Check {
 		return append(out, nativeConfigCheck(g, cfg.Backhaul))
 	}
 
+	if strings.HasPrefix(t.Transport, "pahlavi/") {
+		cfg, err := core.LoadTunnelConfig(t.Name)
+		if err == nil {
+			err = pahlavi.Validate(cfg.Pahlavi)
+		}
+		if err != nil {
+			return append(out, Check{Group: g, Name: "Config", Level: CheckFail, Detail: err.Error()})
+		}
+		return append(out, Check{Group: g, Name: "Config", Level: CheckOK, Detail: "Pahlavi reverse TCP; unencrypted, no built-in peer authentication"})
+	}
 	// Config parses and is complete.
 	spec, err := tunnelspec.Load(t.Name)
 	if err != nil {

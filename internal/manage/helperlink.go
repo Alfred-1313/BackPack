@@ -15,6 +15,7 @@ import (
 	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/nativebackhaul"
+	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/pengutunnel"
 )
 
@@ -64,7 +65,7 @@ func daggerShare(name string, c config.DaggerConfig) ShareLink {
 }
 
 func importedLink(tr string) bool {
-	return strings.HasPrefix(tr, pengutunnel.Prefix) || strings.HasPrefix(tr, "native-") || strings.HasPrefix(tr, "backhaul-") || strings.HasPrefix(tr, "dagger-")
+	return tr == pahlavi.Transport || strings.HasPrefix(tr, pengutunnel.Prefix) || strings.HasPrefix(tr, "native-") || strings.HasPrefix(tr, "backhaul-") || strings.HasPrefix(tr, "dagger-")
 }
 
 func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
@@ -94,6 +95,9 @@ func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 	defer cancel()
+	if l.Tr == pahlavi.Transport {
+		return applyPahlaviPeer(ctx, l.Name, pahlaviPeer(l, uint16(port)))
+	}
 	if mode, ok := strings.CutPrefix(l.Tr, pengutunnel.Prefix); ok {
 		return applyPenguPeer(ctx, l.Name, penguPeer(l, mode, uint16(port)))
 	}

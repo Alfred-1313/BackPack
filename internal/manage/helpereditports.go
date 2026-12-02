@@ -35,6 +35,15 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 	acceptUDP := false
 	binds := make(map[helperBind]bool)
 	switch {
+	case cfg.Pahlavi.Present():
+		c := cfg.Pahlavi
+		if c.Role == "server" {
+			control = ":" + linkPort(c.Port)
+			rules = c.Ports
+			if c.AutoSync {
+				binds[helperBind{"tcp", ":" + linkPort(c.SyncPort)}] = true
+			}
+		}
 	case cfg.Matrix.Present():
 		c := cfg.Matrix
 		rules, acceptUDP = c.Ports, c.AcceptUDP

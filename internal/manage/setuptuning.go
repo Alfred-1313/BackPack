@@ -9,6 +9,7 @@ import (
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/nativebackhaul"
 	"github.com/backpack/backpack/internal/omni"
+	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/pengutunnel"
 )
 
@@ -40,6 +41,7 @@ var setupPerformance = buildSetupPerformance()
 
 func buildSetupPerformance() map[string]SetupPerformance {
 	m := map[string]SetupPerformance{}
+	m[pahlavi.Transport] = performance("Parallel connections", 64, 128, 256, 1, 2000)
 	for _, mode := range pengutunnel.Options() {
 		p := performance("Parallel connections", 1, 2, 4, 1, 32)
 		if mode.TUN {

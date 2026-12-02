@@ -68,6 +68,8 @@ export function addView(ctx, replaceName = '') {
           forward: true, udp: true, needsRoot: true, setupFamilies: ['ipv4', 'ipv6'] }];
       };
       const managedReverse = new Map([
+        ['pahlavi-tcp', { value: 'pahlavi-tcp', mode: 'pahlavi', label: 'TCP', pahlavi: true,
+          port: true, forward: true, secret: false, setupFamilies: ['ipv4'] }],
         ...backhaulChoices.filter(item => item.direction === 'reverse').map(item => [item.id, {
           ...item, backhaul: true, port: true, value: item.id, mode: item.value,
         }]),
@@ -243,7 +245,7 @@ export function addView(ctx, replaceName = '') {
       const routedGRE = () => greSelected() && chosen.carrier !== 'gretap';
       const setupProfile = () => opts.setupPerformance?.[chosen.direction === 'direct' ? chosen.carrier : chosen.transport];
       const setupChoices = new Map();
-      let setupGroups, lastSetupProfile, daggerFields, penguFields;
+      let setupGroups, lastSetupProfile, daggerFields, penguFields, pahlaviGroup, pahlaviSync, pahlaviAuto;
       const addressChoice = el('select', { id: 'setupAddressFamily' }, [
         el('option', { value: 'ipv4', text: 'IPv4', selected: true }),
         el('option', { value: 'ipv6', text: 'IPv6' }),
@@ -874,7 +876,9 @@ export function addView(ctx, replaceName = '') {
         }
         reversePort.closest('.f3').hidden = !!setup && !setup.port;
         reversePort.placeholder = reverseEasyTier ? '2090' : reverseMatrix ? '2097' : setup ? '1–65535' : '4443 or 85.10.11.51:4443';
-        if (reversePortHint) reversePortHint.textContent = reverseMatrix
+        reversePort.closest('.f3').querySelector('label').textContent = setup?.pahlavi ? 'Bridge port' : 'Tunnel port';
+        if (reversePortHint) reversePortHint.textContent = setup?.pahlavi
+          ? 'Kharej connects to this TCP port on Iran.' : reverseMatrix
           ? 'Tinc listens on Iran over TCP and UDP. Blank uses 2097.'
           : reverseEasyTier ? 'Iran listens on this port. Blank uses 2090.' : standardReversePortHint;
         reverseForward.closest('.f3').querySelector('label').textContent =
@@ -883,7 +887,8 @@ export function addView(ctx, replaceName = '') {
         reverseForward.closest('.f3').querySelector('.hint').textContent =
           setup?.pengu ? 'Enter TCP ports or use udp: for UDP. Example: 8443=443, udp:51820.'
             : chosen.transport === 'udp-padder' ? 'UDP only. Example: 51820=51821. The original Depadder can remove X bytes at the end of the payload.'
-              : forwardPortsHint;
+              : setup?.pahlavi ? 'TCP only. Enter port numbers; each forwards to the same TCP port on Kharej.'
+                : forwardPortsHint;
         if (routed?.pengu) {
           directForward.placeholder = '443, 8443=443, udp:51820';
           directForward.closest('.f3').querySelector('.hint').textContent =
@@ -1599,6 +1604,14 @@ export function addView(ctx, replaceName = '') {
 
       function paintSetupTuning() {
         if (!setupGroups) return;
+        if (pahlaviGroup) {
+          const active = !!reverseSetup()?.pahlavi;
+          pahlaviGroup.hidden = !active;
+          if (active) {
+            reverseForward.closest('.f3').hidden = pahlaviAuto.checked();
+            root.querySelector('#atok').closest('.f3').hidden = true;
+          }
+        }
         const profile = setupProfile(), id = currentSetupID();
         const { group, optional, cards, summary, tunnelFields, performanceFields, optionalFields,
           value, greMTUHint, delay, mtu, httpPath, httpHost, mux, waterWallFields, wwIranMTU, wwPeerMTU } = setupGroups;
@@ -1924,6 +1937,32 @@ export function addView(ctx, replaceName = '') {
         setupGroups = addSetupTuning(details.querySelector('#atok').closest('.fgrid'), perf, opt);
         daggerFields = addDaggerFields(details);
         penguFields = addPenguFields(details, opt);
+        const sync = tuningField('pahlaviSyncPort', 'Sync port');
+        pahlaviSync = sync.input;
+        pahlaviSync.value = '7001';
+        pahlaviSync.min = 1;
+        pahlaviSync.max = 65535;
+        const random = el('button', { type: 'button', class: 'mini3', text: 'Random',
+          'aria-label': 'Choose an unused sync port' });
+        random.addEventListener('click', async () => {
+          try { pahlaviSync.value = (await api.tunnelSuggest()).port; }
+          catch (e) { oops(e); }
+        });
+        sync.row.append(el('div', { class: 'withb' }, pahlaviSync, random));
+        pahlaviAuto = tuningSwitch('AutoSync listening TCP ports from Kharej',
+          'On exposes detected listening ports on Kharej. Off uses only your selected ports.');
+        pahlaviAuto.row.addEventListener('click', event => {
+          if (!event.target.closest('[role="switch"]')) return;
+          applyShape();
+          scheduleForwardCheck();
+        });
+        pahlaviGroup = el('div', { class: 'grp3', hidden: true }, [
+          el('div', { class: 'gl3', text: 'Pahlavi settings' }),
+          el('div', { class: 'fgrid' }, sync.row),
+          pahlaviAuto.row,
+          el('div', { class: 'hint', text: 'The original transport is unencrypted and has no peer authentication.' }),
+        ]);
+        details.append(pahlaviGroup);
         opt.append(mtOptional);
         /* PCK's fine-tuning goes with the presets it overrides, on the same
            step, rather than among the fields that name the tunnel. */
@@ -2047,6 +2086,16 @@ export function addView(ctx, replaceName = '') {
         if (preset && !setupProfile()) {
           [...root.querySelectorAll('.rp')].find(b => inShape(b) &&
             (b.dataset.pre || b.querySelector('.key2')?.textContent) === preset)?.click();
+        }
+        if (replacement.pahlavi) {
+          setupChoices.set('pahlavi-tcp', preset === 'custom' ? 'turbo' : preset || 'turbo');
+          pahlaviSync.value = replacement.pahlavi.syncPort;
+          const auto = pahlaviAuto.row.querySelector('[role="switch"]');
+          auto.classList.toggle('on', replacement.pahlavi.autoSync);
+          auto.setAttribute('aria-checked', String(replacement.pahlavi.autoSync));
+          setupGroups.value.input.value = replacement.pahlavi.pool;
+          setupGroups.value.input.dispatchEvent(new Event('input'));
+          paintSetupTuning();
         }
         steps.forEach((pane, i) => { pane.hidden = i !== 1; });
         root.dispatchEvent(new CustomEvent('step', { detail: { at: 1, of: steps.length } }));
@@ -2253,6 +2302,13 @@ export function addView(ctx, replaceName = '') {
         const dagger = officialDagger();
         const setupFamily = addressChoice.value;
         const pengu = penguSetup();
+        if (setup?.pahlavi) {
+          if (mtMode.value && mtEntry.value !== mtExit.value) throw new Error('Pahlavi requires the same MTProxy port on Iran and Kharej.');
+          if (!pahlaviSync.checkValidity()) throw new Error('Enter a sync port from 1 to 65535.');
+          return createDestination('pahlavi', { name: payload.name, port: Number(payload.tunnelPort),
+            syncPort: Number(pahlaviSync.value), autoSync: pahlaviAuto.checked(),
+            ports: payload.ports || '', setupFamily, tuning }, api.pahlaviCreate, r => r.setup);
+        }
         if (pengu) {
           const form = { name: payload.name, transport: pengu.mode, direction: chosen.direction,
             family: setupFamily, ports: payload.ports || '', preset: tuning?.preset };

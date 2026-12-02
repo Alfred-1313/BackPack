@@ -37,6 +37,8 @@ func ctTerminalClip(text string, width int) string {
 
 func ctTerminalCore(tr string) string {
 	switch {
+	case tr == "pahlavi-tcp":
+		return "Pahlavi"
 	case strings.HasPrefix(tr, ctOmniPrefix):
 		return "OmniTunnel"
 	case strings.HasPrefix(tr, ctDaggerPrefix):

@@ -65,10 +65,10 @@ fi
 
 if [[ $EUID -ne 0 ]]; then err "Please run as root (sudo)."; exit 1; fi
 
-report_order=(backpack backhaul waterwall daggerconnect dagger-free pengutunnel udp-padder omni gost gost-v2 xray sing-box naive matrix easytier)
+report_order=(backpack backhaul waterwall daggerconnect dagger-free pengutunnel pahlavi udp-padder omni gost gost-v2 xray sing-box naive matrix easytier)
 declare -A report_names=(
   [backpack]=BackPack [backhaul]=Backhaul [waterwall]=WaterWall [daggerconnect]=DaggerConnect
-  [dagger-free]='DaggerConnect Free' [pengutunnel]=PenguTunnel [udp-padder]='UDP Padder' [omni]=OmniTunnel [gost]='GOST 3' [gost-v2]='GOST 2' [xray]=Xray
+  [dagger-free]='DaggerConnect Free' [pahlavi]=Pahlavi [pengutunnel]=PenguTunnel [udp-padder]='UDP Padder' [omni]=OmniTunnel [gost]='GOST 3' [gost-v2]='GOST 2' [xray]=Xray
   [sing-box]=sing-box [naive]=NaiveProxy [matrix]='Matrix (Tinc)' [easytier]='Easy-Mesh v2'
 )
 declare -A report_status=() report_detail=()
@@ -186,8 +186,8 @@ OMNI_REVISION=acf4e6e5bacc4aa841320e39cff4b51e3f2a9eec
 
 helpers_validate() {
   [[ -z "${BP_HELPERS:-}" ]] && return 0
-  if ! [[ "$BP_HELPERS" =~ ^((naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder|easytier|matrix|sing-box),)*(naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|udp-padder|easytier|matrix|sing-box)$ ]]; then
-    err 'BP_HELPERS accepts a comma-separated list of naive, xray, gost, gost-v2, omni, anytls, dagger-free, backhaul, waterwall, pengutunnel, udp-padder, easytier, matrix and sing-box'
+  if ! [[ "$BP_HELPERS" =~ ^((naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|udp-padder|easytier|matrix|sing-box),)*(naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|udp-padder|easytier|matrix|sing-box)$ ]]; then
+    err 'BP_HELPERS accepts a comma-separated list of naive, xray, gost, gost-v2, omni, anytls, dagger-free, backhaul, waterwall, pengutunnel, pahlavi, udp-padder, easytier, matrix and sing-box'
     return 2
   fi
 }
@@ -195,7 +195,7 @@ helpers_validate() {
 helper_platform_supported() {
   [[ "$(uname -s)" == Linux ]] || return 1
   case "$1" in
-    dagger-free|pengutunnel|udp-padder) [[ "$ARCH" == amd64 ]] || return 1 ;;
+    dagger-free|pengutunnel|pahlavi|udp-padder) [[ "$ARCH" == amd64 ]] || return 1 ;;
   esac
   [[ "$1" == matrix || "$ARCH" == amd64 || "$ARCH" == arm64 ]]
 }
@@ -250,7 +250,7 @@ helper_present() (
     easytier)
       "$BIN_PATH" easy-mesh installed >/dev/null 2>&1
       ;;
-    backhaul|waterwall|pengutunnel|udp-padder) "$BIN_PATH" "$1" installed >/dev/null 2>&1 ;;
+    backhaul|waterwall|pengutunnel|pahlavi|udp-padder) "$BIN_PATH" "$1" installed >/dev/null 2>&1 ;;
     dagger-free) "$BIN_PATH" daggerconnect installed >/dev/null 2>&1 ;;
     omni)
       if "$BIN_PATH" omni installed >/dev/null 2>&1; then return 0; fi
@@ -328,7 +328,7 @@ helper_requested() {
     daggerconnect)
       [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
         helper_platform_supported "$1" ;;
-    backhaul|waterwall|pengutunnel|udp-padder)
+    backhaul|waterwall|pengutunnel|pahlavi|udp-padder)
       [[ "$list" == *,"$1",* ]] ||
         { [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 && "$ARCH" == amd64 ]] &&
           "$BIN_PATH" "$1" supported >/dev/null 2>&1; }
@@ -403,7 +403,7 @@ install_requested_helper() {
     "$BIN_PATH" udp-padder install
     return
   fi
-  if [[ "$tool" == backhaul || "$tool" == waterwall || "$tool" == pengutunnel ]]; then
+  if [[ "$tool" == backhaul || "$tool" == waterwall || "$tool" == pengutunnel || "$tool" == pahlavi ]]; then
     "$BIN_PATH" "$tool" install
     return
   fi
@@ -481,7 +481,7 @@ install_helpers() {
       report_status[$tool]=Present
     else
       case "$tool" in
-        xray|sing-box|gost|gost-v2|matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel|udp-padder) report_status[$tool]='On demand' ;;
+        xray|sing-box|gost|gost-v2|matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|udp-padder) report_status[$tool]='On demand' ;;
         *) report_status[$tool]='Not selected' ;;
       esac
     fi

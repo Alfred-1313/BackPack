@@ -21,6 +21,7 @@ import (
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/nativebackhaul"
+	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/pengutunnel"
 )
 
@@ -91,6 +92,19 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 	}
 
 	switch {
+	case cfg.Pahlavi.Present():
+		c := cfg.Pahlavi
+		s.Family, s.Transport = "Pahlavi", "TCP"
+		input("iran_host", "Iran address", connection, c.IranHost, true)
+		number("port", "Bridge port", connection, int(c.Port), 1, 65535, true)
+		number("sync_port", "Sync port", connection, int(c.SyncPort), 1, 65535, true)
+		preset(c.Preset)
+		number("pool", "Parallel connections", tune, c.Pool, 1, 2000, true)
+		if c.Role == "server" {
+			add("auto_sync", "AutoSync all listening TCP ports", connection, "checkbox", c.AutoSync, false, 0, 0)
+			forwards(strings.Join(c.Ports, ", "))
+		}
+		return "pahlavi", s
 	case cfg.Matrix.Present():
 		c := cfg.Matrix
 		s.Family, s.Transport = "Matrix", "Tinc"
@@ -352,7 +366,9 @@ func applyHelperPreset(table string, settings map[string]any, preset string, cha
 	}
 	mode, _ := settings["mode"].(string)
 	key := "lanes"
-	if table == "pengu" {
+	if table == "pahlavi" {
+		key, mode = "pool", pahlavi.Transport
+	} else if table == "pengu" {
 		key = "pool"
 		mode = "pengu-" + mode
 		if choice, _ := pengutunnel.Find(strings.TrimPrefix(mode, "pengu-")); choice.IPX {
@@ -373,6 +389,8 @@ func applyHelperPreset(table string, settings map[string]any, preset string, cha
 
 func validateHelperEdit(name string, c config.Config) error {
 	switch {
+	case c.Pahlavi.Present():
+		return pahlavi.Validate(c.Pahlavi)
 	case c.Matrix.Present():
 		return matrix.Validate(c.Matrix)
 	case c.Pengu.Present():

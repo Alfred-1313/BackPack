@@ -35,12 +35,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/backpack/backpack/internal/metrics"
-	"github.com/backpack/backpack/internal/tunhist"
-
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/gostcore"
 	"github.com/backpack/backpack/internal/manage"
+	"github.com/backpack/backpack/internal/metrics"
+	"github.com/backpack/backpack/internal/tunhist"
 )
 
 // Result is everything a command produced: what to print, what to print on
@@ -140,6 +139,8 @@ func Run(args []string) Result {
 		return runBackhaul(args[1:])
 	case "pengutunnel":
 		return runPenguTunnel(args[1:])
+	case "pahlavi":
+		return runPahlavi(args[1:])
 	case "udp-padder":
 		return runUDPPadder(args[1:])
 	case "easy-mesh":
@@ -538,7 +539,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3", "sing-box", "xray":
+	case "pahlavi", "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3", "sing-box", "xray":
 		return true
 	}
 	return false

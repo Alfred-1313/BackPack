@@ -8,22 +8,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/backpack/backpack/internal/metrics"
-
+	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/client"
 	"github.com/backpack/backpack/internal/daggerconnect"
+	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/nativebackhaul"
+	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/pengutunnel"
-
 	"github.com/backpack/backpack/internal/server"
 	"github.com/backpack/backpack/internal/udppadder"
 	"github.com/backpack/backpack/internal/utils"
 	"github.com/backpack/backpack/internal/utils/handlers"
 	"github.com/backpack/backpack/internal/utils/network"
-
-	"github.com/BurntSushi/toml"
 )
 
 var (
@@ -109,6 +107,14 @@ func Run(configPath string, ctx context.Context) {
 		logger.Fatalf("%v", err)
 	}
 
+	if cfg.Pahlavi.Present() {
+		logger.Infof("starting Pahlavi %s tunnel %q", cfg.Pahlavi.Role, tunnelNameFromPath(configPath))
+		if err := pahlavi.Run(ctx, tunnelNameFromPath(configPath), cfg.Pahlavi); err != nil {
+			logger.Errorf("Pahlavi stopped: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if cfg.Matrix.Present() {
 		logger.Infof("starting Matrix tunnel %q", tunnelNameFromPath(configPath))
 		if err := runMatrix(ctx, configPath, cfg.Matrix); err != nil {

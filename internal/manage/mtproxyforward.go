@@ -11,6 +11,7 @@ import (
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
+	"github.com/backpack/backpack/internal/pahlavi"
 )
 
 // ApplyMTProxyForward changes one forwarding rule on the Iran endpoint. The
@@ -43,6 +44,8 @@ func mtProxyForwardBody(raw []byte, t Tunnel, rule string, remove bool) (string,
 	switch {
 	case t.Role == "iran":
 		table, ports = "l3", cfg.L3.Ports
+	case t.Role == "server" && cfg.Pahlavi.Present():
+		table, ports = "pahlavi", cfg.Pahlavi.Ports
 	case t.Role == "server" && cfg.Backhaul.Present():
 		table, ports = "backhaul", cfg.Backhaul.Ports
 	case t.Role != "server":
@@ -55,6 +58,11 @@ func mtProxyForwardBody(raw []byte, t Tunnel, rule string, remove bool) (string,
 	at := slices.Index(ports, rule)
 	if (at >= 0) == !remove {
 		return string(raw), nil
+	}
+	if table == "pahlavi" && !remove {
+		if _, err := pahlavi.ForwardPorts(append(append([]string(nil), ports...), rule)); err != nil {
+			return "", err
+		}
 	}
 	if remove {
 		settings["ports"] = slices.Delete(ports, at, at+1)

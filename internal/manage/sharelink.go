@@ -722,6 +722,11 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 	l := ShareLink{Name: name, Host: strings.TrimSpace(host)}
 
 	switch {
+	case cfg.Pahlavi.Present():
+		if cfg.Pahlavi.Role != "server" {
+			return "", fmt.Errorf("generate the Pahlavi setup link on Iran")
+		}
+		return pahlaviShare(name, cfg.Pahlavi).Encode()
 	case cfg.Pengu.Present():
 		if cfg.Pengu.Side != "iran" {
 			return "", fmt.Errorf("generate the PenguTunnel setup link on Iran")

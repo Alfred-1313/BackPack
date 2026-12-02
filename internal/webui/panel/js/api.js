@@ -410,3 +410,8 @@ export const tokenRevoke = name =>
 /* What has been done through this panel. Written by the authorisation guard,
    so an action cannot be permitted without being recorded. */
 export const audit = (limit = 200) => get(`/api/audit?limit=${limit}`);
+
+export const pahlaviCreate = form => post('/api/pahlavi',form);
+export const pahlaviUpdateCheck = () => get('/api/pahlavi/update');
+export const pahlaviCoreStatus = id => get('/api/pahlavi/core'+(id?'?id='+encodeURIComponent(id):''));
+export const pahlaviCoreUpdate = version => post('/api/pahlavi/core',{version});

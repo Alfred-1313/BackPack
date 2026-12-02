@@ -8,6 +8,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 )
 
@@ -114,6 +115,15 @@ func ValidateConfigFile(path string) []string {
 		return []string{Unparsable + ": " + err.Error()}
 	}
 
+	if cfg.Pahlavi.Present() {
+		if cfg.Pengu.Present() || cfg.Backhaul.Present() || cfg.Dagger.Present() || cfg.Matrix.Present() || cfg.Server.BindAddr != "" || cfg.Client.RemoteAddr != "" || cfg.L3.Enabled() || cfg.Direct.Present() {
+			return []string{"[pahlavi] must be the only tunnel in the file"}
+		}
+		if err := pahlavi.Validate(cfg.Pahlavi); err != nil {
+			return []string{err.Error()}
+		}
+		return nil
+	}
 	kinds := 0
 	for _, on := range []bool{cfg.Server.BindAddr != "", cfg.Client.RemoteAddr != "",
 		cfg.L3.Enabled(), cfg.Direct.Present()} {
