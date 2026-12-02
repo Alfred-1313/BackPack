@@ -368,7 +368,7 @@ svg.x{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke
 @keyframes fadeSoft{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){
   .dlg.add .conn2 .spin svg{animation:none}
-  
+
 }
 
 /* Held back until the wizard knows its own shape.
