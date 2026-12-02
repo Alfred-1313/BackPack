@@ -227,7 +227,7 @@ esac
 		cmd.Stdin = strings.NewReader("wrong\n1\nwrong\n0\n")
 		picker, err := cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(picker), "Invalid selection") ||
-			!strings.Contains(string(picker), "Enter 1, 2, or 3.") ||
+			!strings.Contains(string(picker), "Enter 0, 1, 2, or 3.") ||
 			!strings.Contains(string(picker), "Choose cores") || !strings.Contains(string(picker), "0/16 installed") ||
 			!strings.Contains(string(picker), "[ 1 ]") ||
 			!strings.Contains(string(picker), "Installation complete.") {
@@ -244,12 +244,12 @@ esac
 		}
 		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 24 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
-		cmd.Stdin = strings.NewReader("1\n17\n0,9\n")
+		cmd.Stdin = strings.NewReader("1\n18\n0,9\n")
 		picker, err = cmd.CombinedOutput()
 		greenGOST := "\x1b[38;2;96;211;148m  [ 9 ]   GOST 3"
 		if err != nil || !strings.Contains(string(picker), "Select cores:") ||
 			!strings.Contains(string(picker), greenGOST) || !strings.Contains(string(picker), "[ 10 ]  GOST 2") ||
-			!strings.Contains(string(picker), "[ 17 ]  Next page") || !strings.Contains(string(picker), "Page 2/2") ||
+			!strings.Contains(string(picker), "[ 18 ]  Next page") || !strings.Contains(string(picker), "Page 2/2") ||
 			!strings.Contains(string(picker), "NaiveProxy (default)") || !strings.Contains(string(picker), "Not installed") {
 			t.Fatalf("the paged picker must mark installed cores and accept 0 with an optional core: %v\n%s", err, picker)
 		}
@@ -336,6 +336,9 @@ esac
 			{name: "resume-option-3", existing: true, resume: true, saved: "dagger-free", input: "wrong\n\n3\n1\n", events: "daggerconnect\n"},
 			{name: "back-to-menu-then-resume", existing: true, resume: true, saved: "dagger-free", input: "0\n1\n1\n", events: "daggerconnect\n", backToMenu: true},
 			{name: "back-to-menu-then-exit", existing: true, resume: true, saved: "dagger-free", input: "0\n0\n", backToMenu: true, exitFromMenu: true},
+			{name: "fresh-core-picker-back", input: "17\n0\n", backToMenu: true, exitFromMenu: true},
+			{name: "core-picker-back-to-resume", existing: true, resume: true, saved: "dagger-free", input: "2\n17\n1\n", events: "daggerconnect\n"},
+			{name: "core-picker-back-preserves-plan", existing: true, resume: true, saved: "dagger-free", input: "2\n17\n0\n0\n", backToMenu: true, exitFromMenu: true},
 			{name: "replace-saved-selection", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n3\n", events: "daggerconnect\n"},
 			{name: "replace-with-backpack-only", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n0\n"},
 			{name: "resume-backpack-only", existing: true, resume: true, input: "1\n"},
@@ -410,7 +413,7 @@ esac
 					t.Fatalf("installation exceeded the chosen cores: got %q, want %q, error %v\n%s", got, tc.events, err, output)
 				}
 				wantFetch := ""
-				if (!tc.existing && !tc.retry) || tc.input == "2\n0\n" {
+				if (!tc.existing && !tc.retry && !tc.exitFromMenu) || tc.input == "2\n0\n" {
 					wantFetch = "SHA256SUMS\n" + asset + "\n"
 				}
 				if got, err := os.ReadFile(filepath.Join(dir, "fetch-events")); err != nil || string(got) != wantFetch {
@@ -422,12 +425,14 @@ esac
 					}
 				}
 				text := string(output)
+				if strings.Contains(text, "\x1b[2J") || strings.Contains(text, "\x1b[?1049") || strings.Contains(text, "\x1b[3J") {
+					t.Fatalf("installer erased terminal history or moved to the alternate screen\n%s", output)
+				}
 				if tc.resume || tc.retry {
-					clear := strings.Index(text, "\x1b[H\x1b[2J")
 					menu := strings.Index(text, "BackPack / Resume setup")
-					if clear < 0 || menu <= clear || !strings.Contains(text, "[ 1 ]  Continue saved setup") ||
+					if menu < 0 || !strings.Contains(text, "[ 1 ]  Continue saved setup") ||
 						!strings.Contains(text, "Saved cores") || !strings.Contains(text, "[ 0 ]  Back to main menu") {
-						t.Fatalf("resume menu must clear the screen and show the saved selection\n%s", output)
+						t.Fatalf("resume menu must show the saved selection\n%s", output)
 					}
 					if tc.colorless == strings.Contains(text[:menu], "\x1b[38;2;") {
 						t.Fatalf("resume menu did not respect NO_COLOR\n%s", output)
@@ -437,14 +442,15 @@ esac
 					t.Fatalf("Back did not return to the main menu\n%s", output)
 				}
 				if tc.exitFromMenu {
-					if got, err := os.ReadFile(filepath.Join(pending, "plan")); err != nil || string(got) != savedPlan {
+					got, err := os.ReadFile(filepath.Join(pending, "plan"))
+					if tc.resume && (err != nil || string(got) != savedPlan) {
 						t.Fatalf("going back and exiting changed the saved plan: %q, %v", got, err)
+					}
+					if !tc.resume && !os.IsNotExist(err) {
+						t.Fatalf("going back from a fresh selection saved a plan: %v", err)
 					}
 					if strings.Contains(text, "BackPack / Installation results") {
 						t.Fatalf("exiting from the main menu reported an installation\n%s", output)
-					}
-					if strings.Count(text, "\x1b[?1049l") != 1 {
-						t.Fatalf("exiting from the main menu did not restore the terminal screen\n%s", output)
 					}
 					return
 				}

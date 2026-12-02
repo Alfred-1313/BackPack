@@ -29,11 +29,15 @@ func TestInstallerNetworkMenu(t *testing.T) {
 	const selectedMirror = "https://ubuntu.shatel.ir/ubuntu"
 	for _, tc := range []struct {
 		name, input, sources string
-		fail, resolved       bool
+		fail, resolved, back bool
 	}{
 		{name: "mirror-deb822", input: "2\n1\n\n0\n", sources: deb822},
 		{name: "mirror-legacy", input: "2\n1\n\n0\n", sources: legacy},
 		{name: "mirror-apt-failure", input: "2\n1\n\n0\n", sources: deb822, fail: true},
+		{name: "mirror-back", input: "2\n0\n0\n", sources: deb822, back: true},
+		{name: "dns-count-back", input: "3\n0\n0\n", back: true},
+		{name: "dns-confirmation-back", input: "3\n2\n0\n0\n0\n", back: true},
+		{name: "dns-reselect-count", input: "3\n2\n0\n1\ny\n0\n0\n"},
 		{name: "dns-apply", input: "3\n2\ny\n\n0\n"},
 		{name: "dns-cancel", input: "3\n2\nn\n\n0\n"},
 		{name: "dns-rollback", input: "3\n2\ny\n\n0\n", fail: true},
@@ -119,10 +123,14 @@ printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\nexample.com. 1 IN
 				t.Fatalf("installer menu failed: %v\n%s", err, output)
 			}
 			text := string(output)
+			if tc.back && (strings.Count(text, "Server setup") != 2 || strings.Contains(text, "\x1b[2J") ||
+				strings.Contains(text, "BackPack / Installation results") || strings.Contains(text, "Checking APT with")) {
+				t.Fatalf("Back must return directly to the main menu without changing settings\n%s", output)
+			}
 			switch {
 			case tc.sources != "":
 				want := tc.sources
-				if !tc.fail {
+				if !tc.fail && !tc.back {
 					want = strings.ReplaceAll(want, "http://archive.ubuntu.com/ubuntu", selectedMirror)
 				}
 				if got, err := os.ReadFile(filepath.Join(dir, sourcesFile)); err != nil || string(got) != want {
@@ -141,7 +149,13 @@ printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\nexample.com. 1 IN
 				if tc.name == "dns-apply" {
 					want = "nameserver 1.1.1.1\nnameserver 9.9.9.9\nsearch example.com\noptions timeout:2\n"
 				}
-				if got, err := os.ReadFile(filepath.Join(dir, "resolv.conf")); err != nil || string(got) != want || !strings.Contains(text, "Fastest working resolvers") {
+				if tc.name == "dns-reselect-count" {
+					want = "nameserver 1.1.1.1\nsearch example.com\noptions timeout:2\n"
+					if strings.Count(text, "Testing real DNS replies") != 1 || strings.Count(text, "\n  Fastest working resolvers") != 2 {
+						t.Fatalf("changing the count should reuse the probe results\n%s", output)
+					}
+				}
+				if got, err := os.ReadFile(filepath.Join(dir, "resolv.conf")); err != nil || string(got) != want || (!tc.back && !strings.Contains(text, "Fastest working resolvers")) {
 					t.Fatalf("unexpected resolver config: %q, %v\n%s", got, err, output)
 				}
 			}

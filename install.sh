@@ -86,7 +86,7 @@ install_log=/var/log/backpack/install.log
 log_temp=
 release_is_local=0
 install_live=0
-install_screen=0
+install_frame=
 install_selected=0
 install_existing=0
 install_picker_page=0
@@ -139,6 +139,8 @@ install_line() {
   local text="$1" tone="${2:-$install_text}"
   if (( install_colors )); then
     printf '\033[48;2;%sm\033[38;2;%sm%s\033[K\033[0m\n' "$install_bg" "$tone" "$text"
+  elif (( install_live )); then
+    printf '%s\033[K\n' "$text"
   else
     printf '%s\n' "$text"
   fi
@@ -258,7 +260,7 @@ draw_install() {
   (( install_live )) || return 0
   read_install_step
   local height width tool row status elapsed=$((SECONDS - install_started))
-  local ready failed skipped shown=0 first=0 index=0 marker capacity
+  local ready failed skipped shown=0 first=0 index=0 marker capacity rows frame
   local -a components=("${report_order[@]}")
   if [[ -v BP_HELPERS ]]; then
     components=(backpack)
@@ -271,11 +273,6 @@ draw_install() {
       (( width < 28 || height < 12 )); then
     return 0
   fi
-  if (( ! install_screen )); then
-    printf '\033[?1049h\033[?25l' >&"$install_console"
-    install_screen=1
-  fi
-  printf '\033[?25l' >&"$install_console"
   capacity=$((height - 11))
   if (( capacity < ${#components[@]} )); then
     for tool in "${components[@]}"; do
@@ -287,9 +284,12 @@ draw_install() {
       first=$((${#components[@]} - capacity))
     fi
   fi
+  rows=$((10 + (${#components[@]} < capacity ? ${#components[@]} : capacity)))
+  frame="$height:$width:$rows"
   install_counts Pending "${components[@]}"
   {
-    printf '\033[H'
+    # Refresh just the last progress table, leaving preceding output in scrollback.
+    if [[ "$frame" == "$install_frame" ]]; then printf '\033[%dA\r' "$rows"; fi
     install_line '  BackPack / Installation' "$install_title"
     printf -v row '  Linux / %s  |  Elapsed %02d:%02d' "$ARCH" "$((elapsed / 60))" "$((elapsed % 60))"
     install_line "${row:0:width-1}"
@@ -316,13 +316,15 @@ draw_install() {
     install_line "${row:0:width-1}"
     if [[ -n "$install_component" && ( "${report_status[$install_component]}" == Downloading || -f "$install_step_file.download" ) ]]; then
       draw_download_progress "$width"
+    else
+      install_line ''
     fi
     row="  ${install_activity:-Preparing installation}"
     install_line "${row:0:width-1}"
     row='  Ctrl+C to stop. Full output is saved in the installation log.'
     install_line "${row:0:width-1}" "$install_muted"
-    printf '\033[J'
   } >&"$install_console"
+  install_frame="$frame"
 }
 
 print_install_report() {
@@ -351,12 +353,6 @@ print_install_report() {
 
 plain_install_line() { printf '%s\n' "$1"; }
 
-close_install_screen() {
-  if (( install_screen )); then
-    printf '\033[0m\033[?25h\033[?1049l' >&"$install_console"
-  fi
-}
-
 finish_install() {
   local status="$1" recent=
   trap - EXIT
@@ -365,7 +361,6 @@ finish_install() {
     report_status[$install_component]=Failed
     report_detail[$install_component]='See the installation log'
   fi
-  close_install_screen
   print_install_report "$status" plain_install_line
   if [[ -n "$log_temp" ]]; then
     exec >&"$install_stdout" 2>&"$install_stderr"
@@ -610,7 +605,7 @@ core_picker_option() {
 }
 
 draw_core_picker() {
-  local error="${1:-}" height width capacity first last index row right label_width status_width=13 reserved=15
+  local height width capacity first last index row right label_width status_width=13 reserved=15
   local default_hint=
   if default_panel_core naive; then
     default_hint='  Included in every install: sing-box, NaiveProxy'
@@ -623,14 +618,9 @@ draw_core_picker() {
   [[ "${height:-}" =~ ^[0-9]+$ ]] && (( height > 0 )) || height=24
   (( width <= 68 )) || width=68
   capacity=$((${#report_order[@]} - 1))
-  if (( install_live && height >= 17 && width >= 32 )); then
+  if (( install_live && height > reserved && width >= 32 )); then
     # Leave room for the fixed choices, prompt and, on short screens, paging.
     if (( capacity + reserved - 3 > height )); then capacity=$((height - reserved)); fi
-    if (( ! install_screen )); then
-      printf '\033[?1049h'
-      install_screen=1
-    fi
-    printf '\033[?25l\033[H\033[J'
   fi
   install_picker_pages=$(( (${#report_order[@]} - 2 + capacity) / capacity ))
   (( install_picker_page < install_picker_pages )) || install_picker_page=$((install_picker_pages - 1))
@@ -661,36 +651,24 @@ draw_core_picker() {
   done
   install_line ''
   core_picker_option "${#report_order[@]}" "$((width - 1))"
+  install_line "  [ $((${#report_order[@]} + 1)) ]  Back" "$install_muted"
   if (( install_picker_pages > 1 )); then
     install_line "  Page $((install_picker_page + 1))/$install_picker_pages" "$install_muted"
-    install_line "  [ $((${#report_order[@]} + 1)) ]  Next page" "$install_muted"
-    install_line "  [ $((${#report_order[@]} + 2)) ]  Previous page" "$install_muted"
+    install_line "  [ $((${#report_order[@]} + 2)) ]  Next page" "$install_muted"
+    install_line "  [ $((${#report_order[@]} + 3)) ]  Previous page" "$install_muted"
   fi
   install_rule "$((width - 1))" "$install_muted"
-  if [[ -n "$error" ]]; then
-    row="  $error"
-    install_line "${row:0:width-1}" "$install_error"
-  else
-    row='  Choose numbers, e.g. 1,3,5. Ctrl+C exits.'
-    install_line "${row:0:width-1}" "$install_muted"
-  fi
-  if (( install_screen )); then printf '\033[?25h'; fi
+  row='  Choose numbers, e.g. 1,3,5. Ctrl+C exits.'
+  install_line "${row:0:width-1}" "$install_muted"
 }
 
 draw_install_resume() {
-  local selection="$1" explicit="$2" error="${3:-}" width tool row
+  local selection="$1" explicit="$2" width tool row
   local summary= label='  Saved cores   '
   local -a helpers=()
   read -r _ width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
   [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
   (( width <= 68 )) || width=68
-  if (( install_live )); then
-    if (( ! install_screen )); then
-      printf '\033[?1049h'
-      install_screen=1
-    fi
-    printf '\033[H\033[2J\033[?25h'
-  fi
   if [[ "$explicit" != 1 ]]; then
     summary='Automatic'
   elif [[ -z "$selection" ]]; then
@@ -722,13 +700,7 @@ draw_install_resume() {
   install_line "${row:0:width-1}" "$install_muted"
   install_line ''
   install_rule "$((width - 1))" "$install_muted"
-  if [[ -n "$error" ]]; then
-    row="  $error"
-    install_line "${row:0:width-1}" "$install_error"
-  else
-    row='  Ctrl+C to exit'
-    install_line "${row:0:width-1}" "$install_muted"
-  fi
+  install_line '  Ctrl+C to exit' "$install_muted"
 }
 
 parse_core_selection() {
@@ -759,7 +731,7 @@ parse_core_selection() {
 }
 
 pick_install_cores() {
-  local input menu_input tool error=
+  local input menu_input tool all="${#report_order[@]}"
   [[ -n "${install_console:-}" && -z "${BP_HELPERS+x}" &&
       "${BP_HELPERS_ONLY:-0}" != 1 && ${#BP_ARGS[@]} == 0 ]] || return 0
   if ! { exec {menu_input}</dev/tty; } 2>/dev/null; then return 0; fi
@@ -769,25 +741,28 @@ pick_install_cores() {
       if helper_platform_supported "$tool" && helper_present "$tool"; then picker_installed[$tool]=1; fi
     done
   fi
+  install_picker_page=0
+  draw_core_picker >&"$install_console"
   while true; do
-    draw_core_picker "$error" >&"$install_console"
     printf '  Select cores: ' >&"$install_console"
     if ! IFS= read -r -u "$menu_input" input; then
       install_interrupt 130
     fi
-    if (( install_picker_pages > 1 )); then
-      if [[ "$input" == "$((${#report_order[@]} + 1))" ]]; then
+    if [[ "$input" == "$((all + 1))" ]]; then
+      exec {menu_input}<&-
+      return 1
+    fi
+    if (( install_picker_pages > 1 )) && [[ "$input" == "$((all + 2))" || "$input" == "$((all + 3))" ]]; then
+      if [[ "$input" == "$((all + 2))" ]]; then
         install_picker_page=$(((install_picker_page + 1) % install_picker_pages))
-        error=
-        continue
-      elif [[ "$input" == "$((${#report_order[@]} + 2))" ]]; then
+      else
         install_picker_page=$(((install_picker_page + install_picker_pages - 1) % install_picker_pages))
-        error=
-        continue
       fi
+      draw_core_picker >&"$install_console"
+      continue
     fi
     if parse_core_selection "$input"; then break; fi
-    error='Invalid selection. Use the listed numbers.'
+    install_line '  Invalid selection. Use the listed numbers.' "$install_error" >&"$install_console"
   done
   exec {menu_input}<&-
   install_selected=1
@@ -1186,7 +1161,6 @@ install_helpers() {
 
 # Network setup uses the installer lock and runs before its install log opens.
 network_heading() {
-  if (( install_live )); then printf '\033[H\033[2J'; fi
   install_line ''
   install_line '  BackPack' "$install_title"
   install_line "  $1" "$install_accent"
@@ -1306,10 +1280,11 @@ run_mirror_setup() (
     printf -v row '  %-6s  %-12s  %s' "[ $((index + 1)) ]" "$speed" "$url"
     if (( index == 0 )); then install_line "$row" "$install_success"; else install_line "$row"; fi
   done
+  install_line '  [ 0 ]  Back to main menu' "$install_muted"
   while true; do
-    printf '\n  Select mirror [0 to go back]: '
-    IFS= read -r -u "$menu_input" selection || return 0
-    [[ "$selection" != 0 ]] || return 0
+    printf '\n  Select mirror: '
+    IFS= read -r -u "$menu_input" selection || return 2
+    [[ "$selection" != 0 ]] || return 2
     if [[ "$selection" =~ ^[1-9][0-9]?$ ]] && (( selection <= ${#ranked[@]} )); then break; fi
     install_line '  Enter a mirror number from the table.' "$install_error"
   done
@@ -1389,21 +1364,6 @@ run_dns_setup() (
   fi
   install_line "  Configured resolvers   ${#current[@]}" "$install_title"
   for server in "${current[@]}"; do install_line "    $server" "$install_muted"; done
-  while true; do
-    printf '\n  DNS servers to apply [1-%d, default 2, 0 to go back]: ' "$limit"
-    IFS= read -r -u "$menu_input" count || return 0
-    count=${count:-2}
-    [[ "$count" != 0 ]] || return 0
-    if [[ "$count" =~ ^[1-5]$ ]] && (( count <= limit )); then break; fi
-    install_line "  Enter a number from 1 to $limit." "$install_error"
-  done
-  if ! command -v dig >/dev/null; then
-    install_line '  Installing the DNS query tool (dnsutils).' "$install_accent"
-    if ! command -v apt-get >/dev/null || ! apt-get update || ! apt-get install -y --no-install-recommends dnsutils; then
-      install_line '  Install dig with your package manager to run the DNS test.' "$install_error"
-      return 1
-    fi
-  fi
   # Unique resolver addresses supplied with dns.sh.
   servers=(
     217.218.155.155 185.20.163.4 78.157.42.101 31.24.234.37 2.189.44.44 185.20.163.2
@@ -1426,34 +1386,61 @@ run_dns_setup() (
     193.138.218.74 91.239.100.100 89.233.43.90 37.235.1.174 37.235.1.177 156.154.70.1
     156.154.71.1 176.103.130.130 176.103.130.131 94.130.180.225 94.130.180.226 94.130.180.227
   )
-  stage="$(mktemp -d)" || return 1
-  trap 'rm -rf -- "$stage"' EXIT
-  install_line '  Testing real DNS replies for google.com and github.com.' "$install_muted"
-  network_probe_list probe_dns_resolver "$stage" "${servers[@]}"
-  mapfile -t ranked < <(LC_ALL=C sort -k1,1n -k2,2 "$stage"/*.result)
-  if (( ${#ranked[@]} == 0 )); then
-    install_line '  No resolver returned valid answers for both names.' "$install_error"
-    return 1
-  fi
-  if (( count > ${#ranked[@]} )); then
-    install_line "  Only ${#ranked[@]} resolvers passed. Showing the available selection." "$install_warning"
-    count=${#ranked[@]}
-  fi
-  install_line ''
-  install_line '  Fastest working resolvers' "$install_title"
-  for ((index = 0; index < count; index++)); do
-    read -r time server <<< "${ranked[$index]}"
-    selected+=("$server")
-    printf '    %-18s  %4d ms\n' "$server" "$time"
+  while true; do
+    printf '\n  DNS servers to apply [1-%d, default 2, 0 to go back]: ' "$limit"
+    IFS= read -r -u "$menu_input" count || return 2
+    count=${count:-2}
+    [[ "$count" != 0 ]] || return 2
+    if [[ ! "$count" =~ ^[1-5]$ ]] || (( count > limit )); then
+      install_line "  Enter a number from 1 to $limit." "$install_error"
+      continue
+    fi
+    if (( ${#ranked[@]} == 0 )); then
+      if ! command -v dig >/dev/null; then
+        install_line '  Installing the DNS query tool (dnsutils).' "$install_accent"
+        if ! command -v apt-get >/dev/null || ! apt-get update || ! apt-get install -y --no-install-recommends dnsutils; then
+          install_line '  Install dig with your package manager to run the DNS test.' "$install_error"
+          return 1
+        fi
+      fi
+      stage="$(mktemp -d)" || return 1
+      trap 'rm -rf -- "$stage"' EXIT
+      install_line '  Testing real DNS replies for google.com and github.com.' "$install_muted"
+      network_probe_list probe_dns_resolver "$stage" "${servers[@]}"
+      mapfile -t ranked < <(LC_ALL=C sort -k1,1n -k2,2 "$stage"/*.result)
+      if (( ${#ranked[@]} == 0 )); then
+        install_line '  No resolver returned valid answers for both names.' "$install_error"
+        return 1
+      fi
+    fi
+    if (( count > ${#ranked[@]} )); then
+      install_line "  Only ${#ranked[@]} resolvers passed. Showing the available selection." "$install_warning"
+      count=${#ranked[@]}
+    fi
+    install_line ''
+    install_line '  Fastest working resolvers' "$install_title"
+    selected=()
+    for ((index = 0; index < count; index++)); do
+      read -r time server <<< "${ranked[$index]}"
+      selected+=("$server")
+      printf '    %-18s  %4d ms\n' "$server" "$time"
+    done
+    while true; do
+      printf '\n  Apply this selection? [y/N, 0 to go back]: '
+      IFS= read -r -u "$menu_input" choice || return 2
+      case "$choice" in
+        0) break ;;
+        y|Y) install_dns_selection "$mode" "$target" "$stage/resolvers" "${selected[@]}"; return $? ;;
+        ''|n|N) return 0 ;;
+        *) install_line '  Enter y, n, or 0.' "$install_error" ;;
+      esac
+    done
   done
-  printf '\n  Apply this selection? [y/N]: '
-  IFS= read -r -u "$menu_input" choice || return 0
-  if [[ "$choice" == y || "$choice" == Y ]]; then install_dns_selection "$mode" "$target" "$stage/resolvers" "${selected[@]}"; fi
 )
 
 choose_installer_action() {
-  local input menu_input error=
-  [[ -n "${install_console:-}" && ! -v BP_HELPERS && ! -v BP_INSTALL_RESUME &&
+  local input menu_input error= result
+  [[ -n "${install_console:-}" && ! -v BP_HELPERS &&
      "${BP_HELPERS_ONLY:-0}" != 1 && ${#BP_ARGS[@]} == 0 ]] || return 0
   if ! { exec {menu_input}</dev/tty; } 2>/dev/null; then return 0; fi
   while true; do
@@ -1461,21 +1448,28 @@ choose_installer_action() {
     install_line '  [ 1 ]  Install   BackPack and optional cores' "$install_accent"
     install_line '  [ 2 ]  Mirror    Ubuntu package sources'
     install_line '  [ 3 ]  DNS       Fastest working resolvers'
+    install_line '  [ 0 ]  Exit' "$install_muted"
     install_rule 52 "$install_muted"
-    if [[ -n "$error" ]]; then install_line "  $error" "$install_error"
-    else install_line '  0 to exit' "$install_muted"; fi
+    if [[ -n "$error" ]]; then install_line "  $error" "$install_error"; fi
     printf '  Select an option: '
     IFS= read -r -u "$menu_input" input || exit 0
+    result=0
     case "$input" in
       0) exit 0 ;;
       1) exec {menu_input}<&-; return 0 ;;
-      2) run_mirror_setup || install_line '  Mirror setup did not complete.' "$install_error" ;;
-      3) run_dns_setup || install_line '  DNS setup did not complete.' "$install_error" ;;
-      *) error='Enter 1, 2, or 3.'; continue ;;
+      2) run_mirror_setup || result=$? ;;
+      3) run_dns_setup || result=$? ;;
+      *) error='Enter 0, 1, 2, or 3.'; continue ;;
     esac
     error=
-    printf '\n  Press Enter to return: '
-    IFS= read -r -u "$menu_input" input || exit 0
+    if (( result == 2 )); then continue; fi  # Back from the selection screen
+    if (( result != 0 )); then install_line '  Setup did not complete.' "$install_error"; fi
+    while true; do
+      printf '\n  [ 0 ]  Back to main menu (or press Enter): '
+      IFS= read -r -u "$menu_input" input || exit 0
+      if [[ -z "$input" || "$input" == 0 ]]; then break; fi
+      install_line '  Enter 0 to go back.' "$install_error"
+    done
   done
 }
 
@@ -1496,30 +1490,43 @@ if command -v flock >/dev/null; then
   if (( ${#BP_ARGS[@]} == 0 )); then resume_dir="$INSTALL_DIR/.installer/pending"; fi
 fi
 
-trap close_install_screen EXIT
 trap 'install_interrupt 130' HUP INT
 trap 'install_interrupt 143' TERM
-choose_installer_action >&"${install_console:-1}"
+if [[ ! -v BP_INSTALL_RESUME ]]; then choose_installer_action >&"${install_console:-1}"; fi
 
 prepare_install_plan() {
   local mode="$ARCH:${BP_BUILD_FROM_SOURCE:-0}:${BP_HELPERS_ONLY:-0}:$release_is_local"
-  local decision="${BP_INSTALL_RESUME:-}" input menu_input error=
+  local decision="${BP_INSTALL_RESUME:-}" input menu_input can_resume=0
   local -a saved=()
   case "$decision" in ''|0|1) ;; *) err 'BP_INSTALL_RESUME must be 0 or 1.'; return 2 ;; esac
   if [[ -n "$resume_dir" && -f "$resume_dir/plan" ]]; then
     mapfile -t saved < "$resume_dir/plan"
     if [[ "${saved[0]:-}" == "$mode" && "${saved[1]:-}" =~ ^[01]$ && "${saved[2]:-}" =~ ^[01]$ && ${#saved[@]} == 4 ]]; then
+      can_resume=1
+    elif [[ "$decision" == 1 ]]; then
+      err 'The previous installation used a different mode. Rerun it with the original settings.'
+      return 2
+    fi
+  elif [[ -n "$resume_dir" && "$decision" == 1 ]]; then
+    err 'No previous installation is available to resume.'
+    return 2
+  fi
+  while true; do
+    if (( can_resume )); then
       if [[ -z "$decision" && -n "${install_console:-}" && -z "${BP_HELPERS+x}" ]] &&
          { exec {menu_input}</dev/tty; } 2>/dev/null; then
+        draw_install_resume "${saved[3]}" "${saved[2]}" >&"$install_console"
         while [[ -z "$decision" ]]; do
-          draw_install_resume "${saved[3]}" "${saved[2]}" "$error" >&"$install_console"
           printf '  Select an option: ' >&"$install_console"
           if ! IFS= read -r -u "$menu_input" input; then install_interrupt 130; fi
           case "$input" in
-            0) choose_installer_action >&"$install_console"; error= ;;
+            0)
+              choose_installer_action >&"$install_console"
+              draw_install_resume "${saved[3]}" "${saved[2]}" >&"$install_console"
+              ;;
             1) decision=1 ;;
             2) decision=0 ;;
-            *) error='Invalid choice. Enter 0, 1, or 2.' ;;
+            *) install_line '  Invalid choice. Enter 0, 1, or 2.' "$install_error" >&"$install_console" ;;
           esac
         done
         exec {menu_input}<&-
@@ -1536,16 +1543,13 @@ prepare_install_plan() {
         helpers_validate || return 2
         install_selected="${saved[2]}"
         resumed=1
+        break
       fi
-    elif [[ "$decision" == 1 ]]; then
-      err 'The previous installation used a different mode. Rerun it with the original settings.'
-      return 2
     fi
-  elif [[ -n "$resume_dir" && "$decision" == 1 ]]; then
-    err 'No previous installation is available to resume.'
-    return 2
-  fi
-  if (( ! resumed )); then pick_install_cores; fi
+    if pick_install_cores; then break; fi
+    decision=
+    if (( ! can_resume )); then choose_installer_action >&"$install_console"; fi
+  done
   mkdir -p /etc/backpack "$INSTALL_DIR/backups"
   start_install_log
   trap 'finish_install "$?"' EXIT
@@ -2150,8 +2154,8 @@ finish_install 0
 # Open the menu straight away — people miss the "now run sudo backpack" step.
 # Only when there is an interactive terminal to read from: a piped install
 # (curl ... | bash) has no tty on stdin, so it just prints the instruction. The
-# script already runs as root, so the binary is launched directly. `exec`
-# replaces this shell so the menu owns the terminal cleanly.
+# script already runs as root. The interactive CLI redraws the whole screen,
+# so give it a separate screen and restore the installer transcript on exit.
 # A setup link given on the command line is applied now, instead of opening the
 # menu: the binary builds the tunnel, starts it, and says whether it connected.
 if [[ ${#BP_ARGS[@]} -gt 0 ]]; then
@@ -2163,6 +2167,12 @@ fi
 if [ -t 0 ]; then
   echo -e "Starting the menu... ${GRAY}(next time, just run ${NC}${RED}sudo backpack${GRAY})${NC}"
   echo
+  if (( install_live )); then
+    printf '\033[?1049h'
+    trap 'printf "\033[0m\033[?25h\033[?1049l"' EXIT
+    "$BIN_PATH"
+    exit $?
+  fi
   exec "$BIN_PATH"
 else
   echo -e "Open the menu with:  ${RED}sudo backpack${NC}"
