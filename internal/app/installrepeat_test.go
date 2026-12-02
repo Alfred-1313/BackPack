@@ -187,7 +187,7 @@ esac
 		cmd.Stdin = strings.NewReader("wrong\n0\n")
 		picker, err := cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(picker), "Invalid selection") ||
-			!strings.Contains(string(picker), "Linux amd64  |  0/16 installed") ||
+			!strings.Contains(string(picker), "Choose cores") || !strings.Contains(string(picker), "0/16 installed") ||
 			!strings.Contains(string(picker), "[ 1 ]") ||
 			!strings.Contains(string(picker), "Installation complete.") {
 			t.Fatalf("the colored picker should accept a valid choice after invalid input: %v\n%s", err, picker)
@@ -205,11 +205,11 @@ esac
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
 		cmd.Stdin = strings.NewReader("17\n0,9\n")
 		picker, err = cmd.CombinedOutput()
-		greenGOST := "\x1b[38;2;78;154;6m  [ 9 ]   GOST 3"
+		greenGOST := "\x1b[38;2;96;211;148m  [ 9 ]   GOST 3"
 		if err != nil || !strings.Contains(string(picker), "Select cores:") ||
 			!strings.Contains(string(picker), greenGOST) || !strings.Contains(string(picker), "[ 10 ]  GOST 2") ||
 			!strings.Contains(string(picker), "[ 17 ]  Next page") || !strings.Contains(string(picker), "Page 2/2") ||
-			!strings.Contains(string(picker), "NaiveProxy (also installs sing-box if missing)") {
+			!strings.Contains(string(picker), "NaiveProxy + sing-box") || !strings.Contains(string(picker), "Not installed") {
 			t.Fatalf("the paged picker must mark installed cores and accept 0 with an optional core: %v\n%s", err, picker)
 		}
 		if log, err := os.ReadFile(filepath.Join(dir, "log", "install.log")); err != nil ||

@@ -157,7 +157,7 @@ install_tone() {
 install_rule() {
   local line
   printf -v line '%*s' "$1" ''
-  install_line "${line// /-}" "$install_title"
+  install_line "${line// /-}" "${2:-$install_title}"
 }
 
 install_counts() {
@@ -477,9 +477,10 @@ helper_platform_supported() {
 }
 
 core_picker_option() {
-  local index="$1" width="$2" tool= label row prefix label_width
-  local tone="$install_text" status=
-  local naive_hint=' (also installs sing-box if missing)'
+  local index="$1" width="$2" tool= label row prefix label_width status_width=13
+  local tone="$install_text" status='Not installed' status_tone="$install_muted"
+  local naive_hint=' + sing-box'
+  if (( width < 48 )); then status_width=7; status=Missing; fi
   if (( index == 0 )); then
     tool=backpack
     label='BackPack only'
@@ -487,35 +488,45 @@ core_picker_option() {
   elif (( index == ${#report_order[@]} )); then
     label='All supported cores'
     tone="$install_accent"
+    status=
   else
     tool="${report_order[$index]}"
     label="${report_names[$tool]}"
   fi
   if [[ -n "$tool" ]]; then
     if [[ -v "picker_installed[$tool]" ]]; then
-      tone="$install_success"
+      tone='96;211;148'
       status=Installed
+      (( width >= 48 )) || status=Ready
+      status_tone="$tone"
     elif ! helper_platform_supported "$tool"; then
       tone="$install_muted"
       status=Unavailable
+      (( width >= 48 )) || status='N/A'
     fi
   fi
   printf -v prefix '  %-6s  ' "[ $index ]"
   label_width=$((width - ${#prefix}))
-  if [[ -n "$status" ]]; then label_width=$((label_width - 13)); fi
+  if (( width >= 32 )); then label_width=$((label_width - status_width - 2)); fi
   if [[ "$tool" == naive && ! -v 'picker_installed[sing-box]' ]] && (( label_width >= ${#label} + ${#naive_hint} )); then
     label+="$naive_hint"
   fi
-  if [[ -n "$status" ]] && (( label_width > 0 )); then
-    printf -v row '%s%-*.*s  %s' "$prefix" "$label_width" "$label_width" "$label" "$status"
-  else
+  if (( width < 32 )); then
     row="$prefix$label"
+    install_line "${row:0:width}" "$tone"
+    return
   fi
-  install_line "${row:0:width}" "$tone"
+  printf -v row '%s%-*.*s' "$prefix" "$label_width" "$label_width" "$label"
+  if (( install_colors )); then
+    printf '\033[48;2;%sm\033[38;2;%sm%s  \033[38;2;%sm%s\033[K\033[0m\n' \
+      "$install_bg" "$tone" "$row" "$status_tone" "$status"
+  else
+    printf '%s  %s\n' "$row" "$status"
+  fi
 }
 
 draw_core_picker() {
-  local error="${1:-}" height width capacity first last index row
+  local error="${1:-}" height width capacity first last index row right label_width status_width=13
   read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
   [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
   [[ "${height:-}" =~ ^[0-9]+$ ]] && (( height > 0 )) || height=24
@@ -537,13 +548,21 @@ draw_core_picker() {
   (( last <= ${#report_order[@]} )) || last=${#report_order[@]}
 
   install_line ''
-  install_line '  BackPack / Installation' "$install_title"
-  row="  Linux $ARCH  |  ${#picker_installed[@]}/${#report_order[@]} installed"
+  right="Linux $ARCH"
+  if (( width >= 48 )); then
+    printf -v row '  %-*s%s' "$((width - 3 - ${#right}))" 'BackPack / Installation' "$right"
+  else
+    row='  BackPack / Installation'
+  fi
+  install_line "${row:0:width-1}" "$install_title"
+  right="${#picker_installed[@]}/${#report_order[@]} installed"
+  printf -v row '  %-*s%s' "$((width - 3 - ${#right}))" 'Choose cores' "$right"
+  install_line "${row:0:width-1}" "$install_accent"
+  install_rule "$((width - 1))" "$install_muted"
+  (( width >= 48 )) || status_width=7
+  label_width=$((width - 13 - status_width))
+  printf -v row '  %-6s  %-*s  %s' 'OPTION' "$label_width" 'CORE' 'STATUS'
   install_line "${row:0:width-1}" "$install_muted"
-  install_rule "$((width - 1))"
-  row='  BackPack is included in every install.'
-  install_line "${row:0:width-1}" "$install_muted"
-  install_line ''
   core_picker_option 0 "$((width - 1))"
   for (( index=first; index<last; index++ )); do
     core_picker_option "$index" "$((width - 1))"
@@ -555,12 +574,12 @@ draw_core_picker() {
     install_line "  [ $((${#report_order[@]} + 1)) ]  Next page" "$install_muted"
     install_line "  [ $((${#report_order[@]} + 2)) ]  Previous page" "$install_muted"
   fi
-  install_rule "$((width - 1))"
+  install_rule "$((width - 1))" "$install_muted"
   if [[ -n "$error" ]]; then
     row="  $error"
     install_line "${row:0:width-1}" "$install_error"
   else
-    row='  Choose numbers, e.g. 1,3,5. Ctrl+C exits.'
+    row='  BackPack included. Use 1,3,5. Ctrl+C exits.'
     install_line "${row:0:width-1}" "$install_muted"
   fi
   if (( install_screen )); then printf '\033[?25h'; fi
