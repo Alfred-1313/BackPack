@@ -327,12 +327,15 @@ esac
 		for _, tc := range []struct {
 			name, saved, input, events               string
 			existing, resume, colorless, retry, core bool
+			backToMenu, exitFromMenu                 bool
 		}{
 			{name: "fresh-option-3", input: "3\n", events: "daggerconnect\n"},
 			{name: "repeat-option-3", existing: true, input: "3\n", events: "daggerconnect\n"},
 			{name: "option-3-already-installed", existing: true, input: "3\n", core: true},
 			{name: "resume-before-backpack-installed", resume: true, saved: "dagger-free", input: "1\n", events: "daggerconnect\n"},
 			{name: "resume-option-3", existing: true, resume: true, saved: "dagger-free", input: "wrong\n\n3\n1\n", events: "daggerconnect\n"},
+			{name: "back-to-menu-then-resume", existing: true, resume: true, saved: "dagger-free", input: "0\n1\n1\n", events: "daggerconnect\n", backToMenu: true},
+			{name: "back-to-menu-then-exit", existing: true, resume: true, saved: "dagger-free", input: "0\n0\n", backToMenu: true, exitFromMenu: true},
 			{name: "replace-saved-selection", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n3\n", events: "daggerconnect\n"},
 			{name: "replace-with-backpack-only", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n0\n"},
 			{name: "resume-backpack-only", existing: true, resume: true, input: "1\n"},
@@ -359,6 +362,7 @@ esac
 				if tc.core {
 					write(filepath.Join(dir, "dagger-installed"), "", 0600)
 				}
+				var savedPlan string
 				if tc.resume {
 					if err := os.MkdirAll(pending, 0700); err != nil {
 						t.Fatal(err)
@@ -367,7 +371,8 @@ esac
 					if tc.existing {
 						originallyInstalled = 1
 					}
-					write(filepath.Join(pending, "plan"), fmt.Sprintf("amd64:0:0:0\n%d\n1\n%s\n", originallyInstalled, tc.saved), 0600)
+					savedPlan = fmt.Sprintf("amd64:0:0:0\n%d\n1\n%s\n", originallyInstalled, tc.saved)
+					write(filepath.Join(pending, "plan"), savedPlan, 0600)
 					if tc.existing && tc.saved == "" {
 						write(filepath.Join(pending, "backpack.sha256"), fmt.Sprintf("%x\n", sha256.Sum256([]byte(existingBinary))), 0600)
 					}
@@ -421,12 +426,27 @@ esac
 					clear := strings.Index(text, "\x1b[H\x1b[2J")
 					menu := strings.Index(text, "BackPack / Resume setup")
 					if clear < 0 || menu <= clear || !strings.Contains(text, "[ 1 ]  Continue saved setup") ||
-						!strings.Contains(text, "Saved cores") {
+						!strings.Contains(text, "Saved cores") || !strings.Contains(text, "[ 0 ]  Back to main menu") {
 						t.Fatalf("resume menu must clear the screen and show the saved selection\n%s", output)
 					}
 					if tc.colorless == strings.Contains(text[:menu], "\x1b[38;2;") {
 						t.Fatalf("resume menu did not respect NO_COLOR\n%s", output)
 					}
+				}
+				if tc.backToMenu && strings.Count(text, "Server setup") != 2 {
+					t.Fatalf("Back did not return to the main menu\n%s", output)
+				}
+				if tc.exitFromMenu {
+					if got, err := os.ReadFile(filepath.Join(pending, "plan")); err != nil || string(got) != savedPlan {
+						t.Fatalf("going back and exiting changed the saved plan: %q, %v", got, err)
+					}
+					if strings.Contains(text, "BackPack / Installation results") {
+						t.Fatalf("exiting from the main menu reported an installation\n%s", output)
+					}
+					if strings.Count(text, "\x1b[?1049l") != 1 {
+						t.Fatalf("exiting from the main menu did not restore the terminal screen\n%s", output)
+					}
+					return
 				}
 				if tc.events != "" {
 					start, end := strings.Index(text, "Sequential"), strings.Index(text, "BackPack / Installation results")

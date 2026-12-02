@@ -351,6 +351,12 @@ print_install_report() {
 
 plain_install_line() { printf '%s\n' "$1"; }
 
+close_install_screen() {
+  if (( install_screen )); then
+    printf '\033[0m\033[?25h\033[?1049l' >&"$install_console"
+  fi
+}
+
 finish_install() {
   local status="$1" recent=
   trap - EXIT
@@ -359,9 +365,7 @@ finish_install() {
     report_status[$install_component]=Failed
     report_detail[$install_component]='See the installation log'
   fi
-  if (( install_screen )); then
-    printf '\033[0m\033[?25h\033[?1049l' >&"$install_console"
-  fi
+  close_install_screen
   print_install_report "$status" plain_install_line
   if [[ -n "$log_temp" ]]; then
     exec >&"$install_stdout" 2>&"$install_stderr"
@@ -714,6 +718,8 @@ draw_install_resume() {
   install_line "${row:0:width-1}" "$install_accent"
   row='  [ 2 ]  Choose cores again'
   install_line "${row:0:width-1}"
+  row='  [ 0 ]  Back to main menu'
+  install_line "${row:0:width-1}" "$install_muted"
   install_line ''
   install_rule "$((width - 1))" "$install_muted"
   if [[ -n "$error" ]]; then
@@ -785,7 +791,6 @@ pick_install_cores() {
   done
   exec {menu_input}<&-
   install_selected=1
-  info "Optional cores selected: ${BP_HELPERS:-none}"
 }
 
 # Exact immutable archive pins, obtained from each official release API digest.
@@ -1491,12 +1496,10 @@ if command -v flock >/dev/null; then
   if (( ${#BP_ARGS[@]} == 0 )); then resume_dir="$INSTALL_DIR/.installer/pending"; fi
 fi
 
-choose_installer_action >&"${install_console:-1}"
-mkdir -p /etc/backpack "$INSTALL_DIR/backups"
-start_install_log
-trap 'finish_install "$?"' EXIT
+trap close_install_screen EXIT
 trap 'install_interrupt 130' HUP INT
 trap 'install_interrupt 143' TERM
+choose_installer_action >&"${install_console:-1}"
 
 prepare_install_plan() {
   local mode="$ARCH:${BP_BUILD_FROM_SOURCE:-0}:${BP_HELPERS_ONLY:-0}:$release_is_local"
@@ -1512,7 +1515,12 @@ prepare_install_plan() {
           draw_install_resume "${saved[3]}" "${saved[2]}" "$error" >&"$install_console"
           printf '  Select an option: ' >&"$install_console"
           if ! IFS= read -r -u "$menu_input" input; then install_interrupt 130; fi
-          case "$input" in 1) decision=1 ;; 2) decision=0 ;; *) error='Invalid choice. Enter 1 or 2.' ;; esac
+          case "$input" in
+            0) choose_installer_action >&"$install_console"; error= ;;
+            1) decision=1 ;;
+            2) decision=0 ;;
+            *) error='Invalid choice. Enter 0, 1, or 2.' ;;
+          esac
         done
         exec {menu_input}<&-
       fi
@@ -1528,8 +1536,6 @@ prepare_install_plan() {
         helpers_validate || return 2
         install_selected="${saved[2]}"
         resumed=1
-        info 'Resuming the previous installation. Verified installed components will be kept.'
-        return
       fi
     elif [[ "$decision" == 1 ]]; then
       err 'The previous installation used a different mode. Rerun it with the original settings.'
@@ -1539,7 +1545,15 @@ prepare_install_plan() {
     err 'No previous installation is available to resume.'
     return 2
   fi
-  pick_install_cores
+  if (( ! resumed )); then pick_install_cores; fi
+  mkdir -p /etc/backpack "$INSTALL_DIR/backups"
+  start_install_log
+  trap 'finish_install "$?"' EXIT
+  if (( resumed )); then
+    info 'Resuming the previous installation. Verified installed components will be kept.'
+    return
+  fi
+  if (( install_selected )); then info "Optional cores selected: ${BP_HELPERS:-none}"; fi
   if [[ -n "$resume_dir" ]]; then
     local explicit=0
     [[ ! -v BP_HELPERS ]] || explicit=1
