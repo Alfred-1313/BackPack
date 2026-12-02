@@ -313,11 +313,10 @@ jobs:
         run: go test ./internal/e2e/ -run TestASustainedRunDoesNotLeak -count=1 -v -timeout 10m
 
   compat:
-    name: Wire compatibility with the previous release
+    name: Wire compatibility with the previous main build
     runs-on: ubuntu-latest
     steps:
-      # Tags, not just the tip: the previous release is found with
-      # `git describe`, and a shallow clone has no tags to describe against.
+      # Keep the parent commit available even though only one release tag exists.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -328,7 +327,7 @@ jobs:
           cache: true
       - uses: ./.github/actions/libpcap
 
-      - name: Build the previous release
+      - name: Build the previous main commit
         id: prev
         # The two ends of a tunnel are two machines and are never updated at the
         # same instant, so there is always a window where one end is new and the
@@ -336,17 +335,16 @@ jobs:
         # takes the tunnel down until somebody updates the far side, over a link
         # that may be the only way to reach it.
         #
-        # A repository with no tag yet has nothing to compare against, which is a
-        # reason to skip rather than to fail.
+        # Compare adjacent builds without requiring historical release tags.
         run: |
-          tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"
-          if [ -z "$tag" ]; then
-            echo "no previous tag to compare against; skipping"
+          previous="$(git rev-parse --verify HEAD^ 2>/dev/null || true)"
+          if [ -z "$previous" ]; then
+            echo "no parent commit to compare against; skipping"
             echo "binary=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "previous release: $tag"
-          git worktree add --detach /tmp/prev "$tag"
+          echo "previous main build: $previous"
+          git worktree add --detach /tmp/prev "$previous"
           (cd /tmp/prev && go build -o /tmp/backpack-prev .)
           echo "binary=/tmp/backpack-prev" >> "$GITHUB_OUTPUT"
 

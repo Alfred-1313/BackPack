@@ -7,11 +7,16 @@ the running web panel. Running tunnels pick up the new binary on their next
 restart. The same version can receive a refreshed build. The updater compares
 the installed binary with the binary hash in the signed release checksum file.
 
-For maintainers, pushing to `main` runs the Release workflow and refreshes the
-current version's Linux amd64 archive, installer and signed checksums after the
-test suite passes. A source push alone is not a completed publication: check
-that the Release job succeeds. Its release notes link the build's exact source
-commit. Version tags retain the full architecture release path.
+BackPack uses one stable version, **v2.0.11**, developed on **main**. Keep
+`VERSION` and `app.Version` unchanged; fixes refresh the existing release rather
+than creating additional version tags or releases.
+
+For maintainers, pushing to `main` requests the Release workflow, which refreshes
+the Linux amd64 archive, installer and signed checksums after the test suite
+passes. Actions must be enabled; otherwise publish and verify the tested assets
+directly. A source push alone is not a completed publication. The workflow pins
+v2.0.11, links the exact source commit in the release notes and aligns its source
+tag after publishing, so the Source code download includes the published changes.
 
 Re-running the installer also restarts an already running web panel so it
 serves the installed build immediately. A stopped panel stays stopped. If the

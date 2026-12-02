@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AminMGMT/BackPack/releases/latest">
-    <img src="https://img.shields.io/github/v/release/AminMGMT/BackPack?logo=github&label=release&color=orange" alt="Latest release">
+  <a href="https://github.com/Alfred-1313/BackPack/releases/latest">
+    <img src="https://img.shields.io/github/v/release/Alfred-1313/BackPack?logo=github&label=stable&color=orange" alt="Stable release">
   </a>
   <a href="go.mod">
     <img src="https://img.shields.io/github/go-mod/go-version/AminMGMT/BackPack?logo=go&label=Go" alt="Go version">
