@@ -480,11 +480,13 @@ core_picker_option() {
   local index="$1" tool label marker=
   if (( index == 0 )); then
     label='BackPack only'
+    if [[ -v 'picker_installed[backpack]' ]]; then marker='* '; fi
   elif (( index == ${#report_order[@]} )); then
     label='All supported cores'
   else
     tool="${report_order[$index]}"
     label="${report_names[$tool]}"
+    if [[ "$tool" == naive ]]; then label+=' (also installs sing-box if missing)'; fi
     if ! helper_platform_supported "$tool"; then
       marker='! '
     elif [[ -v "picker_installed[$tool]" ]]; then
@@ -495,25 +497,20 @@ core_picker_option() {
 }
 
 draw_core_picker() {
-  local error="${1:-}" height width columns=1 cell_width rows capacity first last index column row option
+  local error="${1:-}" height width capacity first last index row
   read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
   [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
   [[ "${height:-}" =~ ^[0-9]+$ ]] && (( height > 0 )) || height=24
   (( width <= 104 )) || width=104
-  (( width < 96 )) || columns=3
-  if (( width >= 64 && width < 96 )); then columns=2; fi
-  cell_width=$(((width - 3) / columns))
-  rows=$((height - 15))
-  (( rows > 0 )) || rows=1
-  capacity=$((rows * columns))
-  if (( install_live && height >= 14 && width >= 32 )); then
+  capacity=$((${#report_order[@]} - 1))
+  if (( install_live && height >= 17 && width >= 32 )); then
+    # Leave room for the fixed choices, prompt and, on short screens, paging.
+    if (( capacity + 14 > height )); then capacity=$((height - 16)); fi
     if (( ! install_screen )); then
       printf '\033[?1049h'
       install_screen=1
     fi
     printf '\033[?25l\033[H\033[J'
-  else
-    capacity=${#report_order[@]}
   fi
   install_picker_pages=$(( (${#report_order[@]} - 2 + capacity) / capacity ))
   (( install_picker_page < install_picker_pages )) || install_picker_page=$((install_picker_pages - 1))
@@ -533,33 +530,21 @@ draw_core_picker() {
   row='  * Already installed · only missing cores download.'
   install_line "${row:0:width-1}" '140;145;151'
   install_line ''
-  for (( index=first; index<last; )); do
-    row='  '
-    for (( column=0; column<columns && index<last; column++, index++ )); do
-      option="$(core_picker_option "$index")"
-      printf -v option '%-*s' "$cell_width" "${option:0:cell_width-1}"
-      row+="$option"
-    done
-    install_line "$row"
+  row="  $(core_picker_option 0)"
+  install_line "${row:0:width-1}" '6;152;154'
+  for (( index=first; index<last; index++ )); do
+    row="  $(core_picker_option "$index")"
+    install_line "${row:0:width-1}"
   done
-  install_line ''
-  row="  $(core_picker_option 0)   $(core_picker_option "${#report_order[@]}")"
-  if (( columns == 1 )); then
-    install_line "  $(core_picker_option 0)" '6;152;154'
-    install_line "  $(core_picker_option "${#report_order[@]}")" '6;152;154'
-  else
-    install_line "${row:0:width-1}" '6;152;154'
-  fi
+  row="  $(core_picker_option "${#report_order[@]}")"
+  install_line "${row:0:width-1}" '6;152;154'
   if (( install_picker_pages > 1 )); then
-    row="  Page $((install_picker_page + 1))/$install_picker_pages"
-    row+="   [$((${#report_order[@]} + 1))] Next"
-    row+="   [$((${#report_order[@]} + 2))] Back"
+    install_line "  Page $((install_picker_page + 1))/$install_picker_pages" '140;145;151'
+    install_line "  [$((${#report_order[@]} + 1))]  Next page" '140;145;151'
+    install_line "  [$((${#report_order[@]} + 2))]  Previous page" '140;145;151'
   elif [[ "$ARCH" != amd64 ]]; then
-    row='  ! Unavailable on this CPU.'
-  else
-    row='  NaiveProxy includes sing-box.'
+    install_line '  ! Unavailable on this CPU.' '140;145;151'
   fi
-  install_line "${row:0:width-1}" '140;145;151'
   install_rule "$((width - 1))"
   if [[ -n "$error" ]]; then
     row="  $error"
@@ -572,7 +557,7 @@ draw_core_picker() {
 }
 
 parse_core_selection() {
-  local input="$1" count=${#report_order[@]} token index tool
+  local input="$1" count=${#report_order[@]} token index tool all=0
   local -a numbers selection=()
   local -A selected=()
   # Limit each number before arithmetic, and require a number between commas.
@@ -582,22 +567,17 @@ parse_core_selection() {
   IFS=$' \t' read -r -a numbers <<< "$input"
   for token in "${numbers[@]}"; do
     index=$((10#$token))
-    if (( index == 0 || index == count )); then
-      (( ${#numbers[@]} == 1 )) || return 1
-      if (( index == count )); then
-        for tool in "${report_order[@]:1}"; do
-          if helper_platform_supported "$tool"; then selection+=("$tool"); fi
-        done
-      fi
-      break
-    fi
+    if (( index == 0 )); then continue; fi
+    if (( index == count )); then all=1; continue; fi
     (( index < count )) || return 1
     tool="${report_order[$index]}"
     helper_platform_supported "$tool" || return 1
     selected[$tool]=1
   done
   for tool in "${report_order[@]:1}"; do
-    if [[ -n "${selected[$tool]:-}" ]]; then selection+=("$tool"); fi
+    if [[ -n "${selected[$tool]:-}" ]] || { (( all )) && helper_platform_supported "$tool"; }; then
+      selection+=("$tool")
+    fi
   done
   local IFS=,
   BP_HELPERS="${selection[*]}"

@@ -21,10 +21,14 @@ curl -fsSLO https://raw.githubusercontent.com/Alfred-1313/BackPack/main/install-
 ```
 
 When run in a terminal on a fresh online server, the installer lists the
-optional cores with numbers. Enter one or more numbers separated by commas or
-spaces. Enter `0` for BackPack alone, or use the listed number for all supported
-cores. Invalid input returns to the selector. Ctrl+C stops the installation.
+cores in one column with BackPack first. Enter `0` for BackPack alone or select
+one or more optional core numbers separated by commas or spaces. BackPack is
+included automatically with any selection. Use the listed number for all
+supported cores. Invalid input returns to the selector. Ctrl+C stops the
+installation.
 On smaller terminals, use the numbered Next and Back options to browse the list.
+Selecting NaiveProxy also installs sing-box if it is missing. BackPack uses
+sing-box at the server end of its Naive tunnel.
 
 The live board installs one component at a time and shows its GitHub repository,
 named dependency/build/download stage, and final result. `Get:` lines belong to

@@ -195,13 +195,24 @@ esac
 		if strings.Contains(string(picker), "DaggerConnect Free") || strings.Contains(string(picker), "itsFLoKi/daggerConnect") {
 			t.Fatalf("the picker must not offer a second legacy DaggerConnect core\n%s", picker)
 		}
+		first := strings.Index(string(picker), "[ 0]  BackPack only")
+		backhaul := strings.Index(string(picker), "[ 1]  Backhaul")
+		waterwall := strings.Index(string(picker), "[ 2]  WaterWall")
+		if first < 0 || backhaul <= first || waterwall <= backhaul || !strings.Contains(string(picker)[backhaul:waterwall], "\n") {
+			t.Fatalf("BackPack must be first, with each core on its own line\n%s", picker)
+		}
 		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 24 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
-		cmd.Stdin = strings.NewReader("0\n")
+		cmd.Stdin = strings.NewReader("17\n0,9\n")
 		picker, err = cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(picker), "Select cores:") ||
-			!strings.Contains(string(picker), "Already installed") || !strings.Contains(string(picker), "* [ 9]  GOST 3") {
-			t.Fatalf("a repeat interactive installation must mark installed cores in the selector: %v\n%s", err, picker)
+			!strings.Contains(string(picker), "* [ 9]  GOST 3") || !strings.Contains(string(picker), "Page 2/2") ||
+			!strings.Contains(string(picker), "NaiveProxy (also installs sing-box if missing)") {
+			t.Fatalf("the paged picker must mark installed cores and accept 0 with an optional core: %v\n%s", err, picker)
+		}
+		if log, err := os.ReadFile(filepath.Join(dir, "log", "install.log")); err != nil ||
+			!strings.Contains(string(log), "Optional cores selected: gost\n") {
+			t.Fatalf("selecting 0 with GOST 3 must keep the optional selection: %v\n%s", err, log)
 		}
 	}
 	installedBytes, err := os.ReadFile(filepath.Join(payload, "backpack"))
