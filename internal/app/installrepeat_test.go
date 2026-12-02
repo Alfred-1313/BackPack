@@ -85,6 +85,7 @@ while [[ "$1" == -* ]]; do
   esac
   shift
 done
+printf '%s\n' "${1##*/}" >> "$FETCH_EVENTS"
 if [[ "$1" == */SHA256SUMS ]]; then cp "$TEST_SUMS" "$3"; else cp "$TEST_ARCHIVE" "$3"; fi
 `, 0700)
 	// Installer tests must never reach the host's actual panel service.
@@ -108,6 +109,7 @@ esac
 		"CORE_EVENTS=" + filepath.Join(dir, "core-events"),
 		"TEST_ARCHIVE=" + archive,
 		"TEST_SUMS=" + sums,
+		"FETCH_EVENTS=" + filepath.Join(dir, "fetch-events"),
 		"TEST_BINARY=" + binary,
 		"TEST_PANEL_ACTIVE=" + filepath.Join(dir, "panel-active"),
 		"TEST_RESTART_LOG=" + filepath.Join(dir, "panel-restarts"),
@@ -197,10 +199,26 @@ esac
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
 		cmd.Stdin = strings.NewReader("0\n")
 		picker, err = cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(picker), "Select cores:") {
-			t.Fatalf("a repeat interactive installation must still offer core selection: %v\n%s", err, picker)
+		if err != nil || !strings.Contains(string(picker), "Select cores:") ||
+			!strings.Contains(string(picker), "Already installed") || !strings.Contains(string(picker), "* [ 9]  GOST 3") {
+			t.Fatalf("a repeat interactive installation must mark installed cores in the selector: %v\n%s", err, picker)
 		}
 	}
+	installedBytes, err := os.ReadFile(filepath.Join(payload, "backpack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(sums, checksum+fmt.Sprintf("# binary-sha256 %s %x\n", asset, sha256.Sum256(installedBytes)), 0600)
+	write(filepath.Join(dir, "fetch-events"), "", 0600)
+	write(filepath.Join(dir, "core-events"), "", 0600)
+	out = run(scriptPath, "gost,gost-v2", true)
+	if requests, err := os.ReadFile(filepath.Join(dir, "fetch-events")); err != nil || string(requests) != "SHA256SUMS\n" {
+		t.Fatalf("current BackPack must check only release metadata, got %q, %v\n%s", requests, err, out)
+	}
+	if events, err := os.ReadFile(filepath.Join(dir, "core-events")); err != nil || len(events) != 0 {
+		t.Fatalf("already installed cores were downloaded again: %q, %v\n%s", events, err, out)
+	}
+	write(sums, checksum, 0600)
 	write(filepath.Join(dir, "core-events"), "", 0600)
 	out = run(scriptPath, "daggerconnect,dagger-free", true)
 	if got, err := os.ReadFile(filepath.Join(dir, "core-events")); err != nil || string(got) != "daggerconnect\n" ||

@@ -81,6 +81,7 @@ declare -A report_repositories=(
   [matrix]=Alfred-1313/Matrix-Network [easytier]=Alfred-1313/Easy-Mesh
 )
 declare -A report_status=() report_detail=()
+declare -A picker_installed=()
 install_log=/var/log/backpack/install.log
 log_temp=
 release_is_local=0
@@ -189,7 +190,7 @@ read_install_step() {
   local phase message
   { IFS= read -r phase && IFS= read -r message; } < "$install_step_file" || return 0
   case "$phase" in
-    Downloading|Installing|Building|Dependencies|Toolchain|Verifying)
+    Downloading|Installing|Building|Dependencies|Toolchain|Verifying|Present)
       report_status[$install_component]="$phase"
       install_activity="$message" ;;
   esac
@@ -484,7 +485,11 @@ core_picker_option() {
   else
     tool="${report_order[$index]}"
     label="${report_names[$tool]}"
-    if ! helper_platform_supported "$tool"; then marker='! '; fi
+    if ! helper_platform_supported "$tool"; then
+      marker='! '
+    elif [[ -v "picker_installed[$tool]" ]]; then
+      marker='* '
+    fi
   fi
   printf '%s[%2d]  %s' "$marker" "$index" "$label"
 }
@@ -498,7 +503,7 @@ draw_core_picker() {
   (( width < 96 )) || columns=3
   if (( width >= 64 && width < 96 )); then columns=2; fi
   cell_width=$(((width - 3) / columns))
-  rows=$((height - 14))
+  rows=$((height - 15))
   (( rows > 0 )) || rows=1
   capacity=$((rows * columns))
   if (( install_live && height >= 14 && width >= 32 )); then
@@ -523,7 +528,9 @@ draw_core_picker() {
   install_rule "$((width - 1))"
   row='  BackPack is included in every install.'
   install_line "${row:0:width-1}" '140;145;151'
-  row="  ${#report_order[@]} cores total · $((${#report_order[@]} - 1)) optional."
+  row="  ${#report_order[@]} cores total · ${#picker_installed[@]} ready."
+  install_line "${row:0:width-1}" '140;145;151'
+  row='  * Already installed · only missing cores download.'
   install_line "${row:0:width-1}" '140;145;151'
   install_line ''
   for (( index=first; index<last; )); do
@@ -597,10 +604,16 @@ parse_core_selection() {
 }
 
 pick_install_cores() {
-  local input menu_input error=
+  local input menu_input tool error=
   [[ -n "${install_console:-}" && -z "${BP_HELPERS+x}" &&
       "${BP_HELPERS_ONLY:-0}" != 1 && ${#BP_ARGS[@]} == 0 ]] || return 0
   if ! { exec {menu_input}</dev/tty; } 2>/dev/null; then return 0; fi
+  if (( install_existing )); then
+    picker_installed[backpack]=1
+    for tool in "${report_order[@]:1}"; do
+      if helper_platform_supported "$tool" && helper_present "$tool"; then picker_installed[$tool]=1; fi
+    done
+  fi
   while true; do
     draw_core_picker "$error" >&"$install_console"
     printf '  Select cores: ' >&"$install_console"
@@ -657,7 +670,8 @@ helper_present() (
     xray)
       root="/usr/local/lib/backpack/helpers/xray"
       "$BIN_PATH" xray installed >/dev/null 2>&1 ||
-        executable_file "$root/current-$ARCH" || executable_file "$root/v26.3.27-$ARCH/xray"
+        { executable_file "$root/current-$ARCH" && timeout 5 "$root/current-$ARCH" version >/dev/null 2>&1; } ||
+        { executable_file "$root/v26.3.27-$ARCH/xray" && timeout 5 "$root/v26.3.27-$ARCH/xray" version >/dev/null 2>&1; }
       ;;
     sing-box) "$BIN_PATH" sing-box installed >/dev/null 2>&1 ;;
     gost) "$BIN_PATH" gost-3 installed >/dev/null 2>&1 ;;
@@ -681,7 +695,8 @@ helper_present() (
       ;;
     *)
       helper_location "$1" || return 1
-      [[ ! -L "$final" ]] && executable_file "$final/$helper_exec" || return 1
+      [[ ! -L "$final" ]] && executable_file "$final/$helper_exec" &&
+        timeout 5 "$final/$helper_exec" --version >/dev/null 2>&1
       ;;
   esac
 )
@@ -916,13 +931,20 @@ install_helpers() {
       report_status[$tool]='Built in'
     elif helper_present "$tool"; then
       report_status[$tool]=Present
+      if helper_requested "$tool"; then info "${report_names[$tool]} is already installed. Skipping download."; fi
     elif helper_requested "$tool"; then
       info "Preparing ${report_names[$tool]}..."
       run_install_job "$tool" Downloading install_requested_helper "$tool"
       if (( install_job_status == 0 )); then
         report_status[$tool]=Installed
+        if [[ -n "$resume_dir" ]]; then rm -rf -- "$resume_dir/$tool"; fi
         info "${report_names[$tool]} is ready."
       else
+        # Discard finished archives from a failed install so a rejected asset
+        # cannot keep failing verification on every retry. Keep partial files.
+        if [[ -n "$resume_dir" && -d "$resume_dir/$tool" ]]; then
+          find "$resume_dir/$tool" -maxdepth 1 -type f -name '*.complete' -delete
+        fi
         report_status[$tool]=Failed
         report_detail[$tool]='See the installation log'
         err "${report_names[$tool]} installation failed (exit $install_job_status)."
@@ -1073,8 +1095,8 @@ prepare_install_plan() {
   if [[ -n "$resume_dir" ]]; then
     local explicit=0
     [[ ! -v BP_HELPERS ]] || explicit=1
-    rm -rf -- "$resume_dir"
-    mkdir -m 0700 -- "$resume_dir"
+    mkdir -m 0700 -p -- "$resume_dir"
+    rm -f -- "$resume_dir/backpack.sha256"
     printf '%s\n' "$mode" "$install_existing" "$explicit" "${BP_HELPERS:-}" > "$resume_dir/plan.new"
     mv -T -- "$resume_dir/plan.new" "$resume_dir/plan"
   fi
@@ -1095,12 +1117,15 @@ fetch() {
 # A checksum ties a saved partial file to one asset, even when latest keeps
 # pointing at the same release tag while its archive changes.
 fetch_verified() {
-  local url="$1" out="$2" expected="$3" file status=0
+  local url="$1" out="$2" expected="$3" file status=0 digest
   [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || return 1
   file="$out"
-  if [[ -n "$resume_dir" ]]; then file="$resume_dir/$expected.part"; fi
+  if [[ -n "$resume_dir" ]]; then file="${BP_INSTALL_DOWNLOAD_DIR:-$resume_dir}/$expected.part"; fi
   if [[ -s "$file" && "$file" != "$out" ]]; then
-    if [[ "$(helper_sha256 "$file")" != "$expected" ]]; then
+    digest="$(helper_sha256 "$file")"
+    if [[ "$digest" == "$expected" ]]; then
+      install_step Verifying "Reusing downloaded ${url##*/}."
+    else
       info "Resuming download at $(stat -c '%s' "$file") bytes: $url"
       curl -fsSL --connect-timeout 15 --max-time 300 --speed-limit 1024 --speed-time 30 -C - "$url" -o "$file" || status=$?
       case "$status" in
@@ -1117,7 +1142,10 @@ fetch_verified() {
     rm -f -- "$file"
     return 2
   fi
-  if [[ "$file" != "$out" ]]; then mv -fT -- "$file" "$out"; fi
+  if [[ "$file" != "$out" ]]; then
+    # Keep the verified archive available until installation succeeds.
+    (ln -- "$file" "$out.reuse" 2>/dev/null || cp -- "$file" "$out.reuse") && mv -fT -- "$out.reuse" "$out"
+  fi
 }
 
 # verify_asset <file> <sumsfile>
@@ -1219,12 +1247,23 @@ install_release() {
   #    that cannot be verified is not installed: this binary runs as root, and
   #    the offline install in the README is always available as a way out.
   if ! fetch "https://github.com/${REPO}/releases/latest/download/SHA256SUMS" "$sums"; then
+    if (( working_backpack )); then
+      install_step Present 'Could not check the latest release. Using the installed BackPack for core installation.'
+      return 0
+    fi
     err "Could not fetch SHA256SUMS, so the download cannot be verified."
     err "Refusing to install it. Install offline instead — see the README."
     exit 1
   fi
-  local expected status=0
+  local expected installed_digest status=0
   expected="$(awk -v asset="$ASSET" '$2 == asset || $2 == "*" asset {print $1; exit}' "$sums")"
+  installed_digest="$(awk -v asset="$ASSET" '$1 == "#" && $2 == "binary-sha256" && $3 == asset {print $4; exit}' "$sums")"
+  if (( working_backpack )) && [[ "$installed_digest" =~ ^[a-fA-F0-9]{64}$ ]] &&
+     [[ "$(helper_sha256 "$BIN_PATH")" == "$installed_digest" ]]; then
+    install_step Present 'BackPack is already current. Skipping download.'
+    return 0
+  fi
+  install_step Downloading 'Preparing the BackPack release archive'
   fetch_verified "https://github.com/${REPO}/releases/latest/download/${ASSET}" "$archive" "$expected" || status=$?
   if (( status == 2 )); then exit 1; fi
   if (( status != 0 )) && [[ -n "$resume_dir" && -s "$resume_dir/$expected.part" ]]; then
@@ -1534,6 +1573,7 @@ record_backpack() {
 if [[ -x "$BIN_PATH" ]] && record_backpack Present 2>/dev/null; then
   install_existing=1
 fi
+working_backpack="$install_existing"
 if [[ "${BP_HELPERS_ONLY:-0}" == 1 ]]; then
   [[ -n "${BP_HELPERS:-}" ]] || { err 'BP_HELPERS_ONLY=1 requires BP_HELPERS'; exit 2; }
   if (( ! install_existing )); then
@@ -1558,8 +1598,9 @@ install_engine() (
 
   stage="$(mktemp -d "$INSTALL_DIR/.release.XXXXXX")" || return 1
   trap 'rm -rf -- "$stage"' EXIT
-  install_step Downloading 'Downloading the BackPack stable release from GitHub'
+  install_step Verifying 'Checking the BackPack stable release from GitHub'
   if install_release "$stage"; then
+    if [[ ! -f "$stage/$ASSET" ]]; then return 0; fi
     if install_binary_from_tar "$stage"; then
       info "Installed release binary -> ${BIN_PATH}"
     elif (( ! release_is_local )) && [[ -f "$SCRIPT_DIR/go.mod" && -f "$SCRIPT_DIR/main.go" ]] &&
@@ -1587,18 +1628,16 @@ install_engine() (
 
 if [[ "${BP_BUILD_FROM_SOURCE:-0}" != 1 ]]; then find_local_release; fi
 prepare_install_plan
-if (( install_selected )); then
-  for tool in "${report_order[@]:1}"; do
-    if ! helper_platform_supported "$tool"; then
-      report_status[$tool]=Unsupported
-    elif helper_requested "$tool"; then
-      report_status[$tool]=Queued
-    else
-      report_status[$tool]=Skipped
-    fi
-  done
-fi
-engine_phase=Downloading
+for tool in "${report_order[@]:1}"; do
+  if ! helper_platform_supported "$tool"; then
+    report_status[$tool]=Unsupported
+  elif [[ -v "picker_installed[$tool]" ]]; then
+    report_status[$tool]=Present
+  elif (( install_selected )); then
+    if helper_requested "$tool"; then report_status[$tool]=Queued; else report_status[$tool]=Skipped; fi
+  fi
+done
+engine_phase=Verifying
 if [[ "${BP_BUILD_FROM_SOURCE:-0}" == 1 ]]; then
   engine_phase=Building
 elif (( release_is_local )); then
@@ -1614,7 +1653,9 @@ else
     report_detail[backpack]='See the installation log'
     exit "$install_job_status"
   fi
-  if ! record_backpack Installed; then
+  engine_result=Installed
+  if [[ "${report_status[backpack]}" == Present ]]; then engine_result=Present; fi
+  if ! record_backpack "$engine_result"; then
     report_status[backpack]=Unusable
     report_detail[backpack]='Installed binary did not report a version'
     exit 1

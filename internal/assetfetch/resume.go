@@ -14,7 +14,7 @@ import (
 )
 
 // Do behaves like client.Do outside an installer session. During installation,
-// partial release files are kept in the private directory assigned to the core.
+// release files are kept in the private directory until the core is installed.
 func Do(client *http.Client, req *http.Request, limit int64) (*http.Response, error) {
 	dir := os.Getenv("BP_INSTALL_DOWNLOAD_DIR")
 	path := req.URL.Path
@@ -34,7 +34,18 @@ func Do(client *http.Client, req *http.Request, limit int64) (*http.Response, er
 	defer root.Close()
 	// Ignore cache-busting queries used to refresh an expired GitHub redirect.
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(req.URL.Host+path)))
-	part, validatorFile := key+".part", key+".validator"
+	part, complete, validatorFile := key+".part", key+".complete", key+".validator"
+	if saved, err := root.Open(complete); err == nil {
+		info, err := saved.Stat()
+		if err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= limit {
+			fmt.Fprintf(os.Stderr, "Reusing downloaded %s\n", name)
+			return completedResponse(req, saved, info.Size()), nil
+		}
+		saved.Close()
+		if err := root.Remove(complete); err != nil {
+			return nil, err
+		}
+	}
 	validator, _ := root.ReadFile(validatorFile)
 	var offset int64
 	if info, err := root.Stat(part); err == nil && info.Mode().IsRegular() && info.Size() < limit && len(validator) > 0 {
@@ -104,19 +115,22 @@ func Do(client *http.Client, req *http.Request, limit int64) (*http.Response, er
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	// The next attempt must fetch again if the caller rejects the finished file.
-	if err := root.Remove(part); err != nil {
+	// Publish the completed download atomically. The installer clears these
+	// files after successful activation or after a normal installation failure.
+	if err := root.Rename(part, complete); err != nil {
 		return nil, err
 	}
 	root.Remove(validatorFile)
 	keepOpen = true
-	result := *resp
-	result.Body, result.ContentLength = file, offset+n
-	result.Status, result.StatusCode = "200 OK", http.StatusOK
-	result.Header = resp.Header.Clone()
-	result.Header.Del("Content-Range")
-	result.Header.Set("Content-Length", strconv.FormatInt(result.ContentLength, 10))
-	return &result, nil
+	return completedResponse(req, file, offset+n), nil
+}
+
+func completedResponse(req *http.Request, file *os.File, size int64) *http.Response {
+	return &http.Response{
+		Status: "200 OK", StatusCode: http.StatusOK, Request: req,
+		Header: http.Header{"Content-Length": {strconv.FormatInt(size, 10)}},
+		Body: file, ContentLength: size,
+	}
 }
 
 func responseValidator(resp *http.Response) string {

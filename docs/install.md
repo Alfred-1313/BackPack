@@ -33,8 +33,10 @@ continues with the next one. The full APT output and installation report are
 saved in `/var/log/backpack/install.log`.
 
 Set `BP_HELPERS` to a comma-separated list of optional core IDs for unattended use.
-Interactive reruns show the core selector too. A repeat install keeps the installed
-cores and adds any selected missing cores. DaggerConnect has one entry; the older
+Interactive reruns mark installed cores with `*`. Selecting all supported cores
+keeps installed cores and downloads the missing ones. The installer also keeps
+BackPack itself when its checksum matches the current published binary.
+DaggerConnect has one entry. The older
 `daggerconnect` selection ID is accepted as an alias of `dagger-free`.
 
 If SSH disconnects or a download is interrupted, reconnect and run the same
@@ -42,7 +44,8 @@ installer. Choose **Resume previous installation** to keep the original core
 selection, skip verified installed components, and resume partial downloads when
 the download server supports byte ranges. If the asset has changed or the server
 does not support resuming, the installer downloads that file again. Choose
-**Start a new installation** to clear the saved progress and choose cores again.
+**Start a new installation** to choose cores again. Completed downloads from the
+interrupted installation can still be reused after their checksum is verified.
 On unattended runs, the same selection resumes automatically. Set
 `BP_INSTALL_RESUME=1` to require the saved installation or `BP_INSTALL_RESUME=0`
 to start a fresh one. Saved progress is cleared after a successful installation.

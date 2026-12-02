@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -58,8 +59,18 @@ func TestInterruptedReleaseAssetResumes(t *testing.T) {
 				t.Fatalf("got %q, %v, %v", body, res.StatusCode, err)
 			}
 			files, err := os.ReadDir(dir)
-			if err != nil || len(files) != 0 {
-				t.Fatalf("completed downloads must not leave partial files, got %v, %v", files, err)
+			if err != nil || len(files) != 1 || !strings.HasSuffix(files[0].Name(), ".complete") {
+				t.Fatalf("completed download must be available without its partial file, got %v, %v", files, err)
+			}
+			server.Close()
+			cached, err := Do(server.Client(), req, 20)
+			if err != nil {
+				t.Fatalf("reuse must work after disconnecting the download server: %v", err)
+			}
+			defer cached.Body.Close()
+			body, err = io.ReadAll(cached.Body)
+			if err != nil || string(body) != asset || calls.Load() != 2 {
+				t.Fatalf("expected saved bytes without a third request, got %q, %v, %d requests", body, err, calls.Load())
 			}
 		})
 	}
