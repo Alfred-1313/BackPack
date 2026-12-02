@@ -11,7 +11,8 @@ curl -fL https://raw.githubusercontent.com/Alfred-1313/BackPack/main/install.sh 
 
 The installer verifies the archive and installs libpcap if the binary requires it.
 
-To build the current `main` branch, clone the fork into a separate checkout:
+To build the current `main` branch, run this command. It reuses a clean checkout
+and uses a fresh directory if `backpack-source` is occupied by other files.
 
 ```bash
 (
@@ -22,23 +23,38 @@ To build the current `main` branch, clone the fork into a separate checkout:
     "${as_root[@]}" apt-get update
     "${as_root[@]}" apt-get install -y --no-install-recommends git ca-certificates
   fi
-  git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git backpack-source
-  cd backpack-source
+  repo=https://github.com/Alfred-1313/BackPack.git
+  checkout=backpack-source
+  if [[ -d "$checkout/.git" && ! -L "$checkout" && ! -L "$checkout/.git" ]] &&
+     [[ "$(git -C "$checkout" remote get-url origin 2>/dev/null)" == "$repo" ]] &&
+     [[ "$(git -C "$checkout" branch --show-current)" == main ]] &&
+     status="$(git -C "$checkout" status --porcelain)" && [[ -z "$status" ]]; then
+    git -C "$checkout" pull --ff-only origin main
+  else
+    if [[ -e "$checkout" || -L "$checkout" ]]; then
+      checkout="$(mktemp -d ./backpack-source.XXXXXX)"
+      printf 'Using a fresh checkout in %s.\n' "$checkout"
+    fi
+    git clone --depth 1 --branch main "$repo" "$checkout"
+  fi
+  cd "$checkout"
   "${as_root[@]}" env BP_BUILD_FROM_SOURCE=1 bash install.sh
 )
 ```
 
-The installer builds the checked-out source with Go and opens the menu on an
-interactive terminal after a successful installation. The final report shows
-which components are ready, already present, failed, or will be installed when
-first used. It records the latest run in `/var/log/backpack/install.log`, which
-is readable by root.
+When run in a terminal on a fresh online server, the installer lists the
+optional cores with numbers. Enter one or more numbers separated by commas or
+spaces. Enter `0` for BackPack alone, or use the listed number for all supported
+cores. Invalid input returns to the selector. Ctrl+C stops the installation.
 
-On a supported online install, BackPack installs the official DaggerConnect
-launcher. DaggerConnect obtains its licensed core when first used. Use
-`BP_HELPERS` to select optional helpers. Matrix (Tinc) and EasyTier install
-when first used if their cores are missing. If a requested helper fails, the
-installer checks the remaining helpers and exits with a failure status.
+The live board shows which component is downloading or building and which
+components succeeded, were skipped, or failed. A requested helper failure does
+not prevent the remaining helpers from being tried. The final report and
+download details are saved in the root-readable `/var/log/backpack/install.log`.
+
+Set `BP_HELPERS` to a comma-separated list of optional core IDs. A repeat install
+keeps the installed cores and adds missing cores only when explicitly requested.
+After a successful interactive installation, BackPack opens its menu.
 On Debian and Ubuntu, the installer installs missing source build dependencies, including the libpcap development headers.
 If you are already root, use `BP_BUILD_FROM_SOURCE=1 bash install.sh` inside the checkout.
 
@@ -48,12 +64,11 @@ Reopen the menu any time with:
 sudo backpack
 ```
 
-Everything lands in a tidy layout — the release bundle in `/root/BackPack`,
-backups in `/root/BackPack/backups`, tunnel configs in `/etc/backpack`. See
+The installer stages release downloads temporarily under `/root/BackPack`.
+Backups live in `/root/BackPack/backups` and tunnel configs in `/etc/backpack`. See
 [server layout](server-layout.md).
 
-For a later source update, run `git pull --ff-only` in the fork's checkout
-and rerun the installer with `BP_BUILD_FROM_SOURCE=1`.
+Rerun the same command to retry or update a source installation.
 
 ---
 

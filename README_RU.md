@@ -52,8 +52,21 @@
     "${as_root[@]}" apt-get update
     "${as_root[@]}" apt-get install -y --no-install-recommends git ca-certificates
   fi
-  git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git backpack-source
-  cd backpack-source
+  repo=https://github.com/Alfred-1313/BackPack.git
+  checkout=backpack-source
+  if [[ -d "$checkout/.git" && ! -L "$checkout" && ! -L "$checkout/.git" ]] &&
+     [[ "$(git -C "$checkout" remote get-url origin 2>/dev/null)" == "$repo" ]] &&
+     [[ "$(git -C "$checkout" branch --show-current)" == main ]] &&
+     status="$(git -C "$checkout" status --porcelain)" && [[ -z "$status" ]]; then
+    git -C "$checkout" pull --ff-only origin main
+  else
+    if [[ -e "$checkout" || -L "$checkout" ]]; then
+      checkout="$(mktemp -d ./backpack-source.XXXXXX)"
+      printf 'Using a fresh checkout in %s.\n' "$checkout"
+    fi
+    git clone --depth 1 --branch main "$repo" "$checkout"
+  fi
+  cd "$checkout"
   "${as_root[@]}" env BP_BUILD_FROM_SOURCE=1 bash install.sh
 )
 ```

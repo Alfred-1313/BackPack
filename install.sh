@@ -2,8 +2,7 @@
 #
 # Install the fork from source on the VPS:
 #
-#   git clone --depth 1 --branch main https://github.com/Alfred-1313/BackPack.git backpack-source
-#   cd backpack-source
+#   Enter the checkout prepared by the source install command in docs/install.md.
 #   BP_BUILD_FROM_SOURCE=1 bash install.sh  # run as root
 #
 # It downloads the prebuilt release tar.gz for this architecture into
@@ -75,46 +74,237 @@ declare -A report_status=() report_detail=()
 install_log=/var/log/backpack/install.log
 log_temp=
 release_is_local=0
+install_live=0
+install_screen=0
+install_selected=0
+install_existing=0
+install_worker=
+install_component=
+install_started=$SECONDS
+install_colors=0
+if [[ -t 1 ]]; then
+  exec {install_console}>&1
+  [[ -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]] && install_colors=1
+  [[ "${TERM:-dumb}" != dumb ]] && install_live=1
+fi
+# Keep the persistent transcript free of ANSI added by the installer.
+RED= WHITE= GRAY= NC=
 
 start_install_log() {
   local dir="${install_log%/*}"
   if command -v tee >/dev/null && [[ ! -L "$dir" ]] && install -d -m 0700 -- "$dir" &&
     log_temp="$(mktemp "$dir/.install.XXXXXX")"; then
     exec {install_stdout}>&1 {install_stderr}>&2
-    exec > >(tee --output-error=warn -- "$log_temp" >&"$install_stdout") 2>&1
+    if (( install_live )); then
+      exec > >(tee -i --output-error=warn -- "$log_temp" >/dev/null) 2>&1
+    else
+      exec > >(tee -i --output-error=warn -- "$log_temp" >&"$install_stdout") 2>&1
+    fi
     log_pid=$!
     printf 'BackPack installation (%s)\n' "$(date -u +'%Y-%m-%d %H:%M:%S UTC')"
   else
+    install_live=0
     warn "Could not open the installation log. The report will appear in this terminal."
   fi
 }
 
-finish_install() {
-  local status="$1" tool
-  trap - EXIT
-  printf '\nBackPack installation report\n'
-  printf '%-19s %-16s %s\n' 'COMPONENT' 'RESULT' 'DETAIL'
-  for tool in "${report_order[@]}"; do
-    printf '%-19s %-16s %s\n' "${report_names[$tool]}" \
-      "${report_status[$tool]:-Not run}" "${report_detail[$tool]:-}"
-  done
-  if (( status != 0 )); then
-    printf '\nInstallation finished with errors (exit %s).\n' "$status"
+install_line() {
+  local text="$1" tone="${2:-226;229;233}"
+  if (( install_colors )); then
+    printf '\033[48;2;16;18;21m\033[38;2;%sm%s\033[K\033[0m\n' "$tone" "$text"
+  else
+    printf '%s\n' "$text"
   fi
+}
+
+install_tone() {
+  case "$1" in
+    Installed|Ready|Present|'Built in') printf '78;154;6' ;;
+    Failed|Unusable) printf '204;0;0' ;;
+    Stopped) printf '196;160;0' ;;
+    Downloading|Installing|Building) printf '6;152;154' ;;
+    *) printf '226;229;233' ;;
+  esac
+}
+
+install_rule() {
+  local line
+  printf -v line '%*s' "$1" ''
+  install_line "${line// /-}" '140;145;151'
+}
+
+install_counts() {
+  local tool state missing="${1:-Pending}"
+  ready=0 failed=0 skipped=0
+  for tool in "${report_order[@]}"; do
+    state="${report_status[$tool]:-$missing}"
+    case "$state" in
+      Installed|Ready|Present|'Built in') ready=$((ready + 1)) ;;
+      Failed|Unusable) failed=$((failed + 1)) ;;
+      Skipped|Unsupported|'On demand'|'Not selected'|'Not run') skipped=$((skipped + 1)) ;;
+    esac
+  done
+}
+
+draw_install() {
+  (( install_live )) || return 0
+  local height width tool row status detail elapsed=$((SECONDS - install_started))
+  local ready failed skipped shown=0 first=0 index=0 note=
+  read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
+  if [[ ! "${width:-}" =~ ^[0-9]+$ || ! "${height:-}" =~ ^[0-9]+$ ]] ||
+      (( width < 28 || height < 12 )); then
+    return 0
+  fi
+  if (( ! install_screen )); then
+    printf '\033[?1049h\033[?25l' >&"$install_console"
+    install_screen=1
+  fi
+  if (( height - 9 < ${#report_order[@]} )); then
+    for tool in "${report_order[@]}"; do
+      [[ "$tool" != "$install_component" ]] || break
+      index=$((index + 1))
+    done
+    first=$((index > (height - 9) / 2 ? index - (height - 9) / 2 : 0))
+    if (( first + height - 9 > ${#report_order[@]} )); then
+      first=$((${#report_order[@]} - (height - 9)))
+    fi
+  fi
+  install_counts
+  {
+    printf '\033[H'
+    install_line '  BackPack / Installation' '255;255;255'
+    printf -v row '  Linux / %s  |  Elapsed %02d:%02d' "$ARCH" "$((elapsed / 60))" "$((elapsed % 60))"
+    install_line "${row:0:width-1}"
+    row="  Ready $ready  |  Failed $failed  |  Skipped $skipped"
+    install_line "${row:0:width-1}"
+    install_rule "$((width - 1))"
+    printf -v row '  %-19s %-12s %s' 'COMPONENT' 'STATUS' 'DETAIL'
+    install_line "${row:0:width-1}"
+    for tool in "${report_order[@]:first}"; do
+      status="${report_status[$tool]:-Pending}"
+      detail="${report_detail[$tool]:-}"
+      printf -v row '  %-19s %-12s %s' "${report_names[$tool]}" "$status" "$detail"
+      install_line "${row:0:width-1}" "$(install_tone "$status")"
+      shown=$((shown + 1))
+      (( shown < height - 9 )) || break
+    done
+    install_rule "$((width - 1))"
+    if [[ -s "$log_temp" ]]; then
+      note="$(tail -n 8 -- "$log_temp" | LC_ALL=C sed $'s/\x1b\\[[0-?]*[ -/]*[@-~]//g' | awk 'NF { last=$0 } END { print last }' | tr -d '[:cntrl:]' || true)"
+    fi
+    row="  ${note:-Preparing installation}"
+    install_line "${row:0:width-1}"
+    row='  Ctrl+C to stop. Full output is saved in the installation log.'
+    install_line "${row:0:width-1}" '140;145;151'
+    printf '\033[J'
+  } >&"$install_console"
+}
+
+print_install_report() {
+  local status="$1" color="$2" tool row result
+  local ready failed skipped
+  install_counts 'Not run'
+  printf '\n'
+  "$color" 'BackPack / Installation results'
+  "$color" "Ready $ready  |  Failed $failed  |  Skipped $skipped"
+  printf '%-19s %-15s %s\n' 'COMPONENT' 'STATUS' 'DETAIL'
+  for tool in "${report_order[@]}"; do
+    result="${report_status[$tool]:-Not run}"
+    printf -v row '%-19s %-15s %s' "${report_names[$tool]}" "$result" "${report_detail[$tool]:-}"
+    "$color" "$row" "$(install_tone "$result")"
+  done
+  case "$status" in
+    0) "$color" 'Installation complete.' ;;
+    130|143) "$color" 'Installation stopped.' '196;160;0' ;;
+    *) "$color" "Installation finished with errors (exit $status)." '204;0;0' ;;
+  esac
+  [[ -z "$log_temp" ]] || printf '\nInstallation log: %s\n' "$install_log"
+}
+
+plain_install_line() { printf '%s\n' "$1"; }
+
+finish_install() {
+  local status="$1" recent=
+  trap - EXIT
+  if [[ -n "$install_worker" ]]; then
+    stop_install_worker
+    report_status[$install_component]=Failed
+    report_detail[$install_component]='See the installation log'
+  fi
+  if (( install_screen )); then
+    printf '\033[0m\033[?25h\033[?1049l' >&"$install_console"
+  fi
+  print_install_report "$status" plain_install_line
   if [[ -n "$log_temp" ]]; then
-    printf '\nInstallation log: %s\n' "$install_log"
     exec >&"$install_stdout" 2>&"$install_stderr"
     exec {install_stdout}>&- {install_stderr}>&-
     if ! wait "$log_pid" || ! mv -fT -- "$log_temp" "$install_log"; then
       warn "Could not save the installation log to $install_log"
       rm -f -- "$log_temp"
+    elif (( install_live && status != 0 && status != 130 && status != 143 )); then
+      recent="$(sed '/^BackPack \/ Installation results$/,$d' "$install_log" | tail -n 12 || true)"
+    fi
+  fi
+  if (( install_live )); then
+    print_install_report "$status" install_line >&"$install_console"
+    if [[ -n "$recent" ]]; then
+      printf '\nRecent installer messages\n%s\n' "$recent" >&"$install_console"
     fi
   fi
 }
 
+stop_install_worker() {
+  local tries
+  if [[ -n "$install_worker" ]]; then
+    kill -TERM -- "-$install_worker" 2>/dev/null || true
+    for (( tries=0; tries<20; tries++ )); do
+      kill -0 -- "-$install_worker" 2>/dev/null || break
+      sleep 0.1
+    done
+    kill -KILL -- "-$install_worker" 2>/dev/null || true
+    wait "$install_worker" 2>/dev/null || true
+    install_worker=
+  fi
+}
+
+install_interrupt() {
+  local status="$1"
+  trap '' INT TERM
+  stop_install_worker
+  if [[ -n "$install_component" ]]; then
+    report_status[$install_component]=Stopped
+    report_detail[$install_component]='Interrupted by the operator'
+  fi
+  exit "$status"
+}
+
+run_install_job() {
+  install_component="$1"
+  report_status[$1]="$2"
+  shift 2
+  draw_install
+  # A separate process group lets Ctrl+C stop the installer and every
+  # downloader it owns without signalling the caller's terminal.
+  set -m
+  "$@" </dev/null &
+  install_worker=$!
+  set +m
+  if (( install_live )); then
+    while kill -0 "$install_worker" 2>/dev/null; do
+      sleep 0.5
+      draw_install
+    done
+  fi
+  install_job_status=0
+  wait "$install_worker" || install_job_status=$?
+  install_worker=
+  install_component=
+}
+
 start_install_log
 trap 'finish_install "$?"' EXIT
-
+trap 'install_interrupt 130' INT
+trap 'install_interrupt 143' TERM
 
 case "${BP_BUILD_FROM_SOURCE:-0}" in
   0|1) ;;
@@ -172,6 +362,7 @@ arm_variant() {
   esac
 }
 
+INSTALL_OS="$(uname -s)"
 case "$(uname -m)" in
   x86_64|amd64)   ARCH="amd64" ;;
   aarch64|arm64)  ARCH="arm64" ;;
@@ -185,19 +376,122 @@ esac
 OMNI_REVISION=acf4e6e5bacc4aa841320e39cff4b51e3f2a9eec
 
 helpers_validate() {
-  [[ -z "${BP_HELPERS:-}" ]] && return 0
-  if ! [[ "$BP_HELPERS" =~ ^((naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder|easytier|matrix|sing-box),)*(naive|xray|gost|gost-v2|omni|anytls|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder|easytier|matrix|sing-box)$ ]]; then
-    err 'BP_HELPERS accepts a comma-separated list of naive, xray, gost, gost-v2, omni, anytls, dagger-free, backhaul, waterwall, pengutunnel, pahlavi, paqet, udp-padder, easytier, matrix and sing-box'
-    return 2
+  local helper known list="${BP_HELPERS:-}"
+  [[ -n "$list" ]] || return 0
+  if [[ "$list" =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]]; then
+    known=",$(IFS=,; printf '%s' "${report_order[*]:1}"),anytls,"
+    local -a helpers
+    IFS=, read -r -a helpers <<< "$list"
+    for helper in "${helpers[@]}"; do
+      [[ "$known" == *,"$helper",* ]] || break
+    done
+    [[ "$known" != *,"$helper",* ]] || return 0
   fi
+  err 'BP_HELPERS accepts a comma-separated list of optional core IDs (and anytls for sing-box).'
+  return 2
 }
 
 helper_platform_supported() {
-  [[ "$(uname -s)" == Linux ]] || return 1
+  [[ "$INSTALL_OS" == Linux ]] || return 1
   case "$1" in
-    dagger-free|pengutunnel|pahlavi|paqet|udp-padder) [[ "$ARCH" == amd64 ]] || return 1 ;;
+    backhaul|waterwall|dagger-free|pengutunnel|pahlavi|paqet|udp-padder) [[ "$ARCH" == amd64 ]] || return 1 ;;
   esac
   [[ "$1" == matrix || "$ARCH" == amd64 || "$ARCH" == arm64 ]]
+}
+
+core_picker_option() {
+  local index="$1" tool label
+  if (( index == 0 )); then
+    label='BackPack only'
+  elif (( index == ${#report_order[@]} )); then
+    label='All supported cores'
+  else
+    tool="${report_order[$index]}"
+    label="${report_names[$tool]}"
+    if ! helper_platform_supported "$tool"; then label="$label (unsupported)"; fi
+  fi
+  printf '  %2d  %s' "$index" "$label"
+}
+
+draw_core_picker() {
+  local height width left right row index
+  read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
+  install_line '  BackPack / Installation' '255;255;255'
+  install_line "  CORE SELECTION  |  Linux / $ARCH"
+  install_rule 42
+  install_line "$(core_picker_option 0)" '6;152;154'
+  # Two columns fit the whole selector on a standard terminal.
+  right=$((${#report_order[@]} / 2 + 1))
+  for (( index=1; index<${#report_order[@]}; index++ )); do
+    left="$(core_picker_option "$index")"
+    if [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width >= 74 )); then
+      (( index < right )) || break
+      row=
+      if (( index + right - 1 < ${#report_order[@]} )); then
+        row="$(core_picker_option "$((index + right - 1))")"
+      fi
+      printf -v left '%-36s%s' "$left" "$row"
+    fi
+    install_line "$left"
+  done
+  install_line "$(core_picker_option "${#report_order[@]}")" '6;152;154'
+  install_rule 42
+  install_line '  Enter numbers such as 1,3,5 or 1 3 5.'
+  install_line '  NaiveProxy also needs sing-box. Ctrl+C to exit.'
+}
+
+parse_core_selection() {
+  local input="$1" count=${#report_order[@]} token index tool
+  local -a numbers selection=()
+  local -A selected=()
+  # Limit each number before arithmetic, and require a number between commas.
+  [[ "$input" =~ ^[[:blank:]]*[0-9]{1,2}(([[:blank:]]+|[[:blank:]]*,[[:blank:]]*)[0-9]{1,2})*[[:blank:]]*$ ]] ||
+    return 1
+  input="${input//,/ }"
+  IFS=$' \t' read -r -a numbers <<< "$input"
+  for token in "${numbers[@]}"; do
+    index=$((10#$token))
+    if (( index == 0 || index == count )); then
+      (( ${#numbers[@]} == 1 )) || return 1
+      if (( index == count )); then
+        for tool in "${report_order[@]:1}"; do
+          if helper_platform_supported "$tool"; then selection+=("$tool"); fi
+        done
+      fi
+      break
+    fi
+    (( index < count )) || return 1
+    tool="${report_order[$index]}"
+    helper_platform_supported "$tool" || return 1
+    selected[$tool]=1
+  done
+  for tool in "${report_order[@]:1}"; do
+    if [[ -n "${selected[$tool]:-}" ]]; then selection+=("$tool"); fi
+  done
+  local IFS=,
+  BP_HELPERS="${selection[*]}"
+}
+
+pick_install_cores() {
+  local input menu_input invalid=0
+  [[ -n "${install_console:-}" && "$install_existing" == 0 && -z "${BP_HELPERS+x}" &&
+      "${BP_HELPERS_ONLY:-0}" != 1 && ${#BP_ARGS[@]} == 0 && "$release_is_local" == 0 ]] || return 0
+  if ! { exec {menu_input}</dev/tty; } 2>/dev/null; then return 0; fi
+  while true; do
+    draw_core_picker >&"$install_console"
+    if (( invalid )); then
+      install_line '  Invalid selection. Choose the displayed numbers.' '204;0;0' >&"$install_console"
+    fi
+    printf '  Select cores: ' >&"$install_console"
+    if ! IFS= read -r -u "$menu_input" input; then
+      install_interrupt 130
+    fi
+    if parse_core_selection "$input"; then break; fi
+    invalid=1
+  done
+  exec {menu_input}<&-
+  install_selected=1
+  info "Optional cores selected: ${BP_HELPERS:-none}"
 }
 
 # Exact immutable archive pins, obtained from each official release API digest.
@@ -239,7 +533,8 @@ helper_present() (
   case "$1" in
     xray)
       root="/usr/local/lib/backpack/helpers/xray"
-      executable_file "$root/current-$ARCH" || executable_file "$root/v26.3.27-$ARCH/xray"
+      "$BIN_PATH" xray installed >/dev/null 2>&1 ||
+        executable_file "$root/current-$ARCH" || executable_file "$root/v26.3.27-$ARCH/xray"
       ;;
     sing-box) "$BIN_PATH" sing-box installed >/dev/null 2>&1 ;;
     gost) "$BIN_PATH" gost-3 installed >/dev/null 2>&1 ;;
@@ -324,8 +619,14 @@ helper_sha256() {
 
 helper_requested() {
   local list=",${BP_HELPERS:-},"
+  if (( install_existing )) || [[ -n "${BP_HELPERS+x}" ]]; then
+    [[ "$list" == *,"$1",* ||
+       ( "$1" == sing-box && ( "$list" == *,naive,* || "$list" == *,anytls,* ) ) ]]
+    return
+  fi
   case "$1" in
     daggerconnect)
+      [[ "$list" == *,daggerconnect,* ]] ||
       [[ "${BP_HELPERS_ONLY:-0}" != 1 && "$release_is_local" == 0 ]] &&
         helper_platform_supported "$1" ;;
     backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder)
@@ -459,93 +760,101 @@ install_requested_helper() {
 }
 
 install_helpers() {
-  local tool pid omni_version dagger_version backhaul_version waterwall_version pengu_version padder_version easy_mesh_version matrix_version gost_version core_version failed=0
+  local tool omni_version dagger_version backhaul_version waterwall_version pengu_version padder_version easy_mesh_version matrix_version gost_version core_version failed=0
   for tool in "${report_order[@]:1}"; do
-    if helper_requested "$tool"; then
-      info "Checking ${report_names[$tool]}..."
-      # A separate job preserves errexit in the helper installer while wait
-      # lets this report record failures and continue with independent helpers.
-      install_requested_helper "$tool" &
-      pid=$!
-      if wait "$pid"; then
-        report_status[$tool]=Ready
-      else
-        report_status[$tool]=Failed
-        report_detail[$tool]='See the installation output above'
-        err "${report_names[$tool]} installation failed."
+    if ! helper_platform_supported "$tool"; then
+      report_status[$tool]=Unsupported
+      if helper_requested "$tool"; then
+        err "${report_names[$tool]} is unsupported on $(uname -s)/$ARCH"
         failed=1
       fi
-    elif ! helper_platform_supported "$tool"; then
-      report_status[$tool]=Unsupported
+    elif [[ "$tool" == omni ]] && "$BIN_PATH" omni bundled >/dev/null 2>&1 &&
+        ! "$BIN_PATH" omni installed >/dev/null 2>&1; then
+      report_status[$tool]='Built in'
     elif helper_present "$tool"; then
       report_status[$tool]=Present
+    elif helper_requested "$tool"; then
+      info "Preparing ${report_names[$tool]}..."
+      run_install_job "$tool" Downloading install_requested_helper "$tool"
+      if (( install_job_status == 0 )); then
+        report_status[$tool]=Installed
+        info "${report_names[$tool]} is ready."
+      else
+        report_status[$tool]=Failed
+        report_detail[$tool]='See the installation log'
+        err "${report_names[$tool]} installation failed (exit $install_job_status)."
+        failed=1
+      fi
+    elif (( install_selected )); then
+      report_status[$tool]=Skipped
+      report_detail[$tool]='Not selected'
     else
       case "$tool" in
         xray|sing-box|gost|gost-v2|matrix|easytier|daggerconnect|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder) report_status[$tool]='On demand' ;;
         *) report_status[$tool]='Not selected' ;;
       esac
     fi
+    draw_install
   done
-  if [[ "${report_status[backhaul]}" == Ready || "${report_status[backhaul]}" == Present ]] &&
+  if [[ "${report_status[backhaul]}" == Installed || "${report_status[backhaul]}" == Present ]] &&
      backhaul_version="$("$BIN_PATH" backhaul installed 2>/dev/null)"; then
     report_detail[backhaul]="$backhaul_version"
   elif [[ "${report_status[backhaul]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[backhaul]='Signed releases from Alfred-1313/Backhaul.'
   fi
-  if [[ "${report_status[waterwall]}" == Ready || "${report_status[waterwall]}" == Present ]] &&
+  if [[ "${report_status[waterwall]}" == Installed || "${report_status[waterwall]}" == Present ]] &&
      waterwall_version="$("$BIN_PATH" waterwall installed 2>/dev/null)"; then
     report_detail[waterwall]="$waterwall_version"
   elif [[ "${report_status[waterwall]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[waterwall]='Signed releases from Alfred-1313/WaterWall.'
   fi
-  if [[ "${report_status[pengutunnel]}" == Ready || "${report_status[pengutunnel]}" == Present ]] &&
+  if [[ "${report_status[pengutunnel]}" == Installed || "${report_status[pengutunnel]}" == Present ]] &&
      pengu_version="$("$BIN_PATH" pengutunnel installed 2>/dev/null)"; then
     report_detail[pengutunnel]="$pengu_version"
   elif [[ "${report_status[pengutunnel]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[pengutunnel]='Signed releases from Alfred-1313/PenguTunnel.'
   fi
   for tool in xray sing-box; do
-    if [[ "${report_status[$tool]}" == Ready || "${report_status[$tool]}" == Present ]] &&
+    if [[ "${report_status[$tool]}" == Installed || "${report_status[$tool]}" == Present ]] &&
        core_version="$("$BIN_PATH" "$tool" installed </dev/null 2>/dev/null)" &&
        [[ "$core_version" == v[0-9]* && "$core_version" != *$'\n'* ]]; then
       report_detail[$tool]="$core_version"
     fi
   done
-  if [[ "${report_status[gost]}" == Ready || "${report_status[gost]}" == Present ]] &&
+  if [[ "${report_status[gost]}" == Installed || "${report_status[gost]}" == Present ]] &&
      gost_version="$("$BIN_PATH" gost-3 installed 2>/dev/null)"; then
     report_detail[gost]="$gost_version"
   fi
-  if [[ "${report_status[gost-v2]}" == Ready || "${report_status[gost-v2]}" == Present ]] &&
+  if [[ "${report_status[gost-v2]}" == Installed || "${report_status[gost-v2]}" == Present ]] &&
      gost_version="$("$BIN_PATH" gost-2 installed 2>/dev/null)"; then
     report_detail[gost-v2]="$gost_version"
   fi
-  if [[ "${report_status[matrix]}" == Ready || "${report_status[matrix]}" == Present ]] &&
+  if [[ "${report_status[matrix]}" == Installed || "${report_status[matrix]}" == Present ]] &&
      matrix_version="$("$BIN_PATH" matrix installed 2>/dev/null)"; then
     report_detail[matrix]="$matrix_version"
   elif [[ "${report_status[matrix]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[matrix]='Signed releases from Alfred-1313/Matrix-Network.'
   fi
-  if [[ "${report_status[easytier]}" == Ready || "${report_status[easytier]}" == Present ]] &&
+  if [[ "${report_status[easytier]}" == Installed || "${report_status[easytier]}" == Present ]] &&
      easy_mesh_version="$("$BIN_PATH" easy-mesh installed 2>/dev/null)"; then
     report_detail[easytier]="$easy_mesh_version"
   elif [[ "${report_status[easytier]}" == 'On demand' ]]; then
     report_detail[easytier]='Signed releases from Alfred-1313/Easy-Mesh.'
   fi
-  if [[ "${report_status[udp-padder]}" == Ready || "${report_status[udp-padder]}" == Present ]] &&
+  if [[ "${report_status[udp-padder]}" == Installed || "${report_status[udp-padder]}" == Present ]] &&
      padder_version="$("$BIN_PATH" udp-padder installed 2>/dev/null)"; then
     report_detail[udp-padder]="$padder_version"
   elif [[ "${report_status[udp-padder]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[udp-padder]='Signed releases from Alfred-1313/UDP-Padder.'
   fi
-  if [[ "${report_status[daggerconnect]}" == Ready || "${report_status[daggerconnect]}" == Present ]]; then
+  if [[ "${report_status[daggerconnect]}" == Installed || "${report_status[daggerconnect]}" == Present ]]; then
     report_detail[daggerconnect]='Official launcher ready. Licensed core loads on first use.'
   fi
-  if [[ "$ARCH" == amd64 && "${report_status[dagger-free]}" != Failed ]]; then
-    if dagger_version="$("$BIN_PATH" daggerconnect installed 2>/dev/null)"; then
-      report_detail[dagger-free]="$dagger_version"
-    else
-      report_detail[dagger-free]='Signed releases from Alfred-1313/DaggerConnect.'
-    fi
+  if [[ "${report_status[dagger-free]}" == Installed || "${report_status[dagger-free]}" == Present ]] &&
+     dagger_version="$("$BIN_PATH" daggerconnect installed 2>/dev/null)"; then
+    report_detail[dagger-free]="$dagger_version"
+  elif [[ "${report_status[dagger-free]}" == 'On demand' && "$ARCH" == amd64 ]]; then
+    report_detail[dagger-free]='Signed releases from Alfred-1313/DaggerConnect.'
   fi
   if [[ "$ARCH" == amd64 && "${report_status[omni]}" != Failed ]] && omni_version="$("$BIN_PATH" omni installed 2>/dev/null)"; then
     report_detail[omni]="$omni_version"
@@ -635,61 +944,47 @@ trusted_dir() {
   (( (${perms:2:1} & 2) == 0 ))
 }
 
-install_release() {
-  # 1) A local release asset next to the script (e.g. ./release/ or ./dist/).
-  for cand in "$SCRIPT_DIR/release/$ASSET" "$SCRIPT_DIR/dist/$ASSET" "$SCRIPT_DIR/$ASSET"; do
-    if [[ -f "$cand" ]]; then
-      local canddir; canddir="$(dirname "$cand")"
-      local localsums="$canddir/SHA256SUMS"
-      # A world-writable directory is skipped whether or not SHA256SUMS is
-      # there, and the SHA256SUMS is why: it would have been picked up from the
-      # same directory as the archive, so anyone who could plant one could plant
-      # the other and they would agree. That is the argument this script already
-      # makes about third-party proxies, and it holds here for the same reason.
-      if ! trusted_dir "$canddir"; then
-        warn "Ignoring ${cand}: ${canddir} is world-writable, so neither it nor a checksum beside it can be trusted."
-        warn "Work from a directory only you can write — /root is what docs/install.md uses."
-        continue
-      fi
-      info "Using local release asset: ${cand}"
-      cp "$cand" "$INSTALL_DIR/$ASSET" || return 1
-      # An offline install can carry SHA256SUMS beside the archive; verify it
-      # when it is there, and say plainly when it is not.
-      if [[ -f "$localsums" ]]; then
-        # `|| rc=$?` rather than a bare call: `set -e` is currently suppressed
-        # here because install_release runs inside `if`, so a bare call happens
-        # to work — but only for that reason. Moving the call site would make a
-        # failed verification kill the script instead of reaching the warning.
-        local rc=0
-        verify_asset "$INSTALL_DIR/$ASSET" "$localsums" || rc=$?
-        if (( rc != 0 )); then
-          rm -f "$INSTALL_DIR/$ASSET"
-          exit 1
-        fi
-      else
-        warn "No SHA256SUMS beside the local asset — installing it unverified."
-      fi
+find_local_release() {
+  local candidate
+  for candidate in "$SCRIPT_DIR/release/$ASSET" "$SCRIPT_DIR/dist/$ASSET" "$SCRIPT_DIR/$ASSET"; do
+    [[ -f "$candidate" ]] || continue
+    if trusted_dir "${candidate%/*}"; then
+      local_release_asset="$candidate"
       release_is_local=1
-      return 0
+      return
     fi
+    warn "Ignoring $candidate because its directory is world-writable."
   done
+}
+
+install_release() {
+  local archive="$1/$ASSET" sums="$1/SHA256SUMS"
+  if (( release_is_local )); then
+    local localsums="${local_release_asset%/*}/SHA256SUMS"
+    info "Using local release asset: ${local_release_asset}"
+    cp -- "$local_release_asset" "$archive" || return 1
+    if [[ -f "$localsums" ]]; then
+      verify_asset "$archive" "$localsums" || exit 1
+    else
+      warn "No SHA256SUMS beside the local asset — installing it unverified."
+    fi
+    return 0
+  fi
 
   # 2) The latest GitHub release.
-  fetch "https://github.com/${REPO}/releases/latest/download/${ASSET}" "$INSTALL_DIR/$ASSET" || return 1
+  fetch "https://github.com/${REPO}/releases/latest/download/${ASSET}" "$archive" || return 1
 
   # 3) Verify against the checksums published with the same release. An archive
   #    that cannot be verified is not installed: this binary runs as root, and
   #    the offline install in the README is always available as a way out.
-  if ! fetch "https://github.com/${REPO}/releases/latest/download/SHA256SUMS" "$INSTALL_DIR/SHA256SUMS"; then
+  if ! fetch "https://github.com/${REPO}/releases/latest/download/SHA256SUMS" "$sums"; then
     err "Could not fetch SHA256SUMS, so the download cannot be verified."
     err "Refusing to install it. Install offline instead — see the README."
-    rm -f "$INSTALL_DIR/$ASSET"
     exit 1
   fi
-  if ! verify_asset "$INSTALL_DIR/$ASSET" "$INSTALL_DIR/SHA256SUMS"; then
+  if ! verify_asset "$archive" "$sums"; then
     err "Refusing to install an archive that could not be verified."
     err "Install offline instead — see the README."
-    rm -f "$INSTALL_DIR/$ASSET"
     exit 1
   fi
   return 0
@@ -738,15 +1033,13 @@ check_release_binary() {
 }
 
 install_binary_from_tar() {
-  tar -xzf "$INSTALL_DIR/$ASSET" -C "$INSTALL_DIR" backpack || return 1
-  if ! check_release_binary "$INSTALL_DIR/backpack"; then
+  local stage="$1"
+  tar -xzf "$stage/$ASSET" -C "$stage" backpack || return 1
+  if ! check_release_binary "$stage/backpack"; then
     err 'The extracted BackPack binary could not start.'
-    rm -f -- "$INSTALL_DIR/backpack"
     return 1
   fi
-  install -m 0755 "$INSTALL_DIR/backpack" "$BIN_PATH" || return 1
-  rm -f "$INSTALL_DIR/backpack"
-  echo "$INSTALL_DIR" > /etc/backpack/install_path
+  install_backpack_binary "$stage/backpack"
 }
 
 # ---------------------------------------------------------------------------
@@ -911,6 +1204,17 @@ ensure_source_dependencies() {
   command -v curl >/dev/null || { err "curl is required to build BackPack."; return 1; }
 }
 
+install_backpack_binary() (
+  local stage
+  stage="$(mktemp -d "${BIN_PATH%/*}/.backpack-install.XXXXXX")" || return 1
+  trap 'rm -f -- "$stage/backpack"; rmdir -- "$stage"' EXIT
+  install -m 0755 "$1" "$stage/backpack" || return 1
+  printf '%s\n' "$INSTALL_DIR" > /etc/backpack/install_path || return 1
+  # Publish only the checked binary and leave the old inode available to
+  # running services. Staging beside the target keeps the rename atomic.
+  mv -fT -- "$stage/backpack" "$BIN_PATH"
+)
+
 build_from_source() (
   cd "$SCRIPT_DIR"
   ensure_source_dependencies || { err 'Could not install the source build dependencies.'; return 1; }
@@ -926,7 +1230,10 @@ build_from_source() (
   if [[ "$ARCH" == amd64 || "$ARCH" == arm64 ]]; then
     if [[ "$ARCH" == amd64 ]] || { command -v cc >/dev/null && command -v python3 >/dev/null; }; then
       bundle="$SCRIPT_DIR/internal/omni/payload/bundle-$ARCH.tar.gz"
-      GO_BIN="$GO_BIN" bash scripts/build-omnitunnel.sh "$ARCH"
+      GO_BIN="$GO_BIN" bash scripts/build-omnitunnel.sh "$ARCH" || {
+        err 'Could not prepare the bundled OmniTunnel payload. See the download or build error above.'
+        return 1
+      }
     else
       warn "OmniTunnel source builds need a C compiler and Python 3. Release binaries include OmniTunnel."
     fi
@@ -936,26 +1243,29 @@ build_from_source() (
   # LIBPCAP_PREFIX with scripts/build-libpcap.sh, or the distribution's
   # libpcap-dev — and otherwise is CGO-free, which builds and runs everything
   # except PCK. Release binaries are always linked with it.
-  local pcap_prefix="${LIBPCAP_PREFIX:-$HOME/.local/libpcap}"
+  local pcap_prefix="${LIBPCAP_PREFIX:-$HOME/.local/libpcap}" go_build_status=0
   if [[ -f "$pcap_prefix/include/pcap.h" && -f "$pcap_prefix/lib/libpcap.a" ]] &&
      command -v cc >/dev/null 2>&1; then
     info "Linking the static libpcap in ${pcap_prefix} (PCK carrier available)."
     CGO_ENABLED=1 CGO_CFLAGS="-I$pcap_prefix/include" CGO_LDFLAGS="-L$pcap_prefix/lib -lpcap" \
-      "$GO_BIN" build -trimpath -tags netgo,osusergo -ldflags "-s -w" -o "$stage/backpack" .
+      "$GO_BIN" build -trimpath -tags netgo,osusergo -ldflags "-s -w" -o "$stage/backpack" . || go_build_status=$?
   elif [[ -f /usr/include/pcap/pcap.h || -f /usr/include/pcap.h ]] && command -v cc >/dev/null 2>&1; then
     info "Linking the system libpcap (PCK carrier available)."
-    CGO_ENABLED=1 "$GO_BIN" build -trimpath -tags netgo,osusergo -ldflags "-s -w" -o "$stage/backpack" .
+    CGO_ENABLED=1 "$GO_BIN" build -trimpath -tags netgo,osusergo -ldflags "-s -w" -o "$stage/backpack" . || go_build_status=$?
   else
     warn "No libpcap headers here, so this build has NO PCK carrier (a pck tunnel will say so and not start)."
     warn "Install libpcap-dev (or run scripts/build-libpcap.sh) and build again, or use a release binary."
-    CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags "-s -w" -o "$stage/backpack" .
+    CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags "-s -w" -o "$stage/backpack" . || go_build_status=$?
+  fi
+  if (( go_build_status != 0 )); then
+    err "BackPack Go build failed (exit $go_build_status). See the compiler output above."
+    return "$go_build_status"
   fi
   if ! "$stage/backpack" -v >/dev/null; then
     err 'The source build could not start.'
     return 1
   fi
-  install -m 0755 "$stage/backpack" "$BIN_PATH"
-  echo "$INSTALL_DIR" > /etc/backpack/install_path
+  install_backpack_binary "$stage/backpack"
 )
 
 record_backpack() {
@@ -963,58 +1273,92 @@ record_backpack() {
   output="$("$BIN_PATH" -v)" || return 1
   report_status[backpack]="$1"
   report_detail[backpack]="${output%%$'\n'*}"
-  report_status[backhaul]='On demand'
-  report_detail[backhaul]='Backhaul Premium core used by its transports'
 }
 
 # Select the engine build independently of optional helper installation.
+if [[ -x "$BIN_PATH" ]] && record_backpack Present 2>/dev/null; then
+  install_existing=1
+fi
 if [[ "${BP_HELPERS_ONLY:-0}" == 1 ]]; then
   [[ -n "${BP_HELPERS:-}" ]] || { err 'BP_HELPERS_ONLY=1 requires BP_HELPERS'; exit 2; }
-  if [[ ! -x "$BIN_PATH" ]]; then
-    report_status[backpack]='Not installed'
-    report_status[backhaul]='Not installed'
-  elif ! record_backpack Present; then
-    report_status[backpack]=Unusable
-    report_status[backhaul]=Unverified
+  if (( ! install_existing )); then
+    report_status[backpack]='Not ready'
+    err 'Install a working BackPack binary before using BP_HELPERS_ONLY=1.'
+    exit 1
   fi
   install_helpers
   exit 0
 fi
 
-report_status[backpack]=Failed
-report_detail[backpack]='See the installation output above'
-if [[ "${BP_BUILD_FROM_SOURCE:-0}" == 1 ]]; then
-  trusted_dir "$SCRIPT_DIR" || { err 'The requested source directory is not trusted'; exit 1; }
-  build_from_source
-  info "Built requested source checkout -> ${BIN_PATH}"
-elif install_release; then
-  if install_binary_from_tar; then
-    info "Installed release binary -> ${BIN_PATH}"
-  elif (( ! release_is_local )) && [[ -f "$SCRIPT_DIR/go.mod" && -f "$SCRIPT_DIR/main.go" ]] &&
-       trusted_dir "$SCRIPT_DIR"; then
-    warn "The release binary could not run. Building this checkout from source."
+install_engine() (
+  local stage
+  if [[ "${BP_BUILD_FROM_SOURCE:-0}" == 1 ]]; then
+    trusted_dir "$SCRIPT_DIR" || { err 'The requested source directory is not trusted'; exit 1; }
+    build_from_source
+    info "Built requested source checkout -> ${BIN_PATH}"
+    return
+  fi
+
+  stage="$(mktemp -d "$INSTALL_DIR/.release.XXXXXX")" || return 1
+  trap 'rm -rf -- "$stage"' EXIT
+  if install_release "$stage"; then
+    if install_binary_from_tar "$stage"; then
+      info "Installed release binary -> ${BIN_PATH}"
+    elif (( ! release_is_local )) && [[ -f "$SCRIPT_DIR/go.mod" && -f "$SCRIPT_DIR/main.go" ]] &&
+         trusted_dir "$SCRIPT_DIR"; then
+      warn "The release binary could not run. Building this checkout from source."
+      build_from_source
+      info "Built and installed -> ${BIN_PATH}"
+    else
+      return 1
+    fi
+  elif [[ -f "$SCRIPT_DIR/go.mod" && -f "$SCRIPT_DIR/main.go" ]] && trusted_dir "$SCRIPT_DIR"; then
+    warn "Release download failed — building from source instead."
     build_from_source
     info "Built and installed -> ${BIN_PATH}"
   else
-    exit 1
+    err "Could not download the release, and no usable source checkout was found here."
+    err "(A checkout in a world-writable directory is not built from: it would"
+    err " compile whatever is there into a binary that then runs as root.)"
+    err "This server may not be able to reach GitHub. Install offline instead:"
+    err "download the archive on a machine that can, copy it over, and follow the"
+    err "offline steps in the README. Or clone the repo and run install.sh inside it."
+    return 1
   fi
-elif [[ -f "$SCRIPT_DIR/go.mod" && -f "$SCRIPT_DIR/main.go" ]] && trusted_dir "$SCRIPT_DIR"; then
-  warn "Release download failed — building from source instead."
-  build_from_source
-  info "Built and installed -> ${BIN_PATH}"
-else
-  err "Could not download the release, and no usable source checkout was found here."
-  err "(A checkout in a world-writable directory is not built from: it would"
-  err " compile whatever is there into a binary that then runs as root.)"
-  err "This server may not be able to reach GitHub. Install offline instead:"
-  err "download the archive on a machine that can, copy it over, and follow the"
-  err "offline steps in the README. Or clone the repo and run install.sh inside it."
-  exit 1
+)
+
+if [[ "${BP_BUILD_FROM_SOURCE:-0}" != 1 ]]; then find_local_release; fi
+pick_install_cores
+if (( install_selected )); then
+  for tool in "${report_order[@]:1}"; do
+    if ! helper_platform_supported "$tool"; then
+      report_status[$tool]=Unsupported
+    elif helper_requested "$tool"; then
+      report_status[$tool]=Queued
+    else
+      report_status[$tool]=Skipped
+    fi
+  done
+fi
+engine_phase=Downloading
+if [[ "${BP_BUILD_FROM_SOURCE:-0}" == 1 ]]; then
+  engine_phase=Building
+elif (( release_is_local )); then
+  engine_phase=Installing
+fi
+run_install_job backpack "$engine_phase" install_engine
+if (( install_job_status != 0 )); then
+  report_status[backpack]=Failed
+  report_detail[backpack]='See the installation log'
+  exit "$install_job_status"
 fi
 # End engine build selection.
 
-chmod +x "$BIN_PATH"
-record_backpack Installed
+if ! record_backpack Installed; then
+  report_status[backpack]=Unusable
+  report_detail[backpack]='Installed binary did not report a version'
+  exit 1
+fi
 install_helpers
 finish_install 0
 
