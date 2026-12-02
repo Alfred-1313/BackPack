@@ -16,7 +16,7 @@ import { svg, paintIcons } from '../lib/icons.js';
  * question, about a second machine, that the operator did not go looking for.
  * There the reflex to press Enter has to mean "no". */
 export function confirmBox({ title, body, lines = [], go = 'Confirm', danger = false, icon,
-                             defaultNo = false, command = '' }) {
+                             defaultNo = false, command = '', notice = false }) {
   return new Promise(resolve => {
     const scrim = el('div', { class: 'cfZ' }, el('div', { class: 'veilZ' }));
     const box = el('div', { class: 'boxZ' + (danger ? ' danger' : '') }, [
@@ -57,10 +57,10 @@ export function confirmBox({ title, body, lines = [], go = 'Confirm', danger = f
             input.focus();
             input.select();
           }
-        } } }, 'Copy command') : el('button', { on: { click: () => done(false) } }, 'Cancel'),
+        } } }, 'Copy command') : notice ? null : el('button', { on: { click: () => done(false) } }, 'Cancel'),
         el('button', { class: 'go', on: { click: () => done(true) } }, go),
       ]),
-      el('div', { class: 'escZ', html: defaultNo
+      notice ? null : el('div', { class: 'escZ', html: defaultNo
         ? '<kbd>Esc</kbd> and <kbd>Enter</kbd> both leave it alone'
         : '<kbd>Esc</kbd> cancels · <kbd>Enter</kbd> confirms' }),
     ]);

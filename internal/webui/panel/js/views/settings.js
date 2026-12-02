@@ -9,6 +9,7 @@ import * as store from '../store.js';
 import { openScreen } from '../ui/screen.js';
 import { oops, toast } from '../ui/toast.js';
 import { confirmBox } from '../ui/confirm.js';
+import { showBackupCoreWarnings } from '../ui/backup-warning.js';
 import { isUp } from '../lib/tstate.js';
 import { go } from '../router.js';
 
@@ -849,7 +850,10 @@ export function settingsView(ctx) {
             lines: [{ text: file.name }],
             go: 'Restore', danger: true,
           })) return;
-          try { await api.backupImport(file); toast('Restored — the tunnels are coming back up.'); }
+          try {
+            const result = await api.backupImport(file);
+            if (!await showBackupCoreWarnings(result)) toast('Restored — the tunnels are coming back up.');
+          }
           catch (e) { oops(e); }
           pick.remove();
         });

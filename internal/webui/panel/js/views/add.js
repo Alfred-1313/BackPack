@@ -40,6 +40,7 @@ export function addView(ctx, replaceName = '') {
       dialogSubtitle(root, store.get().stats, 'this server’s end — the other is built from its setup link');
       let opts = { families: [], presets: [] };
       try { opts = await api.tunnelOptions(); } catch (e) { oops(e); }
+      const coreWarning = el('p', { class: 'core-setup-error', role: 'alert', hidden: true });
       // Run before screen.js changes the selected card or dispatches a pick.
       root.addEventListener('click', event => {
         const next = event.target.closest('[data-fn="go"]');
@@ -50,10 +51,15 @@ export function addView(ctx, replaceName = '') {
           event.stopImmediatePropagation();
           return;
         }
+        const selection = event.target.closest('[data-fn="setTr"], [data-fn="setCar"], [data-kind]');
+        if (selection) coreWarning.hidden = true;
         const button = event.target.closest('[data-core-error]');
         if (!button || !root.contains(button)) return;
         event.preventDefault();
         event.stopImmediatePropagation();
+        (button.closest('.trgrid') || button.parentElement).after(coreWarning);
+        coreWarning.textContent = button.dataset.coreError;
+        coreWarning.hidden = false;
         oops(new Error(button.dataset.coreError));
       }, true);
       const markCores = container => container.querySelectorAll('[data-fn="setTr"], [data-fn="setCar"]').forEach(button => {

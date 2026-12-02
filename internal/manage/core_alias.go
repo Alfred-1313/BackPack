@@ -103,7 +103,6 @@ var (
 
 	WriteBackup       = backup.WriteBackup
 	BackupToFile      = backup.BackupToFile
-	Restore           = backup.Restore
 	OffsiteCommand    = backup.OffsiteCommand
 	SetOffsiteCommand = backup.SetOffsiteCommand
 	SendOffsite       = backup.SendOffsite

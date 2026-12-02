@@ -74,11 +74,13 @@ func (s *server) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 	s.pending.clear()
 
 	writeJSON(w, map[string]any{
-		"status":  "ok",
-		"files":   res.Files,
-		"tunnels": res.Tunnels,
-		"started": res.Started,
-		"failed":  res.Failed,
+		"status":       "ok",
+		"files":        res.Files,
+		"tunnels":      res.Tunnels,
+		"started":      res.Started,
+		"failed":       res.Failed,
+		"missingCores": res.MissingCores,
+		"warnings":     res.Warnings,
 	})
 }
 

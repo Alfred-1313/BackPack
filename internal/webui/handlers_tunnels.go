@@ -44,12 +44,9 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
 // from manage rather than being written into the page, so a transport added to
 // the CLI appears in the panel without touching the HTML.
 func (s *server) handleTunnelOptions(w http.ResponseWriter, r *http.Request) {
-	cores := make(map[string]bool)
-	for _, engine := range manage.EngineChecks(r.Context()) {
-		cores[engine.Name] = engine.Level == "ok" || (engine.Level == "warn" && engine.Version != "")
-	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{
-		"cores":                cores,
+		"cores":                manage.CoreAvailability(r.Context()),
 		"families":             manage.TransportFamilies(),
 		"presets":              manage.Presets(),
 		"setupPerformance":     manage.SetupPerformanceOptions(),

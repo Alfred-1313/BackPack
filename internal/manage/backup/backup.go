@@ -45,7 +45,13 @@ type RestoreResult struct {
 	// Warnings are the things the restore carried on past. A restore that half
 	// worked and said so is recoverable; one that half worked quietly is
 	// discovered weeks later, by whatever stopped happening.
-	Warnings []string
+	Warnings     []string
+	MissingCores []MissingCore
+}
+
+type MissingCore struct {
+	Tunnel string `json:"tunnel"`
+	Core   string `json:"core"`
 }
 
 // WriteBackup streams a gzip-compressed tar of the entire config directory.
@@ -339,7 +345,7 @@ func syncDir(dir string) {
 //
 // The caller is responsible for (re)starting the web-panel service afterwards —
 // that lives in the webui package to avoid an import cycle.
-func Restore(r io.Reader) (RestoreResult, error) {
+func Restore(r io.Reader, missingCore func(core.Tunnel) string) (RestoreResult, error) {
 	var res RestoreResult
 
 	if err := os.MkdirAll(app.ConfigDir, 0755); err != nil {
@@ -383,6 +389,17 @@ func Restore(r io.Reader) (RestoreResult, error) {
 		}
 		_ = core.DaemonReload()
 		for _, t := range tunnels {
+			if name := missingCore(t); name != "" {
+				res.MissingCores = append(res.MissingCores, MissingCore{Tunnel: t.Name, Core: name})
+				res.Warnings = append(res.Warnings, fmt.Sprintf("%s was restored. Install the %s core before starting it.", t.Name, name))
+				if core.IsActive(t.Service) || core.IsEnabled(t.Service) {
+					if err := core.DisableService(t.Service); err != nil {
+						res.Warnings = append(res.Warnings, fmt.Sprintf("Could not stop and disable %s: %v", t.Name, err))
+					}
+				}
+				res.Failed++
+				continue
+			}
 			if unitFailed[t.Name] {
 				res.Failed++
 				continue

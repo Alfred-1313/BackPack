@@ -9,6 +9,7 @@ import * as store from '../store.js';
 import { openScreen } from '../ui/screen.js';
 import { oops, toast } from '../ui/toast.js';
 import { confirmBox } from '../ui/confirm.js';
+import { showBackupCoreWarnings } from '../ui/backup-warning.js';
 import { svg } from '../lib/icons.js';
 import { go } from '../router.js';
 
@@ -215,6 +216,7 @@ export async function maintView(ctx) {
           })) return;
           try {
             const r = await api.backupImport(f);
+            if (await showBackupCoreWarnings(r)) return;
             root.querySelector('#rres').hidden = false;
             root.querySelector('#rrestxt').textContent =
               `${r.files} files written · ${(r.tunnels || []).length} tunnels re-registered · ` +
@@ -327,6 +329,7 @@ export async function maintView(ctx) {
                 go: 'Restore', danger: true,
               })) return;
               const r = await api.backupRestoreSaved(name);
+              if (await showBackupCoreWarnings(r)) return;
               toast(`Restored: ${r.files} files, ${(r.tunnels || []).length} tunnels. Signing you out…`);
               setTimeout(() => { location.href = api.base() + '/login'; }, 1800);
               return;

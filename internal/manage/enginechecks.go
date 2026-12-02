@@ -28,6 +28,14 @@ type EngineCheck struct {
 	Group, Name, Level, Detail, Version, GitHubRepository string
 }
 
+func CoreAvailability(ctx context.Context) map[string]bool {
+	cores := make(map[string]bool)
+	for _, check := range EngineChecks(ctx) {
+		cores[check.Name] = check.Level == "ok" || (check.Level == "warn" && check.Version != "")
+	}
+	return cores
+}
+
 // EngineChecks inspects installed versions without downloading or starting cores.
 func EngineChecks(parent context.Context) []EngineCheck {
 	const group = "Tunnel engines"
@@ -130,9 +138,9 @@ func EngineChecks(parent context.Context) []EngineCheck {
 	}
 	checks = append(checks, tinc)
 	sing := EngineCheck{Group: group, Name: singboxcore.Label, Level: "fail", Detail: "Not installed"}
-	if version, source, err := singboxcore.InstalledVersion(ctx); err == nil {
+	if version, source, err := singboxcore.InstalledVersion(ctx); err == nil && version != "" {
 		sing.Level, sing.Version, sing.Detail = "ok", version, source
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		sing.Detail = err.Error()
 	}
 	checks = append(checks, sing)

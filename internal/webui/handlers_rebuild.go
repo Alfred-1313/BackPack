@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/manage"
+	"github.com/backpack/backpack/internal/pengutunnel"
 )
 
 type rebuildRequest struct {
@@ -151,6 +152,9 @@ func (s *server) rebuildDestination(r *http.Request, req rebuildRequest, plan ma
 		})
 	case "pengu":
 		setup, err = rebuildForm(req.Form, func(f manage.PenguForm) (manage.SetupLinkInfo, error) {
+			if err := manage.RequireInstalledCore(ctx, pengutunnel.Label); err != nil {
+				return manage.SetupLinkInfo{}, err
+			}
 			return commit(func() (manage.SetupLinkInfo, error) {
 				out, err := manage.CreatePengu(ctx, f)
 				return out.Setup, err

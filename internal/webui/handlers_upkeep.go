@@ -170,7 +170,7 @@ func (s *server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		s.sessions.clear()
 		s.pending.clear() // the archive may have carried another password
 		writeJSON(w, map[string]any{"status": "ok", "files": res.Files, "tunnels": res.Tunnels,
-			"started": res.Started, "failed": res.Failed, "warnings": res.Warnings})
+			"started": res.Started, "failed": res.Failed, "warnings": res.Warnings, "missingCores": res.MissingCores})
 	case "delete":
 		p, ok := backupPath(r.FormValue("name"))
 		if !ok {

@@ -94,6 +94,34 @@ var chosenInJS = map[string]bool{
 	"preset": true, "name": true, "setupFamily": true,
 }
 
+// These controls are created by the view and written directly to its payload.
+// The numeric expressions identify conversions that bypass lib/numeric.js.
+var setupPayloadFields = map[string]string{
+	"easytierProtocol":     `easyTierProtocol\.value`,
+	"easytierReverse":      `chosen\.direction === 'reverse'`,
+	"waterwallPeerMtu":     `readTuningField\(wwPeerMTU\) \?\? mtu`,
+	"waterwallPeerWorkers": `readTuningField\(wwPeerWorkers\) \?\? 0`,
+	"waterwallProtocol":    `protocol`,
+	"waterwallWorkers":     `readTuningField\(wwIranWorkers\) \?\? 0`,
+}
+
+func checkSetupPayloadFields(t *testing.T) {
+	t.Helper()
+	raw, err := fs.ReadFile(panelRoot, "js/views/add.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for field, expr := range setupPayloadFields {
+		if !regexp.MustCompile(`\b` + field + `:\s*` + expr + `\s*,`).Match(raw) {
+			t.Errorf("the setup payload no longer assigns %s using %s", field, expr)
+		}
+	}
+	if !regexp.MustCompile(`const protocol = waterWallProtocol\.valueAsNumber;`).Match(raw) ||
+		!regexp.MustCompile(`(?s)function readTuningField\(.*?return input\.valueAsNumber;`).Match(raw) {
+		t.Error("WaterWall's setup payload must use numeric input values")
+	}
+}
+
 // fromTheOtherSide are settings a direct tunnel takes only from the other
 // server's setup link — the exact error-correction pair, the MTU and the
 // segment cap it was built with. They must match that server, so they are
@@ -105,6 +133,10 @@ var fromTheOtherSide = map[string]bool{
 
 func TestTheSetupFormMatchesWhatTheServerAccepts(t *testing.T) {
 	names := formNames(t)
+	checkSetupPayloadFields(t)
+	for name := range setupPayloadFields {
+		names[name] = true
+	}
 
 	accepts := map[string]string{}
 	for _, s := range []struct {
@@ -255,7 +287,7 @@ func TestTheFormSendsNumbersForTheFieldsGoDeclaresNumeric(t *testing.T) {
 	}
 
 	for name := range want {
-		if !declared[name] && !fromTheOtherSide[name] {
+		if !declared[name] && !fromTheOtherSide[name] && setupPayloadFields[name] == "" {
 			t.Errorf("%s is a number in Go but the form posts it as a string", name)
 		}
 	}
