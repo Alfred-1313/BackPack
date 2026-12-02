@@ -4,7 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sort"
+	"strings"
 	"time"
 
 	"github.com/backpack/backpack/internal/alerthist"
@@ -45,20 +45,15 @@ func SetAutoBackup(on bool) error {
 	return os.WriteFile(autoBackupFlag, []byte("weekly\n"), 0644)
 }
 
-// newestBackupTime returns when the most recent archive was written, zero if
-// there is none. Names are timestamped so lexical order is chronological, but
-// the file's own mtime is what actually answers "how old".
+// newestBackupTime returns when the most recent automatic or manual archive
+// was written, or zero if there is none.
 func newestBackupTime() time.Time {
-	matches, _ := filepath.Glob(filepath.Join(app.BackupDir, "backpack-backup-*.tar.gz"))
-	if len(matches) == 0 {
-		return time.Time{}
+	for _, file := range BackupFiles(app.BackupDir) {
+		if strings.HasPrefix(file.Name(), "backpack-backup-") {
+			return file.ModTime()
+		}
 	}
-	sort.Strings(matches)
-	fi, err := os.Stat(matches[len(matches)-1])
-	if err != nil {
-		return time.Time{}
-	}
-	return fi.ModTime()
+	return time.Time{}
 }
 
 // RunAutoBackup takes a weekly backup until ctx is cancelled. It checks

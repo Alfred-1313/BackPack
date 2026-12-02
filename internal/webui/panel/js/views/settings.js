@@ -838,7 +838,7 @@ export function settingsView(ctx) {
       /* Restoring needs a file, and the screen was drawn without an input to
          pick one — so the button opens one made here. */
       byText(/^restore/i).forEach(b => b.addEventListener('click', () => {
-        const pick = el('input', { type: 'file', accept: '.tar.gz,.tgz,application/gzip' });
+        const pick = el('input', { type: 'file', accept: '.zip,.tar.gz,.tgz' });
         pick.style.display = 'none';
         root.append(pick);
         pick.addEventListener('change', async () => {

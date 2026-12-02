@@ -18,7 +18,7 @@ import (
 
 // backupMenu creates or restores a full configuration backup (all tunnels, the
 // web-panel password, Telegram settings, certificates and the auto-refresh
-// schedule) as a single portable .tar.gz archive kept under app.BackupDir.
+// schedule) as a single portable ZIP archive kept under app.BackupDir.
 func backupMenu() {
 	for {
 		tui.Clear()
@@ -126,13 +126,13 @@ func createBackup() {
 // restoreBackup restores tunnels and settings from an archive picked from the
 // backup folder (or a manually entered path).
 func restoreBackup() {
-	archives, _ := filepath.Glob(app.BackupDir + "/*.tar.gz")
+	archives := manage.BackupFiles(app.BackupDir)
 
 	var path string
 	if len(archives) > 0 {
 		opts := make([]tui.Option, 0, len(archives)+1)
 		for _, a := range archives {
-			opts = append(opts, tui.Option{Title: filepath.Base(a), Desc: "in " + app.BackupDir})
+			opts = append(opts, tui.Option{Title: a.Name(), Desc: "in " + app.BackupDir})
 		}
 		opts = append(opts, tui.Option{Title: "Other Path", Desc: ""})
 		fmt.Println()
@@ -141,13 +141,13 @@ func restoreBackup() {
 		case idx < 0:
 			return
 		case idx < len(archives):
-			path = archives[idx]
+			path = filepath.Join(app.BackupDir, archives[idx].Name())
 		default:
-			path = tui.Prompt("Backup File (.tar.gz): ")
+			path = tui.Prompt("Backup File (.zip or .tar.gz): ")
 		}
 	} else {
 		tui.Warn("None In " + app.BackupDir + ".")
-		path = tui.Prompt("Backup File (.tar.gz): ")
+		path = tui.Prompt("Backup File (.zip or .tar.gz): ")
 	}
 	if path == "" {
 		return

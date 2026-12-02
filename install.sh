@@ -356,7 +356,7 @@ draw_download_progress() {
   local filled empty fill_glyph='#' empty_glyph='-'
   local -a rings=('○' '◔' '◑' '◕' '●')
   if [[ "$install_border" != '-' ]]; then
-    ring="${rings[0]}" fill_glyph='━' empty_glyph='─'
+    ring="${rings[SECONDS % 4]}" fill_glyph='━' empty_glyph='─'
   fi
   row="  $ring  Waiting for download data"
   if { IFS= read -r total && IFS= read -r path; } 2>/dev/null < "$progress"; then
@@ -447,7 +447,8 @@ draw_install() {
     install_line '  BackPack / Installation' "$install_accent"
     printf -v row '  Linux / %s  |  Elapsed %02d:%02d' "$ARCH" "$((elapsed / 60))" "$((elapsed % 60))"
     install_line "${row:0:width-1}"
-    row="  Sequential  |  Selected ${#components[@]}  |  Ready $ready  |  Failed $failed"
+    row="  Sequential  |  Selected ${#components[@]}  |  Ready $ready  |  Failed $failed  |  Skipped $skipped"
+    if (( width < ${#row} + 1 )); then row="  Ready $ready/${#components[@]} · Failed $failed · Skipped $skipped"; fi
     install_line "${row:0:width-1}"
     install_rule "$((width - 1))"
     (( width >= 38 )) || name_width=$((width - 17))

@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -91,14 +90,10 @@ type backupFile struct {
 }
 
 func backupFiles() []backupFile {
-	paths, _ := filepath.Glob(filepath.Join(app.BackupDir, "*.tar.gz"))
 	out := []backupFile{}
-	for _, p := range paths {
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			out = append(out, backupFile{Name: filepath.Base(p), Size: st.Size(), Modified: st.ModTime().Unix()})
-		}
+	for _, file := range manage.BackupFiles(app.BackupDir) {
+		out = append(out, backupFile{Name: file.Name(), Size: file.Size(), Modified: file.ModTime().Unix()})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Modified > out[j].Modified })
 	return out
 }
 
@@ -106,12 +101,12 @@ func backupFiles() []backupFile {
 // name with a separator or one that is not in the folder is refused, so the
 // handlers below can never be pointed at an arbitrary path.
 func backupPath(name string) (string, bool) {
-	if name == "" || name != filepath.Base(name) || !strings.HasSuffix(name, ".tar.gz") {
+	if name == "" || name != filepath.Base(name) || !manage.IsBackupArchive(name) {
 		return "", false
 	}
 	p := filepath.Join(app.BackupDir, name)
-	st, err := os.Stat(p)
-	return p, err == nil && !st.IsDir()
+	st, err := os.Lstat(p)
+	return p, err == nil && st.Mode().IsRegular()
 }
 
 func (s *server) handleBackups(w http.ResponseWriter, r *http.Request) {
@@ -214,7 +209,11 @@ func (s *server) handleBackupFile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such backup", http.StatusNotFound)
 		return
 	}
-	w.Header().Set("Content-Type", "application/gzip")
+	contentType := "application/zip"
+	if strings.HasSuffix(p, ".tar.gz") {
+		contentType = "application/gzip"
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(p)+`"`)
 	w.Header().Set("Cache-Control", "no-store") // it holds every token
 	http.ServeFile(w, r, p)

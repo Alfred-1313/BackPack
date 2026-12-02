@@ -135,13 +135,13 @@ function troubles(state, fleet, backup) {
     out.push({
       k: 'wr', b: 'Automatic backups are off',
       s: 'A backup holds every config, token and certificate — that loss can’t be undone.',
-      act: 'Backup', to: '/maintenance',
+      act: 'Backup', to: '/backup',
     });
   } else if (backup?.last && staleDays(backup.last) > 10) {
     out.push({
       k: 'wr', b: `The last backup was ${staleDays(backup.last)} days ago`,
       s: 'Backups are weekly, so they are not completing.',
-      act: 'Backup', to: '/maintenance',
+      act: 'Backup', to: '/backup',
     });
   }
   if (s.updateTag) {
@@ -181,6 +181,8 @@ const ACTIONS = [
     note: 'What this server would trip over' },
   { icon: 'gear', label: 'Settings', to: '/settings',
     note: 'The panel, alerts and backups' },
+  { icon: 'box', label: 'Backup', to: '/backup',
+    note: 'Backup and Import Backup' },
   { icon: 'life', label: 'Support', to: '/support',
     note: 'Where to ask, and what to send' },
   { icon: 'bug', label: 'Bug reports', href: 'https://github.com/Alfred-1313/BackPack/issues',

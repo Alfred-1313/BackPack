@@ -158,7 +158,8 @@ These belong to the machine rather than to one tunnel.
 | Alerts | `#/alerts` | The alert history: what fired, when, and about which tunnel. | The alert history |
 | Routed tunnels | `#/omni` | Opens the OmniTunnel management dialog from Manage. | — |
 | Health check | `#/health` | The machine-level checks — the same list the CLI runs, with the same fixes offered. Reached from the warning bar as well as directly. | Manage → Health Check |
-| Maintenance | `#/maintenance` | Update (also from an uploaded archive), restore points with roll back, and backup: download or upload one, the archives kept on this server with Test / Restore / Delete, and the off-site copy command. The fleet key stays in the menu on purpose. | 4 Backup & Restore, 8 Update |
+| Maintenance | `#/maintenance` | Update from a release or uploaded archive, and roll back to a restore point. | 8 Update |
+| Backup | `#/backup` | Open below Health check in Overview. Download a ZIP, import a ZIP or an older tar.gz, and test, restore, or delete backups kept on this server. | 4 Backup & Restore |
 | Support | `#/support` | Static. Addresses copy on click. | — |
 | Enjoying Backpack? | `#/star` | Static. | — |
 

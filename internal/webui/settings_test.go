@@ -1,6 +1,9 @@
 package webui
 
 import (
+	"archive/zip"
+	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,8 +53,18 @@ func TestSettingsEndpointsRespond(t *testing.T) {
 	if r.StatusCode != http.StatusOK {
 		t.Errorf("backup export = %d, want 200", r.StatusCode)
 	}
-	if cd := r.Header.Get("Content-Disposition"); !strings.Contains(cd, "attachment") {
-		t.Errorf("backup export should download as an attachment, got %q", cd)
+	if cd := r.Header.Get("Content-Disposition"); !strings.HasPrefix(cd, "attachment;") || !strings.HasSuffix(cd, `.zip"`) {
+		t.Errorf("backup export should download as a ZIP attachment, got %q", cd)
+	}
+	if ct := r.Header.Get("Content-Type"); ct != "application/zip" {
+		t.Errorf("backup export Content-Type = %q, want application/zip", ct)
+	}
+	payload, err := io.ReadAll(r.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := zip.NewReader(bytes.NewReader(payload), int64(len(payload))); err != nil {
+		t.Fatalf("backup export is not a valid ZIP: %v", err)
 	}
 	if cc := r.Header.Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("a backup holds every token; Cache-Control = %q, want no-store", cc)

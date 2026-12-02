@@ -115,6 +115,7 @@ const shareView    = lazy(() => import('./views/share.js'), 'shareView');
 const quotaView    = lazy(() => import('./views/quota.js'), 'quotaView');
 const mtProxyView  = lazy(() => import('./views/mtproxy.js'), 'mtProxyView');
 const maintView    = lazy(() => import('./views/maint.js'), 'maintView');
+const backupView   = lazy(() => import('./views/maint.js'), 'backupView');
 const undoView     = lazy(() => import('./views/maint.js'), 'undoView');
 const alertsView   = lazy(() => import('./views/monitor.js'), 'alertsView');
 const healthView   = lazy(() => import('./views/monitor.js'), 'healthView');
@@ -181,6 +182,7 @@ router.route('/settings',    over(settingsView));
 router.route('/alerts',      over(alertsView));
 router.route('/health',      over(healthView));
 router.route('/maintenance', over(maintView));
+router.route('/backup',      over(backupView));
 router.route('/support',     over(supportView));
 router.route('/star',        over(starView));
 

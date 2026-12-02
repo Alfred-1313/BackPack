@@ -771,7 +771,7 @@ func sendBackup(c Config) error {
 		return fmt.Errorf("could not build the backup: %w", err)
 	}
 
-	name := fmt.Sprintf("backpack-backup-%s.tar.gz", time.Now().Format("2006-01-02-1504"))
+	name := fmt.Sprintf("backpack-backup-%s.zip", time.Now().Format("2006-01-02-1504"))
 	caption := "🔐 Full backup — every tunnel and token, the panel password, " +
 		"Telegram settings and certificates.\n\nKeep it private: anyone with this " +
 		"file can connect to your tunnels."

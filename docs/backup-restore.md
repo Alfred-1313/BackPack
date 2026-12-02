@@ -1,8 +1,11 @@
 # Backup & restore
 
-Everything in one portable `.tar.gz`: every tunnel and token, the web-panel
+Everything in one portable `.zip`: every tunnel and token, the web-panel
 password, Telegram settings, TLS certificates, and the auto-refresh schedule.
 Backups live in `/root/BackPack/backups`.
+
+Open **Overview → Backup** to download a ZIP or upload a backup for the server
+to restore. The importer also accepts older `.tar.gz` files.
 
 ## Restoring onto a different machine
 
@@ -57,7 +60,7 @@ from where the backup left off rather than resetting to zero.
 
 ## خلاصهٔ فارسی
 
-همه‌چیز در یک فایل `.tar.gz` قابل‌حمل: تمام تونل‌ها و توکن‌ها، رمز پنل وب،
+همه‌چیز در یک فایل `.zip` قابل‌حمل: تمام تونل‌ها و توکن‌ها، رمز پنل وب،
 تنظیمات تلگرام، گواهی‌های TLS و زمان‌بندی ری‌فرش خودکار. فایل‌ها در
 `/root/BackPack/backups` ذخیره می‌شوند.
 
@@ -65,7 +68,7 @@ from where the backup left off rather than resetting to zero.
 جایی که بوده ادامه پیدا می‌کند، نه از صفر.
 
 از سه جا می‌شود انجامش داد: منوی CLI (گزینهٔ Backup & Restore)،
-[پنل وب](web-panel.md) در بخش Settings، یا دکمهٔ Backup در
+[پنل وب](web-panel.md) در مسیر Overview → Backup، یا دکمهٔ Backup در
 [ربات تلگرام](telegram-bot.md).
 
 > فایل پشتیبان را خصوصی نگه دار — توکن‌ها و رمز پنل داخلش است.

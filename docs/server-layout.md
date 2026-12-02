@@ -6,7 +6,7 @@ from **Manage → File Locations** in the CLI.
 | Path | What |
 |------|------|
 | `/root/BackPack` | The release bundle and downloaded archives. |
-| `/root/BackPack/backups` | [Backup](backup-restore.md) `.tar.gz` files. |
+| `/root/BackPack/backups` | [Backup](backup-restore.md) ZIP files and older `.tar.gz` backups. |
 | `/etc/backpack` | Tunnel configs (one `.toml` per tunnel) and runtime state. |
 | `/usr/local/bin/backpack` | The binary itself. |
 | `backpack-<name>.service` | A systemd unit per tunnel. |

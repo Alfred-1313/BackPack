@@ -1,18 +1,19 @@
 package backup
 
 import (
-	"archive/tar"
-	"compress/gzip"
+	"archive/zip"
 	"encoding/json"
 	"fmt"
-	"github.com/backpack/backpack/internal/manage/core"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/schedule"
 )
 
@@ -54,7 +55,7 @@ type MissingCore struct {
 	Core   string `json:"core"`
 }
 
-// WriteBackup streams a gzip-compressed tar of the entire config directory.
+// WriteBackup streams a ZIP archive of the entire config directory.
 //
 // Exported because the web panel streams a backup straight to the browser as a
 // download; everything else goes through BackupToFile.
@@ -67,34 +68,17 @@ func WriteBackup(w io.Writer) error { return writeBackupTree(w, app.ConfigDir) }
 // itself can be exercised against a tree a test builds rather than against the
 // one real installation on the machine.
 func writeBackupTree(w io.Writer, root string) error {
-	gz := gzip.NewWriter(w)
-	tw := tar.NewWriter(gz)
-
-	if err := writeBackupEntries(tw, root); err != nil {
-		tw.Close()
-		gz.Close()
+	zw := zip.NewWriter(w)
+	if err := writeBackupEntries(zw, root); err != nil {
 		return err
 	}
-
-	// Both of these were deferred, and a deferred Close reports to nobody.
-	// They are not cleanup: closing the tar writer writes the archive's footer
-	// and closing the gzip writer writes the compressed trailer, so a failure
-	// here — a full disk, a browser that hung up — is the difference between a
-	// backup and most of one. Reported as an error, the caller deletes the file
-	// and says so; discarded, it returns success over a truncated archive that
-	// is not found to be short until the day it is needed.
-	if err := tw.Close(); err != nil {
-		gz.Close()
+	if err := zw.Close(); err != nil {
 		return fmt.Errorf("finishing the archive: %w", err)
-	}
-	if err := gz.Close(); err != nil {
-		return fmt.Errorf("finishing compression: %w", err)
 	}
 	return nil
 }
 
-// writeBackupEntries puts the sidecar and the whole config tree into tw.
-func writeBackupEntries(tw *tar.Writer, root string) error {
+func writeBackupEntries(zw *zip.Writer, root string) error {
 	// Sidecar metadata for settings that don't live under ConfigDir.
 	meta := backupMeta{
 		Version:          app.Version,
@@ -105,14 +89,13 @@ func writeBackupEntries(tw *tar.Writer, root string) error {
 	if err != nil {
 		return fmt.Errorf("describing the backup: %w", err)
 	}
-	if err := tw.WriteHeader(&tar.Header{
-		Name: backupMetaName,
-		Mode: 0600,
-		Size: int64(len(metaJSON)),
-	}); err != nil {
+	metaHeader := &zip.FileHeader{Name: backupMetaName, Method: zip.Deflate}
+	metaHeader.SetMode(0600)
+	metaWriter, err := zw.CreateHeader(metaHeader)
+	if err != nil {
 		return err
 	}
-	if _, err := tw.Write(metaJSON); err != nil {
+	if _, err := metaWriter.Write(metaJSON); err != nil {
 		return err
 	}
 
@@ -161,19 +144,21 @@ func writeBackupEntries(tw *tar.Writer, root string) error {
 			return fmt.Errorf("refusing to back up %s: not a regular file (%s)", rel, info.Mode().Type())
 		}
 
-		hdr, err := tar.FileInfoHeader(info, "")
+		hdr, err := zip.FileInfoHeader(info)
 		if err != nil {
 			return err
 		}
 		hdr.Name = filepath.ToSlash(rel)
 		if info.IsDir() {
 			hdr.Name += "/"
-			return tw.WriteHeader(hdr)
+		} else {
+			hdr.Method = zip.Deflate
 		}
-		if err := tw.WriteHeader(hdr); err != nil {
+		entry, err := zw.CreateHeader(hdr)
+		if err != nil || info.IsDir() {
 			return err
 		}
-		return copyFileInto(tw, path)
+		return copyFileInto(entry, path, info.Size())
 	})
 }
 
@@ -182,14 +167,46 @@ func writeBackupEntries(tw *tar.Writer, root string) error {
 // defers to the end of the walk rather than the end of the file: every file in
 // the tree stayed open until the whole archive was written, so a config
 // directory with enough in it ran the process out of descriptors.
-func copyFileInto(tw *tar.Writer, path string) error {
+func copyFileInto(w io.Writer, path string, size int64) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	_, err = io.Copy(tw, f)
-	return err
+	if _, err := io.CopyN(w, f, size); err != nil {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	var extra [1]byte
+	if n, err := f.Read(extra[:]); n != 0 || err != io.EOF {
+		return fmt.Errorf("%s changed while taking the backup", path)
+	}
+	return nil
+}
+
+// IsBackupArchive reports whether a filename is one of the supported formats.
+func IsBackupArchive(name string) bool {
+	return strings.HasSuffix(name, ".zip") || strings.HasSuffix(name, ".tar.gz")
+}
+
+// BackupFiles lists regular archives, including those made by earlier versions.
+func BackupFiles(dir string) []os.FileInfo {
+	entries, _ := os.ReadDir(dir)
+	var files []os.FileInfo
+	for _, entry := range entries {
+		if !IsBackupArchive(entry.Name()) {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() {
+			files = append(files, info)
+		}
+	}
+	sort.Slice(files, func(i, j int) bool {
+		if files[i].ModTime().Equal(files[j].ModTime()) {
+			return files[i].Name() > files[j].Name()
+		}
+		return files[i].ModTime().After(files[j].ModTime())
+	})
+	return files
 }
 
 // backupRetention is how many backup archives are kept in the backup folder;
@@ -206,14 +223,17 @@ const partialAge = time.Hour
 func pruneBackups(dir string) {
 	sweepPartials(dir)
 
-	matches, _ := filepath.Glob(filepath.Join(dir, "backpack-backup-*.tar.gz"))
+	var matches []os.FileInfo
+	for _, file := range BackupFiles(dir) {
+		if strings.HasPrefix(file.Name(), "backpack-backup-") {
+			matches = append(matches, file)
+		}
+	}
 	if len(matches) <= backupRetention {
 		return
 	}
-	// Names are timestamped, so lexical order is chronological.
-	sort.Sort(sort.Reverse(sort.StringSlice(matches)))
 	for _, old := range matches[backupRetention:] {
-		os.Remove(old)
+		os.Remove(filepath.Join(dir, old.Name()))
 	}
 }
 
@@ -238,7 +258,7 @@ func sweepPartials(dir string) {
 // are pruned.
 // It is written to a temporary file in the same directory and renamed into
 // place once it is complete and on disk, so a name matching
-// backpack-backup-*.tar.gz is always a whole archive. Writing straight to the
+// backpack-backup-*.zip is always a whole archive. Writing straight to the
 // final name meant an interrupted backup — a full disk, a reboot, a killed
 // process — left a truncated file sitting under a name that says otherwise,
 // which pruning then counts as one of the ten kept and a restore accepts as
@@ -251,6 +271,8 @@ func BackupToFile(dir string) (string, error) {
 // atomically. Taking the writer as an argument keeps the publishing — the
 // temporary file, the fsync, the rename, the cleanup on failure — testable
 // without a config directory to archive.
+var publishMu sync.Mutex
+
 func publishBackup(dir string, write func(io.Writer) error) (string, error) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", err
@@ -287,6 +309,8 @@ func publishBackup(dir string, write func(io.Writer) error) (string, error) {
 		return "", err
 	}
 
+	publishMu.Lock()
+	defer publishMu.Unlock()
 	path, err := freeBackupPath(dir)
 	if err != nil {
 		return "", err
@@ -311,9 +335,9 @@ func publishBackup(dir string, write func(io.Writer) error) (string, error) {
 func freeBackupPath(dir string) (string, error) {
 	stamp := time.Now().Format("20060102-150405")
 	for n := 0; n < 100; n++ {
-		name := fmt.Sprintf("backpack-backup-%s.tar.gz", stamp)
+		name := fmt.Sprintf("backpack-backup-%s.zip", stamp)
 		if n > 0 {
-			name = fmt.Sprintf("backpack-backup-%s-%d.tar.gz", stamp, n)
+			name = fmt.Sprintf("backpack-backup-%s-%d.zip", stamp, n)
 		}
 		path := filepath.Join(dir, name)
 		if _, err := os.Stat(path); os.IsNotExist(err) {

@@ -20,7 +20,7 @@ long form. For *how to set a tunnel up*, use the
 | 1 | **Setup Iran** | Create the **Iran-side** tunnel that exposes ports. Asks the direction first — reverse or direct. |
 | 2 | **Setup Kharej** | Create the **kharej-side** tunnel that holds the real service. Asks the direction first. |
 | 3 | **Manage** | Everything about existing tunnels, plus the diagnostics. [↓](#3-manage) |
-| 4 | **Backup & Restore** | The whole configuration as one `.tar.gz`. [↓](#4-backup--restore) |
+| 4 | **Backup & Restore** | The whole configuration as one ZIP. [↓](#4-backup--restore) |
 | 5 | **Web Panel** | The monitoring dashboard — port, login, certificate. [↓](#5-web-panel) |
 | 6 | **Optimize** | Applies system-wide kernel/network tuning: BBR + fq, socket-buffer ceilings, file-descriptor limits. Answer yes and it prints each change. A reboot is recommended for the file-limit changes. It also keeps the kernel's own ephemeral port range (`32768 60999`) rather than widening it, and reserves the ports your tunnels listen on — see [what it does to ports](#optimize-and-your-service-ports) |
 | 7 | **Telegram Bot** | Reports, alerts and control from Iran. [↓](#7-telegram-bot) |
@@ -297,7 +297,7 @@ behind the kharej is a common reason to run it.
 ## 4 — Backup & Restore
 
 A backup bundles **every tunnel, the web-panel password, Telegram settings, TLS
-certificates and the auto-refresh schedule** into one portable `.tar.gz` under
+certificates and the auto-refresh schedule** into one portable ZIP under
 `/root/BackPack/backups`.
 
 | Option | Notes |

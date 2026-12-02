@@ -2,6 +2,7 @@ package webui
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,9 +30,9 @@ func (s *server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	name := fmt.Sprintf("backpack-backup-%s.tar.gz", time.Now().Format("2006-01-02-1504"))
+	name := fmt.Sprintf("backpack-backup-%s.zip", time.Now().Format("2006-01-02-1504"))
 
-	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	// The archive holds every tunnel token and the panel password, so it must
 	// not be cached by the browser or any proxy in between.
@@ -39,8 +40,8 @@ func (s *server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 
 	if err := manage.WriteBackup(w); err != nil {
 		// The response has already begun, so the status cannot be changed. The
-		// download will arrive truncated; saying so in the log is all that is
-		// left, and the checksum-less archive will fail to extract anyway.
+		// download will arrive truncated and the ZIP reader will reject it.
+		log.Printf("backup export failed: %v", err)
 		return
 	}
 }
@@ -51,17 +52,22 @@ func (s *server) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBackupUpload)
+	r.Body = http.MaxBytesReader(w, r.Body, maxBackupUpload+(1<<20))
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
 		http.Error(w, "the upload was rejected: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	file, _, err := r.FormFile("backup")
+	defer r.MultipartForm.RemoveAll()
+	file, header, err := r.FormFile("backup")
 	if err != nil {
 		http.Error(w, "no backup file was included", http.StatusBadRequest)
 		return
 	}
 	defer file.Close()
+	if header.Size > maxBackupUpload {
+		http.Error(w, "choose a backup no larger than 32 MiB", http.StatusRequestEntityTooLarge)
+		return
+	}
 
 	res, err := manage.Restore(file)
 	if err != nil {

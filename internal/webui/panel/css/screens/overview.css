@@ -140,6 +140,7 @@
   border:1px solid var(--ln);border-top-color:var(--glass-edge);
   border-radius:15px;overflow:hidden;
   -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur)}
+.panel .ov-acts .qa:last-child:nth-child(odd){grid-column:1/-1}
 @container pg (max-width:380px){ .panel .ov-acts{grid-template-columns:1fr} }
 
 /* Centred, not top-aligned: the cell is as tall as the facts beside it now, and

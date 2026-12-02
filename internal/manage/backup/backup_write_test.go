@@ -1,10 +1,10 @@
 package backup
 
 import (
-	"archive/tar"
+	"archive/zip"
 	"bytes"
-	"compress/gzip"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -58,23 +58,41 @@ func TestBackupArchiveCarriesTheTreeAndItsModes(t *testing.T) {
 	}
 }
 
-// The failure this is really about: the tar footer and the gzip trailer are
-// written by Close, so an error there used to be swallowed by a deferred call
-// and the backup reported success over a truncated archive.
+// Closing the ZIP writes its central directory and must report a failure.
 func TestBackupReportsAFailureToFinishWriting(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]os.FileMode{"tunnel.toml": 0600})
 
-	// Fails only once enough has been written that the body is through and
-	// the footer and trailer are what remain.
-	w := &failAfter{limit: 1}
+	// The small ZIP fits in the writer's buffer until Close flushes it.
+	w := &failAfter{limit: 0}
 	err := writeBackupTree(w, root)
 	if err == nil {
 		t.Fatal("a writer that failed at the end produced no error")
 	}
-	if !errors.Is(err, errWriterFull) {
+	if !errors.Is(err, errWriterFull) || !strings.Contains(err.Error(), "finishing the archive") {
 		t.Fatalf("error = %v, want it to carry the writer's failure", err)
 	}
+}
+
+func TestZIPRestoresThroughTheStagingPath(t *testing.T) {
+	source := t.TempDir()
+	writeTree(t, source, map[string]os.FileMode{"webui.json": 0600, "certs/server.key": 0600})
+	var archive bytes.Buffer
+	if err := writeBackupTree(&archive, source); err != nil {
+		t.Fatal(err)
+	}
+	live := t.TempDir()
+	writeTree(t, live, map[string]os.FileMode{"webui.json": 0600})
+	stage := t.TempDir()
+	restored, err := stageRestore(bytes.NewReader(archive.Bytes()), live, stage)
+	if err != nil || restored.Files != 2 || !restored.WebUIConfig {
+		t.Fatalf("staging ZIP: %+v, %v", restored, err)
+	}
+	assertFileSays(t, filepath.Join(stage, "certs", "server.key"), "certs/server.key contents")
+	if _, err := stageRestore(bytes.NewReader(archive.Bytes()[:archive.Len()-10]), live, t.TempDir()); err == nil {
+		t.Fatal("a truncated ZIP reached the commit stage")
+	}
+	assertFileSays(t, filepath.Join(live, "webui.json"), "webui.json contents")
 }
 
 // A symlink produced a header with no target recorded and no content behind
@@ -144,7 +162,7 @@ func TestFailedBackupLeavesNothingBehind(t *testing.T) {
 		t.Fatal("a failing write reported success")
 	}
 
-	archives, _ := filepath.Glob(filepath.Join(dir, "backpack-backup-*.tar.gz"))
+	archives := BackupFiles(dir)
 	if len(archives) != 0 {
 		t.Errorf("a failed backup published %v", archives)
 	}
@@ -181,7 +199,7 @@ func TestBackupsInTheSameSecondDoNotReplaceEachOther(t *testing.T) {
 
 	// Chronological order is what pruning relies on, and it has to hold across
 	// the suffixed names too.
-	archives, _ := filepath.Glob(filepath.Join(dir, "backpack-backup-*.tar.gz"))
+	archives := BackupFiles(dir)
 	if len(archives) != 2 {
 		t.Fatalf("found %d archives, want 2", len(archives))
 	}
@@ -193,7 +211,11 @@ func TestPruneKeepsTheNewestAndSweepsStalePartials(t *testing.T) {
 	dir := t.TempDir()
 
 	for i := 0; i < backupRetention+4; i++ {
-		name := filepath.Join(dir, "backpack-backup-2026010"+string(rune('0'+i%10))+"-000000.tar.gz")
+		ext := ".zip"
+		if i < backupRetention/2 {
+			ext = ".tar.gz"
+		}
+		name := filepath.Join(dir, fmt.Sprintf("backpack-backup-202601%02d-000000%s", i+1, ext))
 		if err := os.WriteFile(name, []byte("x"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -213,7 +235,7 @@ func TestPruneKeepsTheNewestAndSweepsStalePartials(t *testing.T) {
 
 	pruneBackups(dir)
 
-	archives, _ := filepath.Glob(filepath.Join(dir, "backpack-backup-*.tar.gz"))
+	archives := BackupFiles(dir)
 	if len(archives) != backupRetention {
 		t.Errorf("kept %d archives, want %d", len(archives), backupRetention)
 	}
@@ -251,27 +273,23 @@ type archiveEntry struct {
 
 func readArchive(t *testing.T, data []byte) map[string]archiveEntry {
 	t.Helper()
-	gz, err := gzip.NewReader(bytes.NewReader(data))
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		t.Fatalf("the archive is not valid gzip: %v", err)
+		t.Fatalf("the archive is not a valid ZIP: %v", err)
 	}
-	defer gz.Close()
 
 	entries := map[string]archiveEntry{}
-	tr := tar.NewReader(gz)
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
+	for _, entry := range zr.File {
+		r, err := entry.Open()
 		if err != nil {
-			t.Fatalf("the archive is not a valid tar: %v", err)
+			t.Fatal(err)
 		}
-		body, err := io.ReadAll(tr)
+		body, err := io.ReadAll(r)
+		r.Close()
 		if err != nil {
-			t.Fatalf("reading %s: %v", hdr.Name, err)
+			t.Fatalf("reading %s: %v", entry.Name, err)
 		}
-		entries[strings.TrimSuffix(hdr.Name, "/")] = archiveEntry{mode: hdr.Mode, body: string(body)}
+		entries[strings.TrimSuffix(entry.Name, "/")] = archiveEntry{mode: int64(entry.Mode().Perm()), body: string(body)}
 	}
 	return entries
 }
@@ -336,8 +354,8 @@ func TestTheFleetKeyIsNotInTheBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	names := archiveNames(t, buf.Bytes())
-	for _, n := range names {
+	entries := readArchive(t, buf.Bytes())
+	for n := range entries {
 		if filepath.Base(n) == fleetKeyName {
 			t.Errorf("the archive carries %s, which makes sealing the fleet passwords "+
 				"worth nothing", n)
@@ -346,7 +364,7 @@ func TestTheFleetKeyIsNotInTheBackup(t *testing.T) {
 	// And everything else is still there, or this test would pass on an empty
 	// archive.
 	var sawConfig, sawRegistry bool
-	for _, n := range names {
+	for n := range entries {
 		switch filepath.Base(n) {
 		case "iran.toml":
 			sawConfig = true
@@ -355,26 +373,6 @@ func TestTheFleetKeyIsNotInTheBackup(t *testing.T) {
 		}
 	}
 	if !sawConfig || !sawRegistry {
-		t.Errorf("the archive is missing what it is for: %v", names)
+		t.Error("the archive is missing the tunnel config or the server registry")
 	}
-}
-
-// archiveNames lists the entries in a backup.
-func archiveNames(t *testing.T, archive []byte) []string {
-	t.Helper()
-	gz, err := gzip.NewReader(bytes.NewReader(archive))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer gz.Close()
-	var out []string
-	tr := tar.NewReader(gz)
-	for {
-		h, err := tr.Next()
-		if err != nil {
-			break
-		}
-		out = append(out, h.Name)
-	}
-	return out
 }

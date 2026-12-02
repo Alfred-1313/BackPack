@@ -2,16 +2,18 @@ package backup
 
 import (
 	"archive/tar"
+	"archive/zip"
+	"bufio"
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
-	"github.com/backpack/backpack/internal/manage/core"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/manage/core"
 )
 
 // Restoring is all-or-nothing.
@@ -73,87 +75,63 @@ func stageRestore(r io.Reader, configDir, stage string) (restoreContents, error)
 		return contents, err
 	}
 
-	gz, err := gzip.NewReader(r)
-	if err != nil {
-		return contents, fmt.Errorf("not a valid backup archive: %w", err)
-	}
-	defer gz.Close()
-
-	tr := tar.NewReader(gz)
 	seen := make(map[string]bool)
 	var total int64
 
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return contents, fmt.Errorf("reading archive: %w", err)
-		}
-
-		// Sidecar: parse for out-of-tree settings, never write it to disk.
-		if hdr.Name == backupMetaName {
-			var m backupMeta
-			if data, err := io.ReadAll(io.LimitReader(tr, maxRestoreFileBytes)); err == nil {
-				if err := json.Unmarshal(data, &m); err != nil {
-					// The restore carries on — the tunnels are the part that
-					// matters and they are in the tree, not in here — but it
-					// must not carry on quietly. A damaged sidecar means a
-					// setting the operator had configured is silently missing
-					// from the machine they have just restored, and the only
-					// symptom is that it stopped happening.
-					contents.Warnings = append(contents.Warnings, fmt.Sprintf(
-						"the backup's settings sidecar is damaged (%v), so out-of-tree "+
-							"settings such as the automatic refresh interval were not "+
-							"restored — check them", err))
-				} else {
-					contents.AutoRefreshHours = m.AutoRefreshHours
-				}
-			}
-			continue
-		}
-
+	err := readBackupEntries(r, func(hdr *tar.Header, data io.Reader) error {
 		name, err := safeRestoreName(hdr.Name)
 		if err != nil {
-			return contents, err
+			return err
 		}
 		if seen[name] {
-			// The same path twice is either a broken archive or an attempt to
-			// have the second write land somewhere the first one's checks
-			// already passed. Neither is worth being clever about.
-			return contents, fmt.Errorf("archive names %q more than once", hdr.Name)
+			return fmt.Errorf("archive names %q more than once", hdr.Name)
 		}
 		seen[name] = true
 		if len(seen) > maxRestoreEntries {
-			return contents, fmt.Errorf("archive holds more than %d entries", maxRestoreEntries)
+			return fmt.Errorf("archive holds more than %d entries", maxRestoreEntries)
+		}
+		if hdr.Size < 0 || hdr.Size > maxRestoreFileBytes {
+			return fmt.Errorf("%s has an invalid size or is over the %d-byte file limit", name, maxRestoreFileBytes)
+		}
+		total += hdr.Size
+		if total > maxRestoreBytes {
+			return fmt.Errorf("archive expands to more than %d bytes", maxRestoreBytes)
+		}
+
+		// Sidecar: parse for out-of-tree settings, never write it to disk.
+		if name == backupMetaName && hdr.Typeflag == tar.TypeReg {
+			var m backupMeta
+			meta, err := io.ReadAll(data)
+			if err != nil {
+				return err
+			}
+			if err := json.Unmarshal(meta, &m); err != nil {
+				contents.Warnings = append(contents.Warnings, fmt.Sprintf(
+					"the backup's settings sidecar is damaged (%v), so out-of-tree "+
+						"settings such as the automatic refresh interval were not "+
+						"restored — check them", err))
+			} else {
+				contents.AutoRefreshHours = m.AutoRefreshHours
+			}
+			return nil
 		}
 
 		// install_path records where install.sh cloned the repo on THIS host.
 		// The seed already carries the local one; skipping the archived entry
 		// is what keeps a restore onto a new server from pointing the updater
 		// at a directory that is not there.
-		if installPath := filepath.Base(app.InstallPathFile); name == installPath && core.FileExists(filepath.Join(configDir, installPath)) {
-			continue
+		if installPath := filepath.Base(app.InstallPathFile); hdr.Typeflag == tar.TypeReg && name == installPath && core.FileExists(filepath.Join(configDir, installPath)) {
+			return nil
 		}
 
 		target := filepath.Join(stage, name)
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0755); err != nil {
-				return contents, err
-			}
+			return os.MkdirAll(target, 0755)
 
 		case tar.TypeReg:
-			if hdr.Size > maxRestoreFileBytes {
-				return contents, fmt.Errorf("%s is %d bytes, over the %d-byte limit for one file", name, hdr.Size, int64(maxRestoreFileBytes))
-			}
-			total += hdr.Size
-			if total > maxRestoreBytes {
-				return contents, fmt.Errorf("archive expands to more than %d bytes", int64(maxRestoreBytes))
-			}
-			if err := writeStagedFile(target, tr, hdr); err != nil {
-				return contents, err
+			if err := writeStagedFile(target, data, hdr); err != nil {
+				return err
 			}
 			contents.Files++
 			noteRestoredFile(&contents, name)
@@ -164,21 +142,105 @@ func stageRestore(r io.Reader, configDir, stage string) (restoreContents, error)
 			// written first, a later entry writes "through" it, and the write
 			// lands wherever the link points. Backups of this system contain
 			// neither, so there is nothing to weigh here.
-			return contents, fmt.Errorf("refusing %q: a backup holds only files and directories", hdr.Name)
+			return fmt.Errorf("refusing %q: a backup holds only files and directories", hdr.Name)
+		}
+		return nil
+	})
+	return contents, err
+}
+
+func readBackupEntries(r io.Reader, visit func(*tar.Header, io.Reader) error) error {
+	input := bufio.NewReader(r)
+	if prefix, _ := input.Peek(2); string(prefix) == "PK" {
+		return readZIPEntries(input, visit)
+	}
+	gz, err := gzip.NewReader(input)
+	if err != nil {
+		return fmt.Errorf("not a valid backup archive (expected ZIP or tar.gz): %w", err)
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("reading archive: %w", err)
+		}
+		if err := visit(hdr, tr); err != nil {
+			return err
 		}
 	}
 
-	// tar stops at its own end-of-archive marker, which can come before the end
-	// of the compressed stream. Reading the rest is what makes gzip check the
-	// CRC and the length it recorded — the difference between an archive that
-	// parsed and an archive that is intact. Doing it here, before anything is
-	// committed, is the whole point: a truncated upload used to be discovered
-	// only after it had been written over the live configuration.
-	if _, err := io.Copy(io.Discard, gz); err != nil {
-		return contents, fmt.Errorf("the archive is corrupt or truncated: %w", err)
+	// Read through the gzip checksum even after the tar end marker.
+	n, err := io.Copy(io.Discard, io.LimitReader(gz, maxRestoreBytes+1))
+	if err != nil {
+		return fmt.Errorf("the archive is corrupt or truncated: %w", err)
 	}
+	if n > maxRestoreBytes {
+		return fmt.Errorf("the tar.gz archive exceeds its limits")
+	}
+	return nil
+}
 
-	return contents, nil
+func readZIPEntries(r io.Reader, visit func(*tar.Header, io.Reader) error) error {
+	// ZIP's directory is at the end. Spool the bounded upload to a private
+	// file so CLI and HTTP callers can keep using the same reader API.
+	f, err := os.CreateTemp("", "backpack-restore-*.zip")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	const maxZIPBytes = maxRestoreBytes + (16 << 20)
+	size, err := io.Copy(f, io.LimitReader(r, maxZIPBytes+1))
+	if err != nil {
+		return err
+	}
+	if size > maxZIPBytes {
+		return fmt.Errorf("ZIP backup exceeds the archive size limit")
+	}
+	zr, err := zip.NewReader(f, size)
+	if err != nil {
+		return fmt.Errorf("not a valid ZIP backup: %w", err)
+	}
+	if len(zr.File) == 0 || len(zr.File) > maxRestoreEntries {
+		return fmt.Errorf("ZIP backup must have between 1 and %d entries", maxRestoreEntries)
+	}
+	for _, entry := range zr.File {
+		mode := entry.Mode()
+		hdr := &tar.Header{Name: entry.Name, Mode: int64(mode.Perm()), Size: int64(entry.UncompressedSize64)}
+		switch {
+		case mode.Type() == os.ModeDir:
+			hdr.Typeflag = tar.TypeDir
+		case mode.IsRegular():
+			hdr.Typeflag = tar.TypeReg
+		default:
+			return fmt.Errorf("refusing %q: a backup holds only files and directories", entry.Name)
+		}
+		if entry.UncompressedSize64 > maxRestoreFileBytes {
+			return fmt.Errorf("%s exceeds the file size limit", entry.Name)
+		}
+		if err := readZIPEntry(entry, hdr, visit); err != nil {
+			return fmt.Errorf("reading %q: %w", entry.Name, err)
+		}
+	}
+	return nil
+}
+
+func readZIPEntry(entry *zip.File, hdr *tar.Header, visit func(*tar.Header, io.Reader) error) error {
+	data, err := entry.Open()
+	if err != nil {
+		return err
+	}
+	defer data.Close()
+	if err := visit(hdr, data); err != nil {
+		return err
+	}
+	// Verify the CRC on skipped files too, including a host-local install_path.
+	_, err = io.Copy(io.Discard, data)
+	return err
 }
 
 // writeStagedFile writes one archive entry into the staging tree.

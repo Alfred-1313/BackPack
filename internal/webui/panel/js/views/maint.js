@@ -197,34 +197,73 @@ export async function maintView(ctx) {
         drawLocal();
       }
 
-      /* ---- backup ---- */
-      root.querySelector('#dlbtn')?.addEventListener('click', () => {
-        location.href = api.backupExportURL();
-      });
+      /* tabs */
+      const tabs = $$('.tabs button', root);
+      const panes = $$('.pane6', root);
+      tabs.forEach(b => b.addEventListener('click', () => {
+        tabs.forEach(x => x.classList.toggle('on', x === b));
+        panes.forEach(p => { p.hidden = p.dataset.p !== b.dataset.t6; });
+      }));
+
+      ctx.setTeardown(() => { if (poll) clearInterval(poll); close(); });
+    },
+  }).catch(oops);
+}
+
+export function backupView(ctx) {
+  return openScreen('maint', {
+    pick: '.dlg[data-d="backup"]',
+    bind: (root, close) => {
+      dialogSubtitle(root, store.get().stats || {}, '');
+      ctx.setTeardown(close);
+
+      const download = root.querySelector('#dlbtn');
+      download.href = api.backupExportURL();
+      root.querySelector('#bklogin').href = api.base() + '/login';
 
       const drop = root.querySelector('#drop6');
       if (drop) {
         const file = document.createElement('input');
-        file.type = 'file'; file.accept = '.gz,.tar.gz'; file.hidden = true;
+        file.type = 'file'; file.accept = '.zip,.tar.gz,.tgz'; file.hidden = true;
         root.append(file);
+        let importing = false;
         const take = async f => {
-          if (!f) return;
-          if (!await confirmBox({
-            title: `Restore from <q>${esc(f.name)}</q>?`,
-            body: 'Replaces current tunnels and settings; you will be signed out.',
-            go: 'Restore', danger: true,
-          })) return;
+          if (!f || importing) return;
+          if (f.size > 32 * 1024 * 1024) {
+            toast('Choose a backup no larger than 32 MiB.', true);
+            return;
+          }
+          importing = true;
           try {
+            if (!await confirmBox({
+              title: `Restore from <q>${esc(f.name)}</q>?`,
+              body: 'This restores tunnel configurations and panel settings. You will be signed out.',
+              go: 'Restore', danger: true,
+            })) return;
+            drop.disabled = true;
+            drop.setAttribute('aria-busy', 'true');
+            drop.querySelector('b').textContent = 'Restoring backup…';
             const r = await api.backupImport(f);
             if (await showBackupCoreWarnings(r)) return;
             root.querySelector('#rres').hidden = false;
             root.querySelector('#rrestxt').textContent =
               `${r.files} files written · ${(r.tunnels || []).length} tunnels re-registered · ` +
               `${r.started} started · ${r.failed} failed. Sessions cleared; sign in again.`;
+            root.querySelector('#rres').scrollIntoView({ block: 'nearest' });
           } catch (e) { oops(e); }
+          finally {
+            importing = false;
+            drop.disabled = false;
+            drop.removeAttribute('aria-busy');
+            drop.querySelector('b').textContent = 'Import a backup';
+          }
         };
         drop.addEventListener('click', () => file.click());
-        file.addEventListener('change', () => take(file.files[0]));
+        file.addEventListener('change', () => {
+          const selected = file.files[0];
+          file.value = '';
+          take(selected);
+        });
         ['dragenter', 'dragover'].forEach(k => drop.addEventListener(k, e => {
           e.preventDefault(); drop.classList.add('over');
         }));
@@ -255,19 +294,15 @@ export async function maintView(ctx) {
         finally { ab.disabled = false; }
       });
 
-      /* ---- backups kept on this server, and the off-site copy ----
-         Backup & Restore in the menu keeps archives in the backups folder and
-         can prove one restores without restoring it. The panel only ever
-         streamed one to the browser. */
       const bkPane = root.querySelector('.pane6[data-p="bk"]');
       if (bkPane) {
         const box = document.createElement('div');
         box.className = 'bs6';
-        bkPane.prepend(box);
+        bkPane.append(box);
         const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
         const drawSaved = async (note) => {
           let v;
-          try { v = await api.backups(); } catch (e) { box.innerHTML = ''; return; }
+          try { v = await api.backups(); } catch (e) { box.textContent = 'Could not load backups kept on this server.'; return; }
           box.innerHTML = `<div class="lfh"><b>Kept on this server</b><span>${esc(v.dir)}</span>
               <button class="btn6 solid" id="bsnew">Back up now</button></div>
             ${v.files.length ? `<div class="bsl">${v.files.map(f => `<div class="bsr" data-n="${esc(f.name)}">
@@ -343,15 +378,6 @@ export async function maintView(ctx) {
         });
       }
 
-      /* tabs */
-      const tabs = $$('.tabs button', root);
-      const panes = $$('.pane6', root);
-      tabs.forEach(b => b.addEventListener('click', () => {
-        tabs.forEach(x => x.classList.toggle('on', x === b));
-        panes.forEach(p => { p.hidden = p.dataset.p !== b.dataset.t6; });
-      }));
-
-      ctx.setTeardown(() => { if (poll) clearInterval(poll); close(); });
     },
   }).catch(oops);
 }
