@@ -30,19 +30,20 @@ func TestInstallerNetworkMenu(t *testing.T) {
 	for _, tc := range []struct {
 		name, input, sources string
 		fail, resolved, back bool
+		screens              int
 	}{
-		{name: "mirror-deb822", input: "2\n1\n\n0\n", sources: deb822},
-		{name: "mirror-legacy", input: "2\n1\n\n0\n", sources: legacy},
-		{name: "mirror-apt-failure", input: "2\n1\n\n0\n", sources: deb822, fail: true},
-		{name: "mirror-back", input: "2\nwrong\n0\n0\n", sources: deb822, back: true},
-		{name: "dns-count-back", input: "3\n0\n0\n", back: true},
-		{name: "dns-confirmation-back", input: "3\n2\n0\n0\n0\n", back: true},
-		{name: "dns-reselect-count", input: "3\n2\n0\n1\ny\n0\n0\n"},
-		{name: "dns-apply", input: "3\n2\ny\n\n0\n"},
-		{name: "dns-cancel", input: "3\n2\nn\n\n0\n"},
-		{name: "dns-rollback", input: "3\n2\ny\n\n0\n", fail: true},
-		{name: "dns-resolved", input: "3\n2\ny\n\n0\n", resolved: true},
-		{name: "dns-resolved-rollback", input: "3\n2\ny\n\n0\n", resolved: true, fail: true},
+		{name: "mirror-deb822", input: "2\n1\n\n0\n", sources: deb822, screens: 4},
+		{name: "mirror-legacy", input: "2\n1\n\n0\n", sources: legacy, screens: 4},
+		{name: "mirror-apt-failure", input: "2\n1\n\n0\n", sources: deb822, fail: true, screens: 4},
+		{name: "mirror-back", input: "2\nwrong\n0\n0\n", sources: deb822, back: true, screens: 3},
+		{name: "dns-count-back", input: "3\n8\n0\n0\n", back: true, screens: 3},
+		{name: "dns-confirmation-back", input: "3\n2\n0\n0\n0\n", back: true, screens: 5},
+		{name: "dns-reselect-count", input: "3\n2\n0\n1\ny\n0\n0\n", screens: 6},
+		{name: "dns-apply", input: "3\n2\ny\n\n0\n", screens: 4},
+		{name: "dns-cancel", input: "3\n2\nn\n\n0\n", screens: 4},
+		{name: "dns-rollback", input: "3\n2\ny\n\n0\n", fail: true, screens: 4},
+		{name: "dns-resolved", input: "3\n2\ny\n\n0\n", resolved: true, screens: 4},
+		{name: "dns-resolved-rollback", input: "3\n2\ny\n\n0\n", resolved: true, fail: true, screens: 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -123,7 +124,10 @@ printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\nexample.com. 1 IN
 				t.Fatalf("installer menu failed: %v\n%s", err, output)
 			}
 			text := string(output)
-			if tc.back && (strings.Count(text, "Server setup") != 2 || strings.Count(text, "\x1b[2J") != 1 ||
+			if strings.Count(text, "\x1b[2J") != tc.screens || strings.Contains(text, "\x1b[3J") {
+				t.Fatalf("expected one visible clear per screen (%d total)\n%s", tc.screens, output)
+			}
+			if tc.back && (strings.Count(text, "Server setup") != 2 ||
 				strings.Contains(text, "BackPack / Installation results") || strings.Contains(text, "Running apt-get update")) {
 				t.Fatalf("Back must return directly to the main menu without changing settings\n%s", output)
 			}

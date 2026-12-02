@@ -248,6 +248,7 @@ esac
 			!strings.Contains(string(picker), "Enter 0, 1, 2, or 3.") ||
 			!strings.Contains(string(picker), "Choose cores") || !strings.Contains(string(picker), "0/16 installed") ||
 			!strings.Contains(string(picker), "[ 1 ]") ||
+			strings.Count(string(picker), "\x1b[2J") != 3 ||
 			!strings.Contains(string(picker), "Installation complete.") {
 			t.Fatalf("the colored picker should accept a valid choice after invalid input: %v\n%s", err, picker)
 		}
@@ -268,6 +269,7 @@ esac
 		if err != nil || !strings.Contains(string(picker), "Select cores:") ||
 			!strings.Contains(string(picker), greenGOST) || !strings.Contains(string(picker), "[ 10 ]  GOST 2") ||
 			!strings.Contains(string(picker), "[ 18 ]  Next page") || !strings.Contains(string(picker), "Page 2/2") ||
+			strings.Count(string(picker), "\x1b[2J") != 4 ||
 			!strings.Contains(string(picker), "NaiveProxy (default)") || !strings.Contains(string(picker), "Not installed") {
 			t.Fatalf("the paged picker must mark installed cores and accept 0 with an optional core: %v\n%s", err, picker)
 		}
@@ -348,17 +350,18 @@ esac
 			backToMenu, exitFromMenu                 bool
 			easyMesh                                 string
 			attempts                                 int
+			screens                                  int
 		}{
 			{name: "fresh-option-3", input: "3\n", events: "daggerconnect\n"},
 			{name: "repeat-option-3", existing: true, input: "3\n", events: "daggerconnect\n"},
 			{name: "option-3-already-installed", existing: true, input: "3\n", core: true},
 			{name: "resume-before-backpack-installed", resume: true, saved: "dagger-free", input: "1\n", events: "daggerconnect\n"},
-			{name: "resume-option-3", existing: true, resume: true, saved: "dagger-free", input: "wrong\n\n3\n1\n", events: "daggerconnect\n"},
-			{name: "back-to-menu-then-resume", existing: true, resume: true, saved: "dagger-free", input: "0\n1\n1\n", events: "daggerconnect\n", backToMenu: true},
-			{name: "back-to-menu-then-exit", existing: true, resume: true, saved: "dagger-free", input: "0\n0\n", backToMenu: true, exitFromMenu: true},
-			{name: "fresh-core-picker-back", input: "17\n0\n", backToMenu: true, exitFromMenu: true},
-			{name: "core-picker-back-to-resume", existing: true, resume: true, saved: "dagger-free", input: "2\n17\n1\n", events: "daggerconnect\n"},
-			{name: "core-picker-back-preserves-plan", existing: true, resume: true, saved: "dagger-free", input: "2\n17\n0\n0\n", backToMenu: true, exitFromMenu: true},
+			{name: "resume-option-3", existing: true, resume: true, saved: "dagger-free", input: "wrong\n\n3\n1\n", events: "daggerconnect\n", screens: 3},
+			{name: "back-to-menu-then-resume", existing: true, resume: true, saved: "dagger-free", input: "0\n1\n1\n", events: "daggerconnect\n", backToMenu: true, screens: 5},
+			{name: "back-to-menu-then-exit", existing: true, resume: true, saved: "dagger-free", input: "0\n0\n", backToMenu: true, exitFromMenu: true, screens: 3},
+			{name: "fresh-core-picker-back", input: "17\n0\n", backToMenu: true, exitFromMenu: true, screens: 3},
+			{name: "core-picker-back-to-resume", existing: true, resume: true, saved: "dagger-free", input: "2\n17\n1\n", events: "daggerconnect\n", screens: 5},
+			{name: "core-picker-back-preserves-plan", existing: true, resume: true, saved: "dagger-free", input: "2\n17\n0\n0\n", backToMenu: true, exitFromMenu: true, screens: 5},
 			{name: "replace-saved-selection", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n3\n", events: "daggerconnect\n"},
 			{name: "replace-with-backpack-only", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n0\n"},
 			{name: "resume-backpack-only", existing: true, resume: true, input: "1\n"},
@@ -474,9 +477,12 @@ esac
 				}
 				text := string(output)
 				clear, menuStart := strings.Index(text, "\x1b[2J"), strings.Index(text, "Server setup")
-				if clear < 0 || menuStart <= clear || strings.Count(text, "\x1b[2J") != 1 ||
+				if clear < 0 || menuStart <= clear ||
 					strings.Contains(text, "\x1b[?1049") || strings.Contains(text, "\x1b[3J") {
-					t.Fatalf("installer must clear once before the main menu and preserve subsequent output\n%s", output)
+					t.Fatalf("installer must clear the visible screen without erasing scrollback\n%s", output)
+				}
+				if tc.screens != 0 && strings.Count(text, "\x1b[2J") != tc.screens {
+					t.Fatalf("expected one clear per screen (%d total)\n%s", tc.screens, output)
 				}
 				if tc.resume || tc.retry {
 					menu := strings.Index(text, "BackPack / Resume setup")

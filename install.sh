@@ -104,7 +104,6 @@ if [[ -t 1 ]]; then
   if [[ "${TERM:-dumb}" != dumb ]]; then
     install_live=1
     [[ -n "${NO_COLOR:-}" ]] || install_colors=1
-    printf '\033[H\033[2J' >&"$install_console"
   fi
 fi
 # Keep the persistent transcript free of ANSI added by the installer.
@@ -189,6 +188,10 @@ install_prompt() {
   else
     printf '  %s %s ' "$arrow" "$1"
   fi
+}
+
+clear_install_screen() {
+  if (( install_live )); then printf '\033[H\033[2J'; fi
 }
 
 install_counts() {
@@ -319,8 +322,11 @@ draw_install() {
   frame="$height:$width:$rows"
   install_counts Pending "${components[@]}"
   {
-    # Refresh just the last progress table, leaving preceding output in scrollback.
-    if [[ "$frame" == "$install_frame" ]]; then printf '\033[%dA\r' "$rows"; fi
+    if [[ -z "$install_frame" ]]; then
+      clear_install_screen
+    elif [[ "$frame" == "$install_frame" ]]; then
+      printf '\033[%dA\r' "$rows"
+    fi
     install_line '  BackPack / Installation' "$install_title"
     printf -v row '  Linux / %s  |  Elapsed %02d:%02d' "$ARCH" "$((elapsed / 60))" "$((elapsed % 60))"
     install_line "${row:0:width-1}"
@@ -669,6 +675,7 @@ draw_core_picker() {
   last=$((first + capacity))
   (( last <= ${#report_order[@]} )) || last=${#report_order[@]}
 
+  clear_install_screen
   install_line ''
   right="Linux $ARCH"
   if (( width >= 48 )); then
@@ -719,6 +726,7 @@ draw_install_resume() {
     for tool in "${helpers[@]}"; do summary+="${summary:+, }${report_names[$tool]:-$tool}"; done
     if (( ${#label} + ${#summary} >= width && ${#helpers[@]} > 1 )); then summary="${#helpers[@]} optional cores"; fi
   fi
+  clear_install_screen
   install_heading 'BackPack / Resume setup' "$((width - 1))"
   row="$label$summary"
   install_line "${row:0:width-1}"
@@ -1223,6 +1231,7 @@ install_helpers() {
 
 # Network setup uses the installer lock and runs before its install log opens.
 network_heading() {
+  clear_install_screen
   install_heading "$1" 52
 }
 
@@ -1315,6 +1324,7 @@ run_mirror_setup() (
     red=$'\033[0;31m' green=$'\033[0;32m' blue=$'\033[0;34m'
     cyan=$'\033[0;36m' white=$'\033[0;37m' reset=$'\033[0m'
   fi
+  clear_install_screen
   printf '\n%s%s%s\n%s    Ubuntu Mirror Speed Tester%s\n%s%s%s\n\n' \
     "$blue" "$divider" "$reset" "$white" "$reset" "$blue" "$divider" "$reset"
   if [[ -r /etc/os-release ]]; then . /etc/os-release; fi
@@ -1367,6 +1377,7 @@ run_mirror_setup() (
     printf '%sInvalid selection. Enter a mirror number or 0 to go back.%s\n' "$red" "$reset"
   done
   read -r _ url _ <<< "${ranked[selection - 1]}"
+  clear_install_screen
   printf '→ %s%s%s\n\n%sSetting mirror to:%s %s%s%s\n' \
     "$green" "$selection" "$reset" "$green" "$reset" "$cyan" "$url" "$reset"
   candidate="$stage/${sources##*/}"
@@ -1442,8 +1453,6 @@ run_dns_setup() (
     install_line '  The system resolver uses an unsupported configuration manager.' "$install_error"
     return 1
   fi
-  install_line "  Configured resolvers   ${#current[@]}" "$install_title"
-  for server in "${current[@]}"; do install_line "    $server" "$install_muted"; done
   # Unique resolver addresses supplied with dns.sh.
   servers=(
     217.218.155.155 185.20.163.4 78.157.42.101 31.24.234.37 2.189.44.44 185.20.163.2
@@ -1467,14 +1476,17 @@ run_dns_setup() (
     156.154.71.1 176.103.130.130 176.103.130.131 94.130.180.225 94.130.180.226 94.130.180.227
   )
   while true; do
-    printf '\n  DNS servers to apply [1-%d, default 2, 0 to go back]: ' "$limit"
-    IFS= read -r -u "$menu_input" count || return 2
-    count=${count:-2}
-    [[ "$count" != 0 ]] || return 2
-    if [[ ! "$count" =~ ^[1-5]$ ]] || (( count > limit )); then
+    install_line "  Configured resolvers   ${#current[@]}" "$install_title"
+    for server in "${current[@]}"; do install_line "    $server" "$install_muted"; done
+    while true; do
+      printf '\n  DNS servers to apply [1-%d, default 2, 0 to go back]: ' "$limit"
+      IFS= read -r -u "$menu_input" count || return 2
+      count=${count:-2}
+      [[ "$count" != 0 ]] || return 2
+      if [[ "$count" =~ ^[1-5]$ ]] && (( count <= limit )); then break; fi
       install_line "  Enter a number from 1 to $limit." "$install_error"
-      continue
-    fi
+    done
+    network_heading 'DNS / Resolver results'
     if (( ${#ranked[@]} == 0 )); then
       if ! command -v dig >/dev/null; then
         install_line '  Installing the DNS query tool (dnsutils).' "$install_accent"
@@ -1515,11 +1527,12 @@ run_dns_setup() (
         *) install_line '  Enter y, n, or 0.' "$install_error" ;;
       esac
     done
+    network_heading 'DNS / Resolver selection'
   done
 )
 
 choose_installer_action() {
-  local input menu_input error= result
+  local input menu_input result
   [[ -n "${install_console:-}" && ! -v BP_HELPERS &&
      "${BP_HELPERS_ONLY:-0}" != 1 && ${#BP_ARGS[@]} == 0 ]] || return 0
   if ! { exec {menu_input}</dev/tty; } 2>/dev/null; then return 0; fi
@@ -1530,18 +1543,19 @@ choose_installer_action() {
     install_line '  [ 3 ]  DNS       Fastest working resolvers'
     install_line '  [ 0 ]  Exit' "$install_muted"
     install_rule 52 "$install_muted"
-    if [[ -n "$error" ]]; then install_line "  $error" "$install_error"; fi
-    install_prompt 'Select an option:'
-    IFS= read -r -u "$menu_input" input || exit 0
+    while true; do
+      install_prompt 'Select an option:'
+      IFS= read -r -u "$menu_input" input || exit 0
+      if [[ "$input" =~ ^[0-3]$ ]]; then break; fi
+      install_line '  Enter 0, 1, 2, or 3.' "$install_error"
+    done
     result=0
     case "$input" in
       0) exit 0 ;;
       1) exec {menu_input}<&-; return 0 ;;
       2) run_mirror_setup || result=$? ;;
       3) run_dns_setup || result=$? ;;
-      *) error='Enter 0, 1, 2, or 3.'; continue ;;
     esac
-    error=
     if (( result == 2 )); then continue; fi  # Back from the selection screen
     if (( result != 0 )); then install_line '  Setup did not complete.' "$install_error"; fi
     while true; do
