@@ -11,35 +11,13 @@ curl -fL https://raw.githubusercontent.com/Alfred-1313/BackPack/main/install.sh 
 
 The installer verifies the archive and installs libpcap if the binary requires it.
 
-To build the current `main` branch, run this command. It reuses a clean checkout
-and uses a fresh directory if `backpack-source` is occupied by other files.
+To build the current `main` branch, run this command from your home directory.
+It requires curl and installs Git on Debian or Ubuntu if Git is missing.
+It reuses a clean checkout and creates a separate directory if
+`backpack-source` already contains other files.
 
 ```bash
-(
-  set -e
-  as_root=()
-  [ "$(id -u)" -eq 0 ] || as_root=(sudo)
-  if ! command -v git >/dev/null 2>&1; then
-    "${as_root[@]}" apt-get update
-    "${as_root[@]}" apt-get install -y --no-install-recommends git ca-certificates
-  fi
-  repo=https://github.com/Alfred-1313/BackPack.git
-  checkout=backpack-source
-  if [[ -d "$checkout/.git" && ! -L "$checkout" && ! -L "$checkout/.git" ]] &&
-     [[ "$(git -C "$checkout" remote get-url origin 2>/dev/null)" == "$repo" ]] &&
-     [[ "$(git -C "$checkout" branch --show-current)" == main ]] &&
-     status="$(git -C "$checkout" status --porcelain)" && [[ -z "$status" ]]; then
-    git -C "$checkout" pull --ff-only origin main
-  else
-    if [[ -e "$checkout" || -L "$checkout" ]]; then
-      checkout="$(mktemp -d ./backpack-source.XXXXXX)"
-      printf 'Using a fresh checkout in %s.\n' "$checkout"
-    fi
-    git clone --depth 1 --branch main "$repo" "$checkout"
-  fi
-  cd "$checkout"
-  "${as_root[@]}" env BP_BUILD_FROM_SOURCE=1 bash install.sh
-)
+curl -fsSLO https://raw.githubusercontent.com/Alfred-1313/BackPack/main/install-source.sh && bash install-source.sh
 ```
 
 When run in a terminal on a fresh online server, the installer lists the
