@@ -34,7 +34,7 @@ fi
 
 cd "$checkout"
 install_env=("BP_BUILD_FROM_SOURCE=${BP_BUILD_FROM_SOURCE:-0}")
-for name in BP_HELPERS BP_HELPERS_ONLY NO_COLOR; do
+for name in BP_HELPERS BP_HELPERS_ONLY BP_INSTALL_RESUME NO_COLOR; do
   [[ ! -v "$name" ]] || install_env+=("$name=${!name}")
 done
 exec "${as_root[@]}" env "${install_env[@]}" bash ./install.sh "$@"

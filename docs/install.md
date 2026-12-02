@@ -36,6 +36,17 @@ Set `BP_HELPERS` to a comma-separated list of optional core IDs for unattended u
 Interactive reruns show the core selector too. A repeat install keeps the installed
 cores and adds any selected missing cores. DaggerConnect has one entry; the older
 `daggerconnect` selection ID is accepted as an alias of `dagger-free`.
+
+If SSH disconnects or a download is interrupted, reconnect and run the same
+installer. Choose **Resume previous installation** to keep the original core
+selection, skip verified installed components, and resume partial downloads when
+the download server supports byte ranges. If the asset has changed or the server
+does not support resuming, the installer downloads that file again. Choose
+**Start a new installation** to clear the saved progress and choose cores again.
+On unattended runs, the same selection resumes automatically. Set
+`BP_INSTALL_RESUME=1` to require the saved installation or `BP_INSTALL_RESUME=0`
+to start a fresh one. Saved progress is cleared after a successful installation.
+
 After a successful interactive installation, BackPack opens its menu.
 On Debian and Ubuntu, the installer installs missing source build dependencies, including the libpcap development headers.
 If you are already root, use `BP_BUILD_FROM_SOURCE=1 bash install.sh` inside the checkout.

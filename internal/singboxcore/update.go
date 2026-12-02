@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/app"
 )
 
@@ -148,7 +149,7 @@ func request(ctx context.Context, url string) (*http.Response, error) {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "BackPack sing-box core updater")
-	resp, err := releaseClient.Do(req)
+	resp, err := assetfetch.Do(releaseClient, req, maxArchive)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach GitHub for sing-box: %w", err)
 	}

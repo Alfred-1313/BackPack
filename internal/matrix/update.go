@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/app"
 )
 
@@ -89,7 +90,7 @@ func getRelease(ctx context.Context, url string) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := releaseClient.Do(req)
+	resp, err := assetfetch.Do(releaseClient, req, maxReleaseBinary)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach GitHub for Matrix: %w", err)
 	}

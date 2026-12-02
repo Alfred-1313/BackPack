@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/app"
 )
 
@@ -108,7 +109,7 @@ func getRelease(ctx context.Context, url string) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := releaseClient.Do(req)
+	res, err := assetfetch.Do(releaseClient, req, archiveLimit)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach GitHub for Easy-Mesh: %w", err)
 	}

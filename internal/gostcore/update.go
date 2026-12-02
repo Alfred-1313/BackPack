@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/app"
 )
 
@@ -238,7 +239,7 @@ func (g Engine) request(ctx context.Context, path string) (*http.Response, error
 	if err != nil {
 		return nil, err
 	}
-	resp, err := releaseClient.Do(req)
+	resp, err := assetfetch.Do(releaseClient, req, maxBinary)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach GitHub for %s: %w", g.Label(), err)
 	}

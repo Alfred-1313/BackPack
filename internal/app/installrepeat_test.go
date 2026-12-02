@@ -81,7 +81,7 @@ esac
 	write(filepath.Join(binDir, "curl"), `#!/usr/bin/env bash
 while [[ "$1" == -* ]]; do
   case "$1" in
-    --connect-timeout|--max-time) shift ;;
+    --connect-timeout|--max-time|--speed-limit|--speed-time|-C) shift ;;
   esac
   shift
 done

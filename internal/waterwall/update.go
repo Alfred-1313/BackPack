@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/app"
 )
 
@@ -208,7 +209,7 @@ func releaseGET(ctx context.Context, url string) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := releaseClient.Do(req)
+	res, err := assetfetch.Do(releaseClient, req, maxCoreSize)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach the WaterWall releases in %s: %w", Repository, err)
 	}

@@ -94,6 +94,8 @@ install_worker=
 install_component=
 install_step_file=
 install_activity=
+resume_dir=
+resumed=0
 install_started=$SECONDS
 install_colors=0
 if [[ -t 1 ]]; then
@@ -276,6 +278,9 @@ print_install_report() {
     130|143) "$color" 'Installation stopped.' "$install_warning" ;;
     *) "$color" "Installation finished with errors (exit $status)." "$install_error" ;;
   esac
+  if (( status != 0 )) && [[ -n "$resume_dir" && -f "$resume_dir/plan" ]]; then
+    "$color" 'Rerun the installer and choose Resume previous installation.'
+  fi
   [[ -z "$log_temp" ]] || printf '\nInstallation log: %s\n' "$install_log"
 }
 
@@ -328,11 +333,11 @@ stop_install_worker() {
 
 install_interrupt() {
   local status="$1"
-  trap '' INT TERM
+  trap '' HUP INT TERM
   stop_install_worker
   if [[ -n "$install_component" ]]; then
     report_status[$install_component]=Stopped
-    report_detail[$install_component]='Interrupted by the operator'
+    report_detail[$install_component]='Installation interrupted'
   fi
   exit "$status"
 }
@@ -369,11 +374,6 @@ run_install_job() {
   install_worker=
   install_component=
 }
-
-start_install_log
-trap 'finish_install "$?"' EXIT
-trap 'install_interrupt 130' INT
-trap 'install_interrupt 143' TERM
 
 case "${BP_BUILD_FROM_SOURCE:-0}" in
   0|1) ;;
@@ -498,7 +498,7 @@ draw_core_picker() {
   (( width < 96 )) || columns=3
   if (( width >= 64 && width < 96 )); then columns=2; fi
   cell_width=$(((width - 3) / columns))
-  rows=$((height - 13))
+  rows=$((height - 14))
   (( rows > 0 )) || rows=1
   capacity=$((rows * columns))
   if (( install_live && height >= 14 && width >= 32 )); then
@@ -522,6 +522,8 @@ draw_core_picker() {
   install_line "${row:0:width-1}" '6;152;154'
   install_rule "$((width - 1))"
   row='  BackPack is included in every install.'
+  install_line "${row:0:width-1}" '140;145;151'
+  row="  ${#report_order[@]} cores total · $((${#report_order[@]} - 1)) optional."
   install_line "${row:0:width-1}" '140;145;151'
   install_line ''
   for (( index=first; index<last; )); do
@@ -706,7 +708,7 @@ install_helper() (
   stage="$(mktemp -d "$root/.stage.XXXXXX")" || exit 1
   trap 'rm -rf -- "$stage"' EXIT
   archive="$stage/archive"
-  fetch "https://github.com/$helper_repo/releases/download/$helper_version/$helper_asset" "$archive" || exit 1
+  fetch_verified "https://github.com/$helper_repo/releases/download/$helper_version/$helper_asset" "$archive" "$helper_sha" || exit 1
   install_step Verifying "Verifying ${report_names[$helper_tool]} checksum"
   actual="$(helper_sha256 "$archive")"
   [[ "$actual" == "$helper_sha" ]] || { err "CHECKSUM MISMATCH for $helper_asset"; exit 1; }
@@ -832,6 +834,10 @@ ensure_naive_dependencies() {
 
 install_requested_helper() {
   local tool="$1"
+  if [[ -n "$resume_dir" ]]; then
+    export BP_INSTALL_DOWNLOAD_DIR="$resume_dir/$tool"
+    mkdir -m 0700 -p -- "$BP_INSTALL_DOWNLOAD_DIR" || return 1
+  fi
   helper_platform_supported "$tool" || { err "${report_names[$tool]} is unsupported on $(uname -s)/$ARCH"; return 1; }
   install_step Downloading "Downloading and installing ${report_names[$tool]}"
   if [[ "$tool" == udp-padder ]]; then
@@ -1005,11 +1011,113 @@ helpers_validate || exit $?
 ASSET="backpack_linux_${ARCH}.tar.gz"
 mkdir -p /etc/backpack "$INSTALL_DIR/backups"
 
+if command -v flock >/dev/null; then
+  # Hold the lock while workers run, including after an SSH session hangs up.
+  mkdir -m 0700 -p -- "$INSTALL_DIR/.installer"
+  if [[ -L "$INSTALL_DIR/.installer" || "$(stat -c '%u:%a' -- "$INSTALL_DIR/.installer")" != "$EUID:700" ]]; then
+    err 'The installer state directory must be private and owned by the installer user.'
+    exit 1
+  fi
+  exec {install_lock}>"$INSTALL_DIR/.installer/lock"
+  flock -n "$install_lock" || { err 'Another BackPack installation is still running. Retry once it finishes.'; exit 1; }
+  # Setup links are one-shot commands. Never retain their arguments on disk.
+  if (( ${#BP_ARGS[@]} == 0 )); then resume_dir="$INSTALL_DIR/.installer/pending"; fi
+fi
+
+start_install_log
+trap 'finish_install "$?"' EXIT
+trap 'install_interrupt 130' HUP INT
+trap 'install_interrupt 143' TERM
+
+prepare_install_plan() {
+  local mode="$ARCH:${BP_BUILD_FROM_SOURCE:-0}:${BP_HELPERS_ONLY:-0}:$release_is_local"
+  local decision="${BP_INSTALL_RESUME:-}" input menu_input
+  local -a saved=()
+  case "$decision" in ''|0|1) ;; *) err 'BP_INSTALL_RESUME must be 0 or 1.'; return 2 ;; esac
+  if [[ -n "$resume_dir" && -f "$resume_dir/plan" ]]; then
+    mapfile -t saved < "$resume_dir/plan"
+    if [[ "${saved[0]:-}" == "$mode" && "${saved[1]:-}" =~ ^[01]$ && "${saved[2]:-}" =~ ^[01]$ && ${#saved[@]} == 4 ]]; then
+      if [[ -z "$decision" && -n "${install_console:-}" && -z "${BP_HELPERS+x}" ]] &&
+         { exec {menu_input}</dev/tty; } 2>/dev/null; then
+        while [[ -z "$decision" ]]; do
+          printf '\nAn unfinished BackPack installation was found.\n  [1] Resume previous installation\n  [2] Start a new installation\nSelect an option: ' >&"$install_console"
+          if ! IFS= read -r -u "$menu_input" input; then install_interrupt 130; fi
+          case "$input" in 1) decision=1 ;; 2) decision=0 ;; *) printf 'Enter 1 or 2.\n' >&"$install_console" ;; esac
+        done
+        exec {menu_input}<&-
+      fi
+      if [[ -z "$decision" ]]; then
+        decision=1
+        if [[ -n "${BP_HELPERS+x}" && ( "${saved[2]}" != 1 || "$BP_HELPERS" != "${saved[3]}" ) ]]; then
+          decision=0
+        fi
+      fi
+      if [[ "$decision" == 1 ]]; then
+        install_existing="${saved[1]}"
+        if [[ "${saved[2]}" == 1 ]]; then BP_HELPERS="${saved[3]}"; else unset BP_HELPERS; fi
+        helpers_validate || return 2
+        install_selected="${saved[2]}"
+        resumed=1
+        info 'Resuming the previous installation. Verified installed components will be kept.'
+        return
+      fi
+    elif [[ "$decision" == 1 ]]; then
+      err 'The previous installation used a different mode. Rerun it with the original settings.'
+      return 2
+    fi
+  elif [[ -n "$resume_dir" && "$decision" == 1 ]]; then
+    err 'No previous installation is available to resume.'
+    return 2
+  fi
+  pick_install_cores
+  if [[ -n "$resume_dir" ]]; then
+    local explicit=0
+    [[ ! -v BP_HELPERS ]] || explicit=1
+    rm -rf -- "$resume_dir"
+    mkdir -m 0700 -- "$resume_dir"
+    printf '%s\n' "$mode" "$install_existing" "$explicit" "${BP_HELPERS:-}" > "$resume_dir/plan.new"
+    mv -T -- "$resume_dir/plan.new" "$resume_dir/plan"
+  fi
+}
+
+complete_install_plan() {
+  if [[ -n "$resume_dir" ]]; then rm -rf -- "$resume_dir"; fi
+  if [[ -n "${install_lock:-}" ]]; then exec {install_lock}>&-; fi
+}
+
 # fetch <url> <out> — straight to GitHub, so TLS terminates there.
 fetch() {
   local url="$1" out="$2"
   info "Downloading: ${url}"
-  curl -fsSL --connect-timeout 15 --max-time 300 "$url" -o "$out"
+  curl -fsSL --connect-timeout 15 --max-time 300 --speed-limit 1024 --speed-time 30 "$url" -o "$out"
+}
+
+# A checksum ties a saved partial file to one asset, even when latest keeps
+# pointing at the same release tag while its archive changes.
+fetch_verified() {
+  local url="$1" out="$2" expected="$3" file status=0
+  [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || return 1
+  file="$out"
+  if [[ -n "$resume_dir" ]]; then file="$resume_dir/$expected.part"; fi
+  if [[ -s "$file" && "$file" != "$out" ]]; then
+    if [[ "$(helper_sha256 "$file")" != "$expected" ]]; then
+      info "Resuming download at $(stat -c '%s' "$file") bytes: $url"
+      curl -fsSL --connect-timeout 15 --max-time 300 --speed-limit 1024 --speed-time 30 -C - "$url" -o "$file" || status=$?
+      case "$status" in
+        0) ;;
+        33|36) rm -f -- "$file" ;;
+        *) return "$status" ;;
+      esac
+      if [[ -f "$file" && "$(helper_sha256 "$file")" != "$expected" ]]; then rm -f -- "$file"; fi
+    fi
+  fi
+  if [[ ! -s "$file" || "$file" == "$out" ]]; then fetch "$url" "$file" || return $?; fi
+  if [[ "$(helper_sha256 "$file")" != "$expected" ]]; then
+    err "CHECKSUM MISMATCH for ${url##*/}"
+    rm -f -- "$file"
+    return 2
+  fi
+  if [[ "$file" != "$out" ]]; then mv -fT -- "$file" "$out"; fi
 }
 
 # verify_asset <file> <sumsfile>
@@ -1107,8 +1215,6 @@ install_release() {
   fi
 
   # 2) The latest GitHub release.
-  fetch "https://github.com/${REPO}/releases/latest/download/${ASSET}" "$archive" || return 1
-
   # 3) Verify against the checksums published with the same release. An archive
   #    that cannot be verified is not installed: this binary runs as root, and
   #    the offline install in the README is always available as a way out.
@@ -1117,6 +1223,15 @@ install_release() {
     err "Refusing to install it. Install offline instead — see the README."
     exit 1
   fi
+  local expected status=0
+  expected="$(awk -v asset="$ASSET" '$2 == asset || $2 == "*" asset {print $1; exit}' "$sums")"
+  fetch_verified "https://github.com/${REPO}/releases/latest/download/${ASSET}" "$archive" "$expected" || status=$?
+  if (( status == 2 )); then exit 1; fi
+  if (( status != 0 )) && [[ -n "$resume_dir" && -s "$resume_dir/$expected.part" ]]; then
+    err 'BackPack download interrupted. The partial file was saved.'
+    exit 1
+  fi
+  if (( status != 0 )); then return 1; fi
   if ! verify_asset "$archive" "$sums"; then
     err "Refusing to install an archive that could not be verified."
     err "Install offline instead — see the README."
@@ -1231,7 +1346,7 @@ go_sha256() {
 }
 
 download_go() {
-  local garch file out want got
+  local garch file out want
   garch="$(go_arch "$ARCH")"
   file="go${GO_VERSION}.linux-${garch}.tar.gz"
   out="$1"
@@ -1261,34 +1376,11 @@ download_go() {
   for u in "https://go.dev/dl/${file}" \
            "https://golang.google.cn/dl/${file}" \
            "https://mirrors.aliyun.com/golang/${file}"; do
-    info "Trying ${u}"
-    curl -fsSL --connect-timeout 15 --max-time 300 --speed-limit 1024 --speed-time 30 "$u" -o "$out" || {
-      warn "source failed or stalled, trying next..."
-      continue
-    }
-
-    if command -v sha256sum >/dev/null 2>&1; then
-      got="$(sha256sum "$out" | awk '{print $1}')"
-    elif command -v shasum >/dev/null 2>&1; then
-      got="$(shasum -a 256 "$out" | awk '{print $1}')"
-    else
-      err "Neither sha256sum nor shasum is available, so the Go toolchain cannot"
-      err "be verified. Refusing to unpack it."
-      rm -f "$out"
-      return 1
-    fi
-
-    if [[ "$got" == "$want" ]]; then
-      info "Go toolchain checksum verified: ${got:0:16}..."
+    if fetch_verified "$u" "$out" "$want"; then
+      info "Go toolchain checksum verified: ${want:0:16}..."
       return 0
     fi
-
-    err "CHECKSUM MISMATCH for ${file} from ${u}"
-    err "  expected: ${want}"
-    err "  actual:   ${got}"
-    err "That source served something other than the published toolchain."
-    rm -f "$out"
-    warn "trying next source..."
+    warn "Toolchain download failed or stalled, trying next source..."
   done
   return 1
 }
@@ -1305,7 +1397,7 @@ go_new_enough() {
      (got_major == want_major && got_minor == want_minor && got_patch >= want_patch) ))
 }
 ensure_go() {
-  local candidate
+  local candidate archive
   candidate="$(command -v go || true)"
   if [[ -n "$candidate" ]] && go_new_enough "$candidate"; then
     GO_BIN="$candidate"
@@ -1313,8 +1405,14 @@ ensure_go() {
     GO_BIN=/usr/local/go/bin/go
   else
     warn "Installing Go ${GO_VERSION}..."
-    download_go /tmp/go-bp.tgz || { err "Could not obtain Go."; exit 1; }
-    rm -rf /usr/local/go && tar -C /usr/local -xzf /tmp/go-bp.tgz
+    archive="$(mktemp "$INSTALL_DIR/.go.XXXXXX")"
+    if ! download_go "$archive"; then
+      rm -f -- "$archive"
+      err "Could not obtain Go."
+      exit 1
+    fi
+    rm -rf /usr/local/go && tar -C /usr/local -xzf "$archive"
+    rm -f -- "$archive"
     GO_BIN=/usr/local/go/bin/go
     go_new_enough "$GO_BIN" || { err "Installed Go does not satisfy ${GO_VERSION}."; exit 1; }
   fi
@@ -1443,7 +1541,9 @@ if [[ "${BP_HELPERS_ONLY:-0}" == 1 ]]; then
     err 'Install a working BackPack binary before using BP_HELPERS_ONLY=1.'
     exit 1
   fi
+  prepare_install_plan
   install_helpers
+  complete_install_plan
   exit 0
 fi
 
@@ -1486,7 +1586,7 @@ install_engine() (
 )
 
 if [[ "${BP_BUILD_FROM_SOURCE:-0}" != 1 ]]; then find_local_release; fi
-pick_install_cores
+prepare_install_plan
 if (( install_selected )); then
   for tool in "${report_order[@]:1}"; do
     if ! helper_platform_supported "$tool"; then
@@ -1504,20 +1604,25 @@ if [[ "${BP_BUILD_FROM_SOURCE:-0}" == 1 ]]; then
 elif (( release_is_local )); then
   engine_phase=Installing
 fi
-run_install_job backpack "$engine_phase" install_engine
-if (( install_job_status != 0 )); then
-  report_status[backpack]=Failed
-  report_detail[backpack]='See the installation log'
-  exit "$install_job_status"
-fi
-# End engine build selection.
-
-if ! record_backpack Installed; then
-  report_status[backpack]=Unusable
-  report_detail[backpack]='Installed binary did not report a version'
-  exit 1
+if (( resumed )) && [[ -s "$resume_dir/backpack.sha256" ]] &&
+   [[ "$(helper_sha256 "$BIN_PATH" 2>/dev/null)" == "$(cat "$resume_dir/backpack.sha256")" ]] && record_backpack Present; then
+  info 'BackPack already finished in the previous run.'
+else
+  run_install_job backpack "$engine_phase" install_engine
+  if (( install_job_status != 0 )); then
+    report_status[backpack]=Failed
+    report_detail[backpack]='See the installation log'
+    exit "$install_job_status"
+  fi
+  if ! record_backpack Installed; then
+    report_status[backpack]=Unusable
+    report_detail[backpack]='Installed binary did not report a version'
+    exit 1
+  fi
+  if [[ -n "$resume_dir" ]]; then helper_sha256 "$BIN_PATH" > "$resume_dir/backpack.sha256"; fi
 fi
 install_helpers
+complete_install_plan
 finish_install 0
 
 # Open the menu straight away — people miss the "now run sudo backpack" step.

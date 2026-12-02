@@ -18,6 +18,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/backpack/backpack/internal/assetfetch"
 )
 
 const (
@@ -188,7 +190,7 @@ func get(ctx context.Context, url string) (*http.Response, error) {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "BackPack Xray core updater")
-	return http.DefaultClient.Do(req)
+	return assetfetch.Do(http.DefaultClient, req, maxArchive)
 }
 
 // Install stages and verifies a release before atomically publishing it for

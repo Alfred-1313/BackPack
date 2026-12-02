@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/app"
 )
 
@@ -81,7 +82,7 @@ func requestRelease(ctx context.Context, url string) (*http.Response, error) {
 		return nil, err
 	}
 	req.Header.Set("Cache-Control", "no-cache")
-	res, err := releaseClient.Do(req)
+	res, err := assetfetch.Do(releaseClient, req, maxBinarySize)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach GitHub for Pahlavi: %w", err)
 	}

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/app"
 )
 
@@ -90,7 +91,7 @@ func fetchReleaseFile(ctx context.Context, tag, asset string, limit int64) ([]by
 	if err != nil {
 		return nil, err
 	}
-	res, err := releaseClient.Do(req)
+	res, err := assetfetch.Do(releaseClient, req, limit)
 	if err != nil {
 		return nil, errors.New("could not reach GitHub for the DaggerConnect release")
 	}

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/app"
 )
 
@@ -121,7 +122,7 @@ func releaseFile(ctx context.Context, tag, asset string, limit int64) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	res, err := releaseHTTP.Do(req)
+	res, err := assetfetch.Do(releaseHTTP, req, limit)
 	if err != nil {
 		return nil, err
 	}
