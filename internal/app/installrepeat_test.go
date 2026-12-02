@@ -76,12 +76,27 @@ while [[ "$1" == -* ]]; do
 done
 if [[ "$1" == */SHA256SUMS ]]; then cp "$TEST_SUMS" "$3"; else cp "$TEST_ARCHIVE" "$3"; fi
 `, 0700)
+	// Installer tests must never reach the host's actual panel service.
+	write(filepath.Join(binDir, "systemctl"), `#!/usr/bin/env bash
+case "$*" in
+  'is-active --quiet backpack-webui.service') [[ -f "$TEST_PANEL_ACTIVE" ]] ;;
+  'restart backpack-webui.service')
+    version="$("$TEST_BINARY" -v)"
+    printf '%s\n' "$version" >> "$TEST_RESTART_LOG"
+    [[ ! -f "$TEST_FAIL_RESTART" || "$version" == v2.0.11-previous ]] ;;
+  *) exit 3 ;;
+esac
+`, 0700)
 	env := []string{
 		"PATH=" + binDir + ":" + os.Getenv("PATH"),
 		"HOME=" + dir,
 		"INSTALLED_CORE=" + filepath.Join(dir, "gost-installed"),
 		"TEST_ARCHIVE=" + archive,
 		"TEST_SUMS=" + sums,
+		"TEST_BINARY=" + binary,
+		"TEST_PANEL_ACTIVE=" + filepath.Join(dir, "panel-active"),
+		"TEST_RESTART_LOG=" + filepath.Join(dir, "panel-restarts"),
+		"TEST_FAIL_RESTART=" + filepath.Join(dir, "restart-fails"),
 	}
 	run := func(path, cores string, success bool) string {
 		t.Helper()
@@ -112,6 +127,36 @@ if [[ "$1" == */SHA256SUMS ]]; then cp "$TEST_SUMS" "$3"; else cp "$TEST_ARCHIVE
 	write(localSums, checksum, 0600)
 	run(localScript, "", true)
 	run(localScript, "", true)
+
+	// An unchanged version string must not leave an active panel on the old
+	// inode after a reinstall. A failed restart must restore the working binary.
+	restarts := filepath.Join(dir, "panel-restarts")
+	if _, err := os.Stat(restarts); !os.IsNotExist(err) {
+		t.Fatalf("installer started a panel that was not running: %v", err)
+	}
+	write(filepath.Join(dir, "panel-active"), "", 0600)
+	previous := "#!/usr/bin/env bash\n[[ \"$1\" == -v ]] && echo v2.0.11-previous\n"
+	write(binary, previous, 0700)
+	run(scriptPath, "", true)
+	if got, err := os.ReadFile(restarts); err != nil || string(got) != "v2.0.11-test\n" {
+		t.Fatalf("active panel was not restarted on the installed build: %q, %v", got, err)
+	}
+	write(restarts, "", 0600)
+	write(filepath.Join(dir, "restart-fails"), "", 0600)
+	write(binary, previous, 0700)
+	run(scriptPath, "", false)
+	if got, err := os.ReadFile(binary); err != nil || string(got) != previous {
+		t.Fatalf("restart failure did not restore the previous binary: %v", err)
+	}
+	if got, err := os.ReadFile(restarts); err != nil || string(got) != "v2.0.11-test\nv2.0.11-previous\n" {
+		t.Fatalf("previous panel was not restarted after rollback: %q, %v", got, err)
+	}
+	for _, name := range []string{"panel-active", "restart-fails"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(scriptPath, "", true)
 
 	write(localSums, strings.Repeat("0", 64)+"  "+asset+"\n", 0600)
 	run(localScript, "", false)

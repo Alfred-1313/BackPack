@@ -13,6 +13,11 @@ test suite passes. A source push alone is not a completed publication: check
 that the Release job succeeds. Its release notes link the build's exact source
 commit. Version tags retain the full architecture release path.
 
+Re-running the installer also restarts an already running web panel so it
+serves the installed build immediately. A stopped panel stays stopped. If the
+panel restart fails, the installer restores the previous binary and reports
+the failure. Existing tunnel processes continue until their next restart.
+
 In the panel, open **Overview → Health Check → BackPack → Check update** to
 open the Maintenance updater.
 

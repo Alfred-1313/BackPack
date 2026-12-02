@@ -1262,14 +1262,30 @@ ensure_source_dependencies() {
 }
 
 install_backpack_binary() (
-  local stage
+  local stage panel_active=0
   stage="$(mktemp -d "${BIN_PATH%/*}/.backpack-install.XXXXXX")" || return 1
-  trap 'rm -f -- "$stage/backpack"; rmdir -- "$stage"' EXIT
+  trap 'rm -f -- "$stage/backpack" "$stage/previous"; rmdir -- "$stage"' EXIT
   install -m 0755 "$1" "$stage/backpack" || return 1
+  if [[ -x "$BIN_PATH" ]] && command -v systemctl >/dev/null &&
+     systemctl is-active --quiet backpack-webui.service; then
+    panel_active=1
+    cp -p -- "$BIN_PATH" "$stage/previous" || return 1
+  fi
   printf '%s\n' "$INSTALL_DIR" > /etc/backpack/install_path || return 1
   # Publish only the checked binary and leave the old inode available to
-  # running services. Staging beside the target keeps the rename atomic.
-  mv -fT -- "$stage/backpack" "$BIN_PATH"
+  # tunnel processes. Staging beside the target keeps the rename atomic.
+  mv -fT -- "$stage/backpack" "$BIN_PATH" || return 1
+  if (( panel_active )); then
+    info 'Restarting the web panel on the installed build...'
+    if ! systemctl restart backpack-webui.service ||
+       ! systemctl is-active --quiet backpack-webui.service; then
+      err 'The web panel did not restart. Restoring the previous BackPack binary.'
+      mv -fT -- "$stage/previous" "$BIN_PATH" || return 1
+      systemctl restart backpack-webui.service || warn 'The previous panel could not be restarted. Check its service log.'
+      return 1
+    fi
+    info 'The web panel is running on the installed build. Refresh your browser.'
+  fi
 )
 
 build_from_source() (
