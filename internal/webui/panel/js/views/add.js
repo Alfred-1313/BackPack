@@ -364,14 +364,13 @@ export function addView(ctx, replaceName = '') {
       const directPort = directFields.querySelector('[name="tunnelPort"]');
       const directToken = directFields.querySelector('[data-when="server-!gre"] [name="token"]');
       const directForward = directFields.querySelector('[name="ports"]');
-      const udp2rawForward = addUDP2RawForward(directForward.closest('.f3'));
       const directNameRow = directFields.querySelector('[name="name"]').closest('.f3');
       const reverseNameRow = root.querySelector('#aname').closest('.f3');
       const reversePort = root.querySelector('#aport');
       const reversePortHint = reversePort.closest('.f3').querySelector('.hint');
       const standardReversePortHint = reversePortHint?.textContent;
       const reverseForward = root.querySelector('#aports');
-      const forwardErrors = new Map([reverseForward, directForward, mtEntry, udp2rawForward.listen].map((input, i) => {
+      const forwardErrors = new Map([reverseForward, directForward, mtEntry].map((input, i) => {
         const id = 'forward-port-error-' + i;
         const note = el('div', { id, class: 'forward-port-error', hidden: true, 'aria-live': 'polite' });
         input.closest('.f3').append(note);
@@ -404,7 +403,7 @@ export function addView(ctx, replaceName = '') {
         el('div', { class: 'tx' }, el('b', { text: 'Forward UDP as well as TCP' })),
         el('div', { class: 'sw3', 'data-name': 'routedAcceptUdp', 'aria-label': 'Forward UDP as well as TCP' }, el('i')));
       directForward.closest('.f3').after(forwardUDP);
-      const directPortValues = { native: '', routed: '', matrix: '', udp2raw: '4096', udp2rawICMP: '4096' };
+      const directPortValues = { native: '', routed: '', matrix: '' };
       let directPortMode = 'native';
 
       /* The preset the form is already showing counts as chosen.
@@ -884,8 +883,7 @@ export function addView(ctx, replaceName = '') {
         const protocolPortRow = protocolAnchor.closest('.f3');
         if (easyTierProtocolRow.previousElementSibling !== protocolPortRow) protocolPortRow.after(easyTierProtocolRow);
         easyTierProtocolRow.hidden = !isEasyTier;
-        const portMode = routed?.udp2raw ? (routed.mode === 'icmp' ? 'udp2rawICMP' : 'udp2raw')
-          : routed?.mode === 'matrix' ? 'matrix' : routed ? 'routed' : 'native';
+        const portMode = routed?.mode === 'matrix' ? 'matrix' : routed ? 'routed' : 'native';
         if (portMode !== directPortMode) {
           directPortValues[directPortMode] = directPort.value;
           directPort.value = directPortValues[portMode];
@@ -904,8 +902,6 @@ export function addView(ctx, replaceName = '') {
           directForward.closest('.f3').hidden = !routed.forward;
         }
         const forwardRow = directForward.closest('.f3');
-        if (routed?.udp2raw) forwardRow.hidden = true;
-        udp2rawForward.group.hidden = !direct || !routed?.udp2raw;
         forwardRow.querySelector('label').textContent = ipx || isWaterWall ? 'Forwarded TCP ports' : gost ? 'Forwarded TCP port' : 'Forwarded ports';
         forwardRow.querySelector('.hint').textContent = gost
           ? 'Enter one TCP forward. For example, 443=8443 sends Iran port 443 to Kharej port 8443.'
@@ -1761,7 +1757,11 @@ export function addView(ctx, replaceName = '') {
               const icmp = setup.mode === 'icmp';
               port.closest('.f3').querySelector('label').textContent = icmp ? 'ICMP identifier' : 'Tunnel port';
               port.closest('.f3').querySelector('.hint').textContent = icmp ? 'ICMP uses no TCP or UDP tunnel port.'
-                : `udp2raw uses this ${setup.mode === 'udp' ? 'UDP' : 'FakeTCP'} port on Kharej. Enter the service port separately below.`;
+                : `Kharej receives ${setup.mode === 'udp' ? 'UDP' : 'TCP'} transport traffic on this port.`;
+              forward.closest('.f3').querySelector('label').textContent = 'UDP forward';
+              forward.closest('.f3').querySelector('.hint').textContent =
+                'Enter 51820=51821 for a loopback listener and target. Use 0.0.0.0:51820=127.0.0.1:51821 to listen on all interfaces.';
+              forward.placeholder = '51820=51821';
             }
             if (direct) {
               directPeer.closest('.f3').hidden = true;
@@ -2201,47 +2201,6 @@ export function addView(ctx, replaceName = '') {
         paintNav(0);
         applyShape();
       }
-      function addUDP2RawForward(anchor) {
-        const examples = {
-          mkcp: {port: '8080', hint: 'Set the VLESS mKCP client to the Iran UDP listener. Set the Kharej target to the Xray mKCP inbound.'},
-          wireguard: {port: '2030', hint: 'On Iran, set the WireGuard peer endpoint to the local UDP listener. On Kharej, use the WireGuard listen port as the UDP target.'},
-        };
-        const use = el('select', {id: 'udp2raw-service'}, [
-          el('option', {value: '', text: 'Custom UDP'}),
-          el('option', {value: 'mkcp', text: 'Xray · VLESS / mKCP'}),
-          el('option', {value: 'wireguard', text: 'WireGuard'}),
-        ]);
-        const guide = el('p', {class: 'hint', hidden: true, 'aria-live': 'polite'});
-        const example = el('button', {type: 'button', class: 'mini3', text: 'Use example', hidden: true});
-        const field = (id, label, placeholder, hint) => {
-          const input = el('input', {id, type: 'text', placeholder, maxlength: 21, autocomplete: 'off',
-            spellcheck: 'false', 'aria-describedby': id + '-hint'});
-          return {input, row: el('div', {class: 'f3'}, el('label', {for: id, text: label}), input,
-            el('p', {class: 'hint', id: id + '-hint', text: hint}))};
-        };
-        const listen = field('udp2raw-listen', 'UDP listener on Iran', '127.0.0.1:8080',
-          'Enter a port for loopback. Use 0.0.0.0:PORT if clients connect from another host.');
-        const target = field('udp2raw-target', 'UDP target on Kharej', '127.0.0.1:8080',
-          'Use the address and port where your UDP service is already listening. A port alone uses loopback.');
-        const group = el('div', {class: 'f3 full', hidden: true},
-          el('label', {for: use.id, text: 'UDP service'}),
-          el('div', {class: 'withb'}, use, example), guide,
-          el('div', {class: 'fgrid'}, listen.row, target.row));
-        anchor.after(group);
-        use.addEventListener('change', () => {
-          const selected = examples[use.value];
-          example.hidden = !selected;
-          guide.textContent = selected?.hint || '';
-          guide.hidden = !selected;
-        });
-        example.addEventListener('click', () => {
-          const {port} = examples[use.value];
-          listen.input.value = target.input.value = '127.0.0.1:' + port;
-          scheduleForwardCheck();
-        });
-        return {group, listen: listen.input, target: target.input};
-      }
-
       function addUDP2RawFields(perf) {
         const group = el('section', {class: 'grp3', hidden: true}, el('div', {class: 'gl3', text: 'udp2raw settings'}));
         const fields = el('div', {class: 'fgrid'});
@@ -2375,11 +2334,6 @@ export function addView(ctx, replaceName = '') {
         }
         const ports = (replacement.ports || []).filter(Boolean).join(', ');
         reverseForward.value = directForward.value = ports;
-        if (directSetup()?.udp2raw) {
-          const [listen, target] = ports.replace(/^udp[/:]/, '').split('=');
-          udp2rawForward.listen.value = listen.trim();
-          udp2rawForward.target.value = (target ?? listen.split(':').at(-1)).trim();
-        }
         if (replacement.port) {
           (chosen.direction === 'direct' ? directPort : reversePort).value = replacement.port;
         }
@@ -2512,14 +2466,13 @@ export function addView(ctx, replaceName = '') {
         forwardCheckRequest?.abort();
         if (!root.isConnected || replacement || chosen.side !== 'server') return;
         const direct = chosen.direction === 'direct';
-        const udp2raw = direct && !!directSetup()?.udp2raw;
-        const input = udp2raw ? udp2rawForward.listen : direct ? directForward : reverseForward;
+        const input = direct ? directForward : reverseForward;
         const relevant = node => !node.closest('[hidden]:not(.step)');
         const checked = name => {
           const node = root.querySelector('input[name="' + name + '"]');
           return !!node?.checked && !node.dataset.drawn && relevant(node.parentElement);
         };
-        const udpOnly = udp2raw || !direct && ['udp', 'udp-padder'].includes(chosen.transport);
+        const udpOnly = !!directSetup()?.udp2raw || !direct && ['udp', 'udp-padder'].includes(chosen.transport);
         const request = {
           ports: relevant(input) ? input.value.trim() : '',
           proxy: mtProxyMapping(),
@@ -2548,7 +2501,7 @@ export function addView(ctx, replaceName = '') {
         return errors.ports ? input : errors.proxy ? mtEntry : null;
       }
 
-      for (const field of [reverseForward, directForward, reversePort, mtEntry, udp2rawForward.listen]) {
+      for (const field of [reverseForward, directForward, reversePort, mtEntry]) {
         field.addEventListener('input', scheduleForwardCheck);
       }
       mtMode.addEventListener('change', scheduleForwardCheck);
@@ -2643,12 +2596,6 @@ export function addView(ctx, replaceName = '') {
           if (cTunnel.udp2raw) {
             if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a tunnel port or ICMP identifier from 1 to 65535.');
             if (!cTunnelSecret.checkValidity()) throw new Error('Enter a 64-character hexadecimal key.');
-            const listen = udp2rawForward.listen.value.trim();
-            const target = udp2rawForward.target.value.trim();
-            const endpoint = /^(?:(?:\d{1,3}\.){3}\d{1,3}:)?\d{1,5}$/;
-            if (![listen, target].every(value => endpoint.test(value))) {
-              throw new Error('Enter a port or IPv4:port for both the UDP listener on Iran and the UDP target on Kharej.');
-            }
             const {cipher, bufferKiB, mtuWarning, heartbeatBytes, sequenceMode, seqRow, manualFirewall, manualRow, fixGRO} = udp2rawFields;
             for (const input of [bufferKiB, mtuWarning, heartbeatBytes]) {
               if (input.value !== '' && !input.checkValidity()) throw new Error('Check ' + input.closest('.f3').querySelector('label').textContent + '.');
@@ -2657,7 +2604,7 @@ export function addView(ctx, replaceName = '') {
               heartbeatBytes: Number(heartbeatBytes.value), manualFirewall: !manualRow.hidden && manualFirewall.checked, fixGRO: fixGRO.checked};
             if (!seqRow.hidden && sequenceMode.value !== '') settings.sequenceMode = Number(sequenceMode.value);
             return createDestination('udp2raw', {name: payload.name, method: cTunnel.mode, port,
-              secret: cTunnelSecret.value, ports: listen + '=' + target, setupFamily, settings}, api.udp2rawCreate);
+              secret: cTunnelSecret.value, ports: payload.ports || '', setupFamily, settings}, api.udp2rawCreate);
           }
           if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a tunnel port from 1 to 65535.');
           if (!cTunnelSecret.checkValidity()) throw new Error('Enter a 64-character hexadecimal token.');
