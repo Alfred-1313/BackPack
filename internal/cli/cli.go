@@ -636,7 +636,7 @@ func runLink(args []string) Result {
 	}
 	if manage.IsConnTestLink(link) {
 		if o.MovePeer {
-			return fail(CodeUsage, "--move-peer requires an Iran GRE setup link\n")
+			return fail(CodeUsage, "--move-peer requires an Iran tunnel Setup link\n")
 		}
 		// A Connection Test link from the Iran server: nothing is installed,
 		// the test tunnels run for a few minutes and the verdict is printed.
@@ -730,7 +730,9 @@ func ReportLink(done manage.LinkApplied) Result {
 
 	say("\n  %s\n%s", paint("1", "Backpack · setup link"), rule)
 	verb := "created"
-	if done.Updated {
+	if done.Moved {
+		verb = "moved to the new Iran server"
+	} else if done.Updated {
 		verb = "updated to match the Iran side"
 	} else if done.Existing {
 		verb = "already configured"
@@ -754,6 +756,10 @@ func ReportLink(done manage.LinkApplied) Result {
 	if !done.Active {
 		say("  %s The service %s did not start — see: journalctl -u %s -n 30\n%s", paint("31;1", "✗"), done.Service, done.Service, rule)
 		return Result{Out: b.String(), Code: CodeUnhealthy}
+	}
+	if done.Moved {
+		say("  %s Verified the connection to the new Iran server.\n%s", ok, rule)
+		return Result{Out: b.String()}
 	}
 	if done.AwaitPeer == nil && (done.External || done.StatusUnavailable) {
 		say("  %s Connection unverified. Check the service log: journalctl -u %s -n 30\n%s",

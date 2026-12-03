@@ -2,6 +2,7 @@ package tunnelspec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -109,7 +110,9 @@ func applyRawChecked(name string, cfg []byte, note string, check func() error) e
 	}
 	if check != nil {
 		if err := check(); err != nil {
-			Revert(path, prev, service, wasActive)
+			if restoreErr := Revert(path, prev, service, wasActive); restoreErr != nil {
+				return fmt.Errorf("the tunnel failed its startup check and could not fully restore the previous service: %w", errors.Join(err, restoreErr))
+			}
 			return fmt.Errorf("the tunnel failed its startup check - reverted: %w", err)
 		}
 	}
@@ -161,13 +164,14 @@ func waitHelperReady(ctx context.Context, name string) bool {
 
 // Revert restores a previous config file and brings the service back to the
 // state it was in before the edit.
-func Revert(path string, prev []byte, service string, wasActive bool) {
-	_ = app.WriteFileAtomic(path, prev, app.TunnelConfigMode)
-	if wasActive {
-		_ = core.RestartService(service)
-	} else {
-		_ = core.StopService(service)
+func Revert(path string, prev []byte, service string, wasActive bool) error {
+	if err := app.WriteFileAtomic(path, prev, app.TunnelConfigMode); err != nil {
+		return errors.Join(err, core.StopService(service))
 	}
+	if wasActive {
+		return core.RestartService(service)
+	}
+	return core.StopService(service)
 }
 
 // LastLogLine returns the most recent meaningful journal line for a service,

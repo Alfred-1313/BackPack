@@ -29,6 +29,8 @@ type SetupLinkInfo struct {
 	// which is built from its menu.
 	Apply   string `json:"apply,omitempty"`
 	Install string `json:"install,omitempty"`
+	// MovePeerApply is the explicit, root-only command for replacing an existing peer.
+	MovePeerApply string `json:"movePeerApply,omitempty"`
 	// Where is the menu path on the other server that takes the link.
 	Where string `json:"where"`
 	// Host is the address of this server the link names; empty when none was
@@ -122,9 +124,13 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		return info, nil
 	}
 	if info.For == "kharej" {
-		info.Apply = "sudo backpack link apply '" + raw + "'"
+		args := "'" + raw + "'"
 		if gre && l.Host == "" {
-			info.Apply = "sudo backpack link apply --host " + greHostPlaceholder + " '" + raw + "'"
+			args = "--host " + greHostPlaceholder + " " + args
+		}
+		info.Apply = "sudo backpack link apply " + args
+		if supportsPeerMove(l) {
+			info.MovePeerApply = movePeerCommand(raw, l.Host)
 		}
 		info.Install = InstallCommand(raw)
 		info.Where = "sudo backpack → Setup Kharej → Setup Link"
@@ -142,7 +148,11 @@ func importedSetupLink(l ShareLink) (SetupLinkInfo, error) {
 	if err != nil {
 		return SetupLinkInfo{}, err
 	}
-	return SetupLinkInfo{Name: l.Name, Link: raw, For: "kharej", Kind: l.Kind, Host: l.Host,
+	info := SetupLinkInfo{Name: l.Name, Link: raw, For: "kharej", Kind: l.Kind, Host: l.Host,
 		Pengu: strings.HasPrefix(l.Tr, "pengu-"),
-		Apply: "sudo backpack link apply '" + raw + "'", Install: InstallCommand(raw), Where: "sudo backpack link apply"}, nil
+		Apply: "sudo backpack link apply '" + raw + "'", Install: InstallCommand(raw), Where: "sudo backpack link apply"}
+	if supportsPeerMove(l) {
+		info.MovePeerApply = movePeerCommand(raw, l.Host)
+	}
+	return info, nil
 }

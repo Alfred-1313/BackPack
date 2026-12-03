@@ -56,6 +56,9 @@ export function setupLinkHTML(info) {
     ${kharej ? `
       <div class="sl-h"><b>On ${terminal}, as root</b><small>Backpack already installed</small></div>
       ${line(TERM, info.apply, 'the command')}
+      ${info.movePeerApply ? `<details class="ct-more"><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>Move an existing tunnel</summary>
+        <p>After restoring a backup on a new Iran server, run this command on Kharej. It switches the matching tunnel to the new Iran address and rolls back if the connection fails.${info.movePeerApply.includes("IRAN_SERVER_IP ") ? " Replace IRAN_SERVER_IP with the new server?s IP." : ""}</p>
+        ${line(TERM, info.movePeerApply, 'the tunnel transfer command')}</details>` : ''}
       ${info.install ? `      <details class="ct-more"><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>Install Backpack on ${terminal}</summary>
         <p>Installs Backpack and sets this tunnel up in one go.</p>
         ${line(TERM, info.install, 'the install command')}</details>` : ''}
@@ -82,7 +85,7 @@ export function bindSetupLink(root) {
   root.addEventListener('click', async ev => {
     const b = ev.target.closest('[data-sl-copy]');
     if (!b || !root.contains(b)) return;
-    const ok = await copyText(root.querySelector('#' + b.dataset.slCopy)?.textContent.trim() || '');
+    const ok = await copyText(root.querySelector('#' + b.dataset.slCopy)?.textContent.trim() || '', root);
     flashCopied(b.querySelector('span') || b, ok);
     if (!ok) toast('The browser would not copy it — select the line and copy it by hand.', true);
   });

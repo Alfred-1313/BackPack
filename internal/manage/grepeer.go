@@ -37,8 +37,17 @@ func matchesGREMove(old config.L3Config, n NewDirectTunnel) bool {
 		return false
 	}
 	local, peer := net.ParseIP(hostOnly(n.LocalIP)), net.ParseIP(hostOnly(n.PeerIP))
-	return n.GREKey != 0 && old.GREKey == n.GREKey && local != nil && peer != nil &&
-		local.Equal(net.ParseIP(hostOnly(old.LocalIP))) && peer.Equal(net.ParseIP(hostOnly(old.PeerIP)))
+	if local == nil || peer == nil || !local.Equal(net.ParseIP(hostOnly(old.LocalIP))) ||
+		!peer.Equal(net.ParseIP(hostOnly(old.PeerIP))) {
+		return false
+	}
+	if n.Carrier == l3.CarrierL2TPv3 {
+		return n.L2TPTunnelID != 0 && old.L2TPTunnelID == n.L2TPTunnelID &&
+			n.L2TPPeerTunnelID != 0 && old.L2TPPeerTunnelID == n.L2TPPeerTunnelID &&
+			n.L2TPSessionID != 0 && old.L2TPSessionID == n.L2TPSessionID &&
+			n.L2TPPeerSessionID != 0 && old.L2TPPeerSessionID == n.L2TPPeerSessionID
+	}
+	return n.GREKey != 0 && old.GREKey == n.GREKey
 }
 
 // applyGREPeer reuses a listener for its current endpoint or migrates the named
@@ -66,9 +75,12 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 		return out, err
 	}
 	n.Carrier = carrier
-	existing := greTunnelJoining(carrier, n.PeerAddr, n.GREKey)
+	var existing string
+	if l3.KernelCarrier(carrier) {
+		existing = greTunnelJoining(carrier, n.PeerAddr, n.GREKey)
+	}
 	if movePeer && (n.Name == "" || !fileExists(app.ConfigPath(n.Name))) {
-		return out, fmt.Errorf("no existing GRE tunnel named %q to move; use --name to select the Kharej tunnel", n.Name)
+		return out, fmt.Errorf("no existing routed tunnel named %q to move; use --name to select the Kharej tunnel", n.Name)
 	}
 	if n.Name != "" && fileExists(app.ConfigPath(n.Name)) {
 		cfg, err := LoadTunnelConfig(n.Name)
@@ -77,7 +89,7 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 		}
 		sameEndpoint := cfg.L3.Mode == "listen" && cfg.L3.Carrier == carrier && sameGREEndpoint(cfg.L3.Addr, n.PeerAddr)
 		if movePeer && !matchesGREMove(cfg.L3, n) {
-			return out, fmt.Errorf("cannot move %q: the GRE type, nonzero key and private tunnel addresses must match", n.Name)
+			return out, fmt.Errorf("cannot move %q: the carrier, paired key or session IDs, and private tunnel addresses must match", n.Name)
 		}
 		if movePeer || sameEndpoint {
 			if existing != "" && existing != n.Name {
@@ -116,7 +128,7 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 	old := cfg.L3
 	moving := !sameGREEndpoint(old.Addr, n.PeerAddr)
 	if old.Mode != "listen" || old.Carrier != carrier || movePeer && !matchesGREMove(old, n) || moving && !movePeer {
-		return out, fmt.Errorf("existing tunnel %q is not the matching GRE listener", existing)
+		return out, fmt.Errorf("existing tunnel %q is not the matching routed listener", existing)
 	}
 	if n.Name != "" && n.Name != existing && (n.LocalIP != "" && hostOf(n.LocalIP) != hostOf(old.LocalIP) || n.PeerIP != "" && hostOf(n.PeerIP) != hostOf(old.PeerIP)) {
 		return out, fmt.Errorf("GRE key belongs to %q with different tunnel addresses", existing)
@@ -128,16 +140,16 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 	if n.PeerIP == "" {
 		n.PeerIP = old.PeerIP
 	}
-	desired, err := n.greSpecFor(sideKharej, strings.ToLower(strings.TrimSpace(n.Carrier)), existing)
-	if err != nil {
-		return out, err
-	}
 	// Keep local interface selection, binding, and administrative settings.
 	local := directSpecFrom(existing, old)
 	before := local.Render()
 	if movePeer {
-		local.Addr = desired.Addr
+		local.Addr = n.PeerAddr
 	} else {
+		desired, err := n.greSpecFor(sideKharej, carrier, existing)
+		if err != nil {
+			return out, err
+		}
 		local.LocalIP, local.PeerIP = desired.LocalIP, desired.PeerIP
 		local.Carrier, local.GREKey = desired.Carrier, desired.GREKey
 		local.MTU, local.MSSClamp = desired.MTU, desired.MSSClamp
@@ -160,7 +172,7 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 		}
 		var check func() error
 		if moving {
-			check = func() error { return verifyMovedGREPeer(existing, carrier, desired.Addr) }
+			check = func() error { return verifyMovedGREPeer(existing, carrier, local.Addr) }
 		}
 		if err = tunnelspec.ApplyBodyChecked(existing, body, "GRE peer setup", check); err != nil {
 			return out, err
@@ -170,7 +182,7 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 			return out, err
 		}
 	}
-	return LinkApplied{Name: existing, Service: service, Kind: "direct", Transport: local.Carrier, Active: IsActive(service), Updated: true}, nil
+	return LinkApplied{Name: existing, Service: service, Kind: "direct", Transport: local.Carrier, Active: IsActive(service), Updated: true, Moved: moving}, nil
 }
 
 // Use a live status from the new engine. Metrics on disk can still show the
@@ -199,5 +211,5 @@ func verifyMovedGREPeer(name, carrier, endpoint string) error {
 		case <-tick.C:
 		}
 	}
-	return fmt.Errorf("new Iran peer %s did not answer across the GRE tunnel", endpoint)
+	return fmt.Errorf("new Iran peer %s did not answer across the routed tunnel", endpoint)
 }

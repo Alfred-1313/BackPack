@@ -31,7 +31,7 @@ type LinkApplyOptions struct {
 	// Host is the Iran server's address, for a link made where it could not
 	// be found, or to dial another one.
 	Host string
-	// MovePeer explicitly transfers an existing GRE listener to a new address.
+	// MovePeer explicitly transfers an existing tunnel to a new Iran address.
 	MovePeer bool
 }
 
@@ -54,6 +54,8 @@ type LinkApplied struct {
 	// Updated is a link applied over the tunnel it made before: the Iran side
 	// was edited, and this side was brought back into step with it.
 	Updated bool
+	// Moved is set after the new Iran peer has been verified.
+	Moved bool
 	// Existing means the same configuration was already installed.
 	Existing bool
 }
@@ -136,8 +138,19 @@ func ApplySetupLink(raw string, o LinkApplyOptions) (LinkApplied, error) {
 		return LinkApplied{}, fmt.Errorf("this link was made on a kharej server and is for the Iran side: " +
 			"paste it there, under sudo backpack → Setup from a link")
 	}
-	if o.MovePeer && (link.Kind != "direct" || !l3.KernelCarrier(link.Tr)) {
-		return LinkApplied{}, errors.New("--move-peer requires an Iran GRE setup link")
+	if o.MovePeer {
+		if !supportsPeerMove(link) {
+			return LinkApplied{}, errors.New("this Setup link does not support moving an existing peer")
+		}
+		if link.Kind == "reverse" {
+			return moveReversePeer(link, o)
+		}
+		address, err := newPeerAddress(link.Host, o.Host)
+		if err != nil {
+			return LinkApplied{}, err
+		}
+		link.Host, o.Host = address.String(), address.String()
+		return applyDirectLink(link, o)
 	}
 	if !importedLink(link.Tr) {
 		if existing := tunnelWithToken(link.Tok); existing != "" {
@@ -147,6 +160,9 @@ func ApplySetupLink(raw string, o LinkApplyOptions) (LinkApplied, error) {
 			// brings this end into step. A second tunnel with the same token would
 			// take the connection from the first, so it is never a new one.
 			if link.Kind == "reverse" {
+				if err := rejectReverseAddressChange(link, o, existing); err != nil {
+					return LinkApplied{}, err
+				}
 				return updateReverseFromLink(link, o, existing)
 			}
 			return LinkApplied{}, fmt.Errorf("this link has already been set up here, as tunnel %q — "+
@@ -312,7 +328,7 @@ func applyDirectLink(link ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 		}
 		form.ServerAddr = host
 	}
-	if n := form.ToNewDirectTunnel(); n.isGREPeer() {
+	if n := form.ToNewDirectTunnel(); n.isGREPeer() || o.MovePeer && n.Carrier == l3.CarrierL2TPv3 {
 		done, err := applyGREPeer(n, true, o.MovePeer)
 		done.Peer = n.PeerAddr
 		return done, err

@@ -263,7 +263,7 @@ func (p RebuildPlan) SetupCommand(info SetupLinkInfo) (SetupLinkInfo, error) {
 	}
 	info.Link = rebuildScheme + base64.RawURLEncoding.EncodeToString(payload)
 	info.Apply = "sudo backpack link apply '" + info.Link + "'"
-	info.Install = ""
+	info.Install, info.MovePeerApply = "", ""
 	info.Where = "Peer terminal"
 	info.PanelDirectPeer, info.GRETAPPeer = nil, nil
 	return info, nil

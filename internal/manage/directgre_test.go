@@ -470,6 +470,9 @@ func TestAGRESetupLinkWithNoAddressSaysWhatToAdd(t *testing.T) {
 	if !strings.Contains(info.Apply, "--host "+greHostPlaceholder+" ") {
 		t.Errorf("the kharej's command cannot work without --host: %s", info.Apply)
 	}
+	if info.MovePeerApply != "sudo backpack link apply --move-peer --host "+greHostPlaceholder+" '"+info.Link+"'" {
+		t.Fatal("the transfer command must request the missing Iran address")
+	}
 
 	// With an address found, the link carries it and the command is plain.
 	greLinkHostFor = func(l3Spec) string { return "198.51.100.1" }
@@ -479,5 +482,9 @@ func TestAGRESetupLinkWithNoAddressSaysWhatToAdd(t *testing.T) {
 	}
 	if info.NeedsAddress || info.Host != "198.51.100.1" || strings.Contains(info.Apply, "--host") {
 		t.Errorf("with an address: %+v", info)
+	}
+	if strings.Contains(info.Apply, "--move-peer") ||
+		info.MovePeerApply != "sudo backpack link apply --move-peer '"+info.Link+"'" {
+		t.Fatal("regular setup and explicit transfer must produce separate commands")
 	}
 }
