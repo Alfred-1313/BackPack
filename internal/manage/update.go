@@ -629,7 +629,9 @@ func lockUpdate() (*os.File, error) {
 		return nil, err
 	}
 	return lock, nil
-}// ApplyUpdate installs the latest verified release for both the panel and CLI.
+}
+
+// ApplyUpdate installs the latest verified release for both the panel and CLI.
 // It reports whether the installed binary changed.
 func ApplyUpdate(logf func(string)) (bool, error) {
 	lock, err := lockUpdate()
