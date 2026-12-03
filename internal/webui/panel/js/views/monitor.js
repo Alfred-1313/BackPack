@@ -76,6 +76,7 @@ export function alertsView(ctx) {
 // The installed revision belongs to the project's v2.0.0 distribution.
 // Keep its immutable release tag for downloads, signatures and update requests.
 const pahlaviVersionLabel = version => version === 'r00191506e7c1' ? 'v2.0.0' : version;
+const daggerVersionLabel = version => (version || '').replace(/-free$/, '');
 
 /* ---- health check --------------------------------------------------------
    The API orders engine checks first, followed by system and tunnel diagnostics.
@@ -118,6 +119,7 @@ export function healthView(ctx) {
         const cores = coreInventory(checks);
         const versionLabel = c => {
           const version = c.versionLabel || c.Version || c.version;
+          if ((c.Name || c.name) === 'DaggerConnect') return daggerVersionLabel(version);
           return c.coreUpdateId === 'pahlavi' ? pahlaviVersionLabel(version) : version;
         };
         const repositoryLink = repo => /^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/.test(repo || '')
@@ -243,7 +245,7 @@ function coreDialogConfig(core) {
       releases: api.penguUpdateCheck, coreStatus: api.penguCoreStatus, update: api.penguCoreUpdate,
     },
     dagger: {
-      name: 'DaggerConnect', source: 'Alfred-1313/DaggerConnect',
+      name: 'DaggerConnect', source: 'Alfred-1313/DaggerConnect', versionLabel: daggerVersionLabel,
       restartNote: 'DaggerConnect tunnels use this release the next time they start.',
       releases: api.daggerUpdateCheck, coreStatus: api.daggerCoreStatus, update: api.daggerCoreUpdate,
     },
