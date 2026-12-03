@@ -3,10 +3,10 @@ package webui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/control"
 	"github.com/backpack/backpack/internal/daggerconnect"
@@ -20,21 +20,25 @@ import (
 )
 
 type releaseCoreCheck struct {
-	Installed    string `json:"installed"`
-	Latest       string `json:"latest"`
-	Asset        string `json:"asset"`
-	NeedsInstall bool   `json:"needsInstall,omitempty"`
-	Command      string `json:"command,omitempty"`
+	Installed           string   `json:"installed"`
+	Latest              string   `json:"latest"`
+	Asset               string   `json:"asset"`
+	NeedsInstall        bool     `json:"needsInstall,omitempty"`
+	Command             string   `json:"command,omitempty"`
+	Versions            []string `json:"versions,omitempty"`
+	VersionsUnavailable bool     `json:"versionsUnavailable,omitempty"`
 }
 
 type releaseCore struct {
-	name           string
-	repo           string
-	jobKind        string
-	check          func(context.Context) (releaseCoreCheck, error)
-	command        func(string) string
-	install        func(context.Context, string) error
-	installTimeout time.Duration
+	name             string
+	repo             string
+	jobKind          string
+	check            func(context.Context) (releaseCoreCheck, error)
+	command          func(string) string
+	pinnedVersion    string
+	install          func(context.Context, string) error
+	installWithSteps func(context.Context, string, func(string)) error
+	installTimeout   time.Duration
 }
 
 var omniCore = releaseCore{
@@ -209,22 +213,22 @@ func serveReleaseCoreCheck(w http.ResponseWriter, r *http.Request, core releaseC
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	if check.Installed == check.Latest && !check.NeedsInstall {
+	if core.command != nil && check.Installed == check.Latest && !check.NeedsInstall {
 		check.Command = core.command(check.Latest)
+	}
+	if core.pinnedVersion == "" {
+		check.Versions, err = core.availableVersions(ctx, check)
+		check.VersionsUnavailable = err != nil
 	}
 	writeJSON(w, check)
 }
 
 func (core releaseCore) writeJob(w http.ResponseWriter, job control.Job) {
 	command := ""
-	if job.State == control.Succeeded {
+	if core.command != nil && job.State == control.Succeeded {
 		command = core.command(job.Target)
 	}
-	writeJSON(w, map[string]any{
-		"id": job.ID, "target": job.Target, "step": job.Step, "error": job.Err,
-		"running": job.State == control.Running, "succeeded": job.State == control.Succeeded,
-		"command": command,
-	})
+	writeCoreJob(w, job, command)
 }
 
 func (s *server) serveReleaseCore(w http.ResponseWriter, r *http.Request, core releaseCore) {
@@ -251,7 +255,7 @@ func (s *server) serveReleaseCore(w http.ResponseWriter, r *http.Request, core r
 		var req struct {
 			Version string `json:"version"`
 		}
-		if err := decodeJSON(w, r, &req); err != nil || core.command(req.Version) == "" {
+		if err := decodeJSON(w, r, &req); err != nil || !core.allowsVersion(req.Version) {
 			http.Error(w, "invalid "+core.name+" release tag", http.StatusBadRequest)
 			return
 		}
@@ -262,15 +266,11 @@ func (s *server) serveReleaseCore(w http.ResponseWriter, r *http.Request, core r
 			}
 			ctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
-			p.Step("Checking %s releases…", core.repo)
-			check, err := core.check(ctx)
-			if err != nil {
-				return nil, err
+			ctx = assetfetch.WithProgress(ctx, p.Download)
+			p.Step("Preparing %s %s from %s", core.name, req.Version, core.repo)
+			if core.installWithSteps != nil {
+				return nil, core.installWithSteps(ctx, req.Version, func(step string) { p.Step("%s", step) })
 			}
-			if check.Latest != req.Version {
-				return nil, fmt.Errorf("the latest %s release is now %s; check again before updating", core.name, check.Latest)
-			}
-			p.Step("Downloading and verifying %s…", check.Asset)
 			return nil, core.install(ctx, req.Version)
 		})
 		var busy control.ErrBusy
@@ -287,4 +287,11 @@ func (s *server) serveReleaseCore(w http.ResponseWriter, r *http.Request, core r
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (core releaseCore) allowsVersion(tag string) bool {
+	if core.command != nil {
+		return core.command(tag) != ""
+	}
+	return tag != "" && tag == core.pinnedVersion
 }

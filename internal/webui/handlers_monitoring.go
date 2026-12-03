@@ -22,8 +22,10 @@ import (
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/tunhist"
+	"github.com/backpack/backpack/internal/tunnel/naive"
 	"github.com/backpack/backpack/internal/udppadder"
 	"github.com/backpack/backpack/internal/waterwall"
+	"github.com/backpack/backpack/internal/xraycore"
 )
 
 // The read-only monitoring endpoints: health checks, alert history and the
@@ -42,6 +44,7 @@ type healthRow struct {
 	CoreUpdate       bool   `json:"coreUpdate,omitempty"`
 	CoreCheckUpdate  bool   `json:"coreCheckUpdate,omitempty"`
 	CoreUpdateID     string `json:"coreUpdateId,omitempty"`
+	Installed        *bool  `json:"installed,omitempty"`
 }
 
 // handleHealth runs the full diagnostic pass when the Health modal opens.
@@ -54,8 +57,15 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	engines := relayEngineChecks(r.Context())
 	if who, ok := s.identify(r); ok && who.Scope >= ScopeAdmin {
 		for i := range engines {
-			engines[i].CoreUpdate = engines[i].Name == "Xray"
-			engines[i].CoreCheckUpdate = engines[i].Name == waterwall.Label && waterwall.UpdatesSupported()
+			if engines[i].Name == "Xray" && xraycore.UpdatesSupported() {
+				engines[i].CoreUpdate, engines[i].CoreUpdateID = true, "xray"
+			}
+			if engines[i].Name == "NaiveProxy" && naive.InstallationSupported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "naive"
+			}
+			if engines[i].Name == waterwall.Label && waterwall.UpdatesSupported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "waterwall"
+			}
 			if engines[i].Name == "BackPack" {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "backpack"
 			}
@@ -85,10 +95,10 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			if engines[i].Name == easytier.Label && easytier.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "easy-mesh"
 			}
-			if engines[i].Name == paqetcore.Label {
+			if engines[i].Name == paqetcore.Label && paqetcore.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "paqet"
 			}
-			if engines[i].Name == pahlavi.Label {
+			if engines[i].Name == pahlavi.Label && pahlavi.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "pahlavi"
 			}
 			if engines[i].Name == udppadder.Label && udppadder.UpdatesSupported() {
@@ -106,9 +116,11 @@ func relayEngineChecks(parent context.Context) []healthRow {
 	engines := manage.EngineChecks(parent)
 	checks := make([]healthRow, 0, len(engines))
 	for _, engine := range engines {
+		installed := engine.Installed()
 		checks = append(checks, healthRow{
 			Group: engine.Group, Name: engine.Name, Level: engine.Level,
 			Detail: engine.Detail, Version: engine.Version, GitHubRepository: engine.GitHubRepository,
+			Installed: &installed,
 		})
 	}
 	return checks

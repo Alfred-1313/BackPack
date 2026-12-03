@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/assetfetch"
 )
 
 const Repository = "Alfred-1313/WaterWall"
@@ -65,7 +65,7 @@ func CheckUpdate(ctx context.Context) (UpdateCheck, error) {
 		return UpdateCheck{}, fmt.Errorf("could not find a regular WaterWall release in %s", Repository)
 	}
 	installed, fromRepository := InstalledVersionSource(true)
-	return UpdateCheck{installed, tag, compatible.name + ".zip", !fromRepository}, nil
+	return UpdateCheck{installed, tag, compatible.name + ".zip", !fromRepository || !Protocol17Installed()}, nil
 }
 
 func validUpdateTag(tag string) bool {
@@ -133,6 +133,9 @@ func InstallUpdate(ctx context.Context, tag string, iran bool, step func(string)
 	installMu.Lock()
 	defer installMu.Unlock()
 	b := selectedBuild(iran, DefaultProtocol)
+	if err := ensureProtocol17(ctx, step); err != nil {
+		return "", err
+	}
 	return b.name + ".zip", installRepositoryBuild(ctx, b, tag, step)
 }
 
@@ -153,7 +156,11 @@ func InstallLatest(ctx context.Context, step func(string)) error {
 			return err
 		}
 	}
-	if _, err := protocol17.verified(); err == nil {
+	return ensureProtocol17(ctx, step)
+}
+
+func ensureProtocol17(ctx context.Context, step func(string)) error {
+	if Protocol17Installed() {
 		return nil
 	}
 	return installRepositoryBuild(ctx, protocol17, Protocol17Version, step)

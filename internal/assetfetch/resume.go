@@ -19,9 +19,17 @@ func Do(client *http.Client, req *http.Request, limit int64) (*http.Response, er
 	dir := os.Getenv("BP_INSTALL_DOWNLOAD_DIR")
 	path := req.URL.Path
 	name := filepath.Base(path)
-	if dir == "" || !strings.Contains(path, "/releases/download/") ||
-		strings.HasPrefix(name, "SHA256SUMS") || strings.HasSuffix(name, ".dgst") || strings.HasSuffix(name, ".sig") {
+	if req.Method != http.MethodGet || !strings.Contains(path, "/releases/download/") ||
+		strings.HasPrefix(name, "SHA256SUMS") || strings.HasSuffix(name, ".dgst") || strings.HasSuffix(name, ".sig") ||
+		strings.HasSuffix(name, ".sha256") || strings.HasSuffix(name, ".sha256sum") {
 		return client.Do(req)
+	}
+	if dir == "" {
+		resp, err := client.Do(req)
+		if err == nil && resp.StatusCode == http.StatusOK {
+			observeProgress(req, resp, name)
+		}
+		return resp, err
 	}
 	info, err := os.Lstat(dir)
 	if err != nil || !filepath.IsAbs(dir) || !info.IsDir() || info.Mode().Perm() != 0700 {

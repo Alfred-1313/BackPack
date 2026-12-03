@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strconv"
 	"time"
+
+	"github.com/backpack/backpack/internal/assetfetch"
 )
 
 // Keep the client release identical to install.sh's verified optional helper.
@@ -20,6 +22,10 @@ const ClientVersion = "v154.0.8037.49-5"
 const clientRoot = "/usr/local/lib/backpack/helpers/naive"
 
 func ClientPath() string { return filepath.Join(clientRoot, ClientVersion+"-"+runtime.GOARCH, "naive") }
+
+func InstallationSupported() bool {
+	return runtime.GOOS == "linux" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64")
+}
 
 func clientPin(arch string) (assetArch, digest string, err error) {
 	switch arch {
@@ -62,6 +68,7 @@ func installClient(ctx context.Context, root, arch string) error {
 	}
 	defer os.RemoveAll(stage)
 	stem := "naiveproxy-" + ClientVersion + "-linux-" + assetArch
+	const limit = 128 << 20
 	url := "https://github.com/klzgrad/naiveproxy/releases/download/" + ClientVersion + "/" + stem + ".tar.xz"
 	client := &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) <= 5 && req.URL.Scheme == "https" && req.URL.User == nil {
@@ -78,7 +85,7 @@ func installClient(ctx context.Context, root, arch string) error {
 			return nil, err
 		}
 		req.Header.Set("Cache-Control", "no-cache")
-		return client.Do(req)
+		return assetfetch.Do(client, req, limit)
 	}
 	res, err := fetch(url)
 	if err != nil {
@@ -101,8 +108,8 @@ func installClient(ctx context.Context, root, arch string) error {
 		return err
 	}
 	hash := sha256.New()
-	const limit = 128 << 20
 	n, copyErr := io.Copy(io.MultiWriter(f, hash), io.LimitReader(res.Body, limit+1))
+	res.Body.Close()
 	closeErr := f.Close()
 	if copyErr != nil {
 		return copyErr

@@ -5,13 +5,13 @@
  */
 
 import { $$, copyText, esc, flashCopied } from '../lib/dom.js';
-import { ago } from '../lib/format.js';
+import { ago, bytes } from '../lib/format.js';
 import * as api from '../api.js';
 import * as store from '../store.js';
 import { openScreen } from '../ui/screen.js';
 import { oops, toast } from '../ui/toast.js';
 import { svg } from '../lib/icons.js';
-import { coreInventory } from '../lib/core-availability.js';
+import { coreInstalled, coreInventory } from '../lib/core-availability.js';
 
 /* ---- alerts -------------------------------------------------------------- */
 const clock = d => d.toTimeString().slice(0, 5);
@@ -91,8 +91,10 @@ export function healthView(ctx) {
       /* The whole read-and-render, so "Run again" can do exactly what opening
          the screen does — rather than reopening the screen, which fights the
          dialog's own lifecycle and left it closing itself. */
-      const load = async () => {
-        body.innerHTML = `<div class="hcrun">Running the checks…</div>`;
+      const load = async (preserveScroll = false) => {
+        if (!root.isConnected) return;
+        const scroll = preserveScroll ? body.scrollTop : 0;
+        if (!preserveScroll) body.innerHTML = `<div class="hcrun">Running the checks…</div>`;
 
         let checks;
         try { checks = await api.health(); } catch (e) { return oops(e); }
@@ -142,18 +144,18 @@ export function healthView(ctx) {
                     <span>${esc(c.Detail || c.detail || '')}${repositoryLink(c.githubRepository)}</span>
                     ${(c.Fix || c.fix) ? `<i class="hcfix">${esc(c.Fix || c.fix)}</i>` : ''}
                   </div>
-                  ${c.coreUpdate ? `<button type="button" class="bt hcupdate" data-core="${esc(c.coreUpdateId || 'xray')}" data-version="${esc(c.version || '')}">Update core</button>` : ''}
                   ${c.coreUpdateId === 'backpack' ? `<a class="bt hcupdate" href="#/maintenance?from=health">Check update</a>`
-                    : c.coreCheckUpdate ? `<button type="button" class="bt hcupdate" data-core="${esc(c.coreUpdateId || 'waterwall')}">Check update</button>` : ''}
+                    : (c.coreUpdate || c.coreCheckUpdate) && c.coreUpdateId ? `<button type="button"
+                        class="bt hcupdate ${coreInstalled(c) ? '' : 'hcdownload'}"
+                        data-core="${esc(c.coreUpdateId)}" data-version="${esc(c.version || '')}"
+                        data-installed="${coreInstalled(c)}">${coreInstalled(c) ? 'Check update' : 'Download'}</button>` : ''}
                 </div>`).join('')}
             </div>`).join('');
-        for (const core of ['xray', 'sing-box']) {
-          body.querySelector('[data-core="' + core + '"]')?.addEventListener('click', ev => {
-            selectableCoreDialog(core, ev.currentTarget.dataset.version, load);
-          });
-        }
-        for (const core of ['waterwall', 'omni', 'dagger', 'backhaul', 'pengu', 'udp-padder', 'easy-mesh', 'matrix', 'gost-2', 'gost-3', 'pahlavi', 'paqet']) {
-          body.querySelector(`[data-core="${core}"]`)?.addEventListener('click', () => releaseCoreDialog(load, core));
+        body.scrollTop = scroll;
+        for (const button of body.querySelectorAll('[data-core]')) {
+          button.addEventListener('click', () => coreDialog(button.dataset.core, {
+            version: button.dataset.version, installed: button.dataset.installed === 'true',
+          }, () => load(true)));
         }
         /* The footer counted the preview's own example run. */
         const foot = root.querySelector('.df .note');
@@ -176,150 +178,7 @@ export function healthView(ctx) {
   }).catch(oops);
 }
 
-function selectableCoreDialog(core, current, reload) {
-  const { name, example, releases, coreStatus, update } = {
-    xray: {
-      name: 'Xray', example: '26.7.28',
-      releases: api.xrayReleases, coreStatus: api.xrayCoreStatus, update: api.xrayCoreUpdate,
-    },
-    'sing-box': {
-      name: 'sing-box', example: '1.14.2',
-      releases: api.singBoxReleases, coreStatus: api.singBoxCoreStatus, update: api.singBoxCoreUpdate,
-    },
-  }[core];
-  const dialog = document.createElement('dialog');
-  dialog.className = 'dlg xray-core core-update';
-  dialog.setAttribute('aria-labelledby', 'xray-core-title');
-  dialog.innerHTML = `
-    <form>
-      <div class="dh">
-        <div class="ttl">
-          <strong id="xray-core-title">Update ${name} core</strong>
-          <small>${current ? `Installed on this server · ${esc(current)}` : 'Installed version unavailable'}</small>
-        </div>
-        <button class="x" type="button" aria-label="Close">${svg('close')}</button>
-      </div>
-      <div class="panes pane">
-        <div class="f">
-          <label for="xray-release">Latest releases</label>
-          <select id="xray-release" class="sel" disabled aria-describedby="xray-release-note">
-            <option value="">Select a version</option>
-          </select>
-          <div class="hint" id="xray-release-note" aria-live="polite">Loading official releases…</div>
-        </div>
-        <div class="f">
-          <label for="xray-custom">Custom version</label>
-          <input id="xray-custom" type="text" placeholder="e.g. ${example}" maxlength="64"
-            spellcheck="false" autocomplete="off" aria-describedby="xray-custom-note">
-          <div class="hint" id="xray-custom-note">A custom version takes priority over the selected release.</div>
-        </div>
-        <p class="xr-note">Running tunnels will use the new core the next time they start.</p>
-        <p class="xr-status" role="status" aria-live="polite"></p>
-        <div class="f waterwall-command" hidden>
-          <label for="selectable-core-kharej">Run on Kharej</label>
-          <div class="waterwall-copy">
-            <input id="selectable-core-kharej" type="text" readonly>
-            <button class="bt" type="button">Copy</button>
-          </div>
-        </div>
-      </div>
-      <div class="df">
-        <span class="sp"></span>
-        <button type="button" class="bt xr-dismiss">Cancel</button>
-        <button type="submit" class="bt primary" disabled>Update core</button>
-      </div>
-    </form>`;
-
-  const select = dialog.querySelector('select');
-  const custom = dialog.querySelector('#xray-custom');
-  const command = dialog.querySelector('.waterwall-command');
-  const commandInput = command.querySelector('input');
-  const copy = command.querySelector('button');
-  const submit = dialog.querySelector('[type="submit"]');
-  const dismiss = dialog.querySelector('.xr-dismiss');
-  const status = dialog.querySelector('.xr-status');
-  const releaseNote = dialog.querySelector('#xray-release-note');
-  let running = false;
-  let loaded = false;
-  const chosen = () => custom.value.trim() || select.value;
-  const controls = () => {
-    select.disabled = running || !loaded;
-    custom.disabled = running;
-    submit.disabled = running || !chosen();
-    dismiss.textContent = running || !command.hidden ? 'Close' : 'Cancel';
-  };
-  const showStatus = (message, error = false) => {
-    status.textContent = message;
-    status.classList.toggle('error', error);
-  };
-  const watch = async job => {
-    while (dialog.open && job.running) {
-      showStatus(job.step || `Preparing ${job.target}…`);
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      if (!dialog.open) return;
-      job = await coreStatus(job.id);
-    }
-    if (!dialog.open) return;
-    if (!job.succeeded) throw new Error(job.error || ('The ' + name + ' update was interrupted.'));
-    if (job.command) {
-      commandInput.value = job.command;
-      command.hidden = false;
-      showStatus(name + ' ' + job.target + ' installed');
-    } else {
-      dialog.close();
-    }
-    toast(name + ' ' + job.target + ' installed');
-    await reload();
-  };
-  const run = async start => {
-    running = true;
-    controls();
-    try {
-      const job = await start();
-      if (job && dialog.open) await watch(job);
-    } catch (e) {
-      showStatus(e.message, true);
-    } finally {
-      running = false;
-      controls();
-    }
-  };
-  select.addEventListener('change', controls);
-  custom.addEventListener('input', controls);
-  dialog.querySelector('form').addEventListener('submit', event => {
-    event.preventDefault();
-    const version = chosen();
-    if (running || !version) return;
-    showStatus(`Starting update to ${version}…`);
-    command.hidden = true;
-    run(() => update(version));
-  });
-  copy.addEventListener('click', async () => {
-    if (await copyText(commandInput.value, dialog)) flashCopied(copy);
-  });
-  dismiss.addEventListener('click', () => dialog.close());
-  dialog.querySelector('.dh button').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('keydown', event => {
-    if (event.key === 'Escape') event.stopPropagation();
-  });
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
-  document.body.append(dialog);
-  dialog.showModal();
-  run(() => coreStatus());
-  releases().then(releases => {
-    for (const release of releases) {
-      select.add(new Option(release.tag + (release.prerelease ? ' (pre-release)' : ''), release.tag));
-    }
-    loaded = releases.length > 0;
-    releaseNote.textContent = loaded ? '' : 'No releases for this server.';
-    controls();
-  }).catch(e => {
-    releaseNote.textContent = 'Could not load releases. You can enter a version manually.';
-    releaseNote.title = e.message;
-  });
-}
-
-function releaseCoreDialog(reload, core) {
+function coreDialogConfig(core) {
   const gostDialog = major => {
     const id = 'gost-' + major;
     return {
@@ -330,7 +189,20 @@ function releaseCoreDialog(reload, core) {
       update: version => api.gostCoreUpdate(id, version),
     };
   };
-  const { name, source, restartNote, platform = 'Linux amd64', releases, coreStatus, update, versionLabel = version => version } = {
+  return {
+    xray: {
+      name: 'Xray', source: 'XTLS/Xray-core', example: '26.7.28',
+      releases: api.xrayReleases, coreStatus: api.xrayCoreStatus, update: api.xrayCoreUpdate,
+    },
+    'sing-box': {
+      name: 'sing-box', source: 'SagerNet/sing-box', example: '1.14.2', platform: 'Linux amd64 / arm64',
+      releases: api.singBoxReleases, coreStatus: api.singBoxCoreStatus, update: api.singBoxCoreUpdate,
+    },
+    naive: {
+      name: 'NaiveProxy', source: 'klzgrad/naiveproxy', pinned: true,
+      restartNote: 'This BackPack build uses a pinned NaiveProxy release.',
+      releases: api.naiveUpdateCheck, coreStatus: api.naiveCoreStatus, update: api.naiveCoreUpdate,
+    },
     'gost-2': gostDialog(2),
     'gost-3': gostDialog(3),
     waterwall: {
@@ -376,131 +248,245 @@ function releaseCoreDialog(reload, core) {
       releases: api.daggerUpdateCheck, coreStatus: api.daggerCoreStatus, update: api.daggerCoreUpdate,
     },
   }[core];
+}
+
+function coreDialog(core, inventory, reload) {
+  const config = coreDialogConfig(core);
+  if (!config) return;
+  const { name, source, restartNote, platform = 'Linux amd64', releases, coreStatus, update,
+    example, pinned, versionLabel = version => version } = config;
   const dialog = document.createElement('dialog');
-  dialog.className = 'dlg waterwall-core core-update';
-  dialog.setAttribute('aria-labelledby', 'waterwall-core-title');
+  dialog.className = 'dlg core-update';
+  dialog.setAttribute('aria-labelledby', 'core-update-title');
   dialog.innerHTML = `
     <form>
       <div class="dh">
-        <div class="ttl"><strong id="waterwall-core-title">${name} core update</strong></div>
+        <div class="ttl">
+          <strong id="core-update-title">${esc(name)}</strong>
+          <small>${esc(source)}</small>
+        </div>
         <button class="x" type="button" aria-label="Close dialog">${svg('close')}</button>
       </div>
-      <div class="panes pane">
-        <p class="xr-note waterwall-versions" hidden></p>
-        <p class="xr-status" role="status">Checking ${source} releases…</p>
-        <p class="xr-note waterwall-restart" hidden>${restartNote}</p>
-        <div class="f waterwall-command" hidden>
-          <label for="waterwall-kharej-update">Run on Kharej · ${platform}</label>
-          <div class="waterwall-copy">
-            <input id="waterwall-kharej-update" type="text" readonly>
+      <div class="panes pane core-update-body">
+        <div class="core-release-versions">
+          <div><span>Installed on Iran</span><b data-installed-version></b></div>
+          <div><span>${pinned ? 'Supported release' : 'Latest release'}</span><b data-latest-version></b></div>
+        </div>
+        <fieldset class="core-release-picker" disabled hidden>
+          <div class="core-release-choice" role="group" aria-label="Release selection">
+            <button class="bt" type="button" aria-pressed="true">Latest</button>
+            <button class="bt" type="button" aria-pressed="false">Choose version</button>
+          </div>
+          <div class="f core-release-other" hidden>
+            <label for="core-release-select">Available releases</label>
+            <select id="core-release-select" class="sel"></select>
+            <p class="xr-note core-release-note"></p>
+            ${example ? `<label for="core-release-custom">Custom version</label>
+              <input id="core-release-custom" type="text" placeholder="${esc(example)}" autocomplete="off">` : ''}
+          </div>
+        </fieldset>
+        <div class="core-download-progress" hidden>
+          <div class="core-download-caption"><span></span><b></b></div>
+          <progress max="100" aria-label="Core download progress"></progress>
+          <small></small>
+        </div>
+        <p class="xr-status" role="status"></p>
+        ${restartNote ? `<p class="xr-note">${esc(restartNote)}</p>` : ''}
+        <div class="f core-peer" hidden>
+          <label for="core-update-peer">Run on Kharej · ${esc(platform)}</label>
+          <div class="core-peer-copy">
+            <input id="core-update-peer" type="text" readonly>
             <button class="bt" type="button">Copy</button>
           </div>
         </div>
       </div>
       <div class="df">
         <span class="sp"></span>
-        <button class="bt waterwall-dismiss" type="button">Close</button>
-        <button class="bt primary" type="submit" hidden>Update core</button>
+        <button class="bt core-dismiss" type="button">Close</button>
+        <button class="bt primary" type="submit" hidden></button>
       </div>
     </form>`;
 
-  const versions = dialog.querySelector('.waterwall-versions');
+  const installed = dialog.querySelector('[data-installed-version]');
+  const latest = dialog.querySelector('[data-latest-version]');
+  const picker = dialog.querySelector('.core-release-picker');
+  const [latestButton, chooseButton] = picker.querySelectorAll('button');
+  const other = dialog.querySelector('.core-release-other');
+  const select = other.querySelector('select');
+  const custom = other.querySelector('input');
+  const note = other.querySelector('.core-release-note');
+  const progress = dialog.querySelector('.core-download-progress');
+  const bar = progress.querySelector('progress');
+  const file = progress.querySelector('span');
+  const percent = progress.querySelector('b');
+  const amount = progress.querySelector('small');
   const status = dialog.querySelector('.xr-status');
-  const restart = dialog.querySelector('.waterwall-restart');
-  const command = dialog.querySelector('.waterwall-command');
-  const input = command.querySelector('input');
+  const peer = dialog.querySelector('.core-peer');
+  const input = peer.querySelector('input');
+  const copy = peer.querySelector('button');
   const submit = dialog.querySelector('[type="submit"]');
-  const dismiss = dialog.querySelector('.waterwall-dismiss');
-  let confirmedVersion = '';
+  let state = { installed: inventory.version, latest: '' };
+  let hasCore = inventory.installed;
+  let ready = false;
+  let busy = false;
+  let selecting = false;
 
   function showStatus(message, error = false) {
     status.textContent = message;
     status.classList.toggle('error', error);
   }
 
-  function showCommand(value) {
-    input.value = value;
-    command.hidden = !value;
+  function showCommand(command) {
+    input.value = command || '';
+    peer.hidden = !command;
+  }
+
+  const chosen = () => selecting ? custom?.value.trim() || select.value : state.latest;
+  const normalize = version => example && version ? version.replace(/^v?/, 'v') : version;
+  const needsInstall = () => chosen() && (!hasCore || state.needsInstall || normalize(chosen()) !== state.installed);
+
+  function render() {
+    installed.textContent = versionLabel(state.installed) || (hasCore ? 'Version unavailable' : 'Missing');
+    latest.textContent = versionLabel(state.latest) || '—';
+    picker.hidden = !ready || !!pinned;
+    picker.disabled = busy;
+    latestButton.setAttribute('aria-pressed', String(!selecting));
+    chooseButton.setAttribute('aria-pressed', String(selecting));
+    other.hidden = !selecting;
+    submit.hidden = !ready || busy || !needsInstall();
+    submit.textContent = !hasCore ? 'Download' : state.needsInstall && chosen() === state.installed ? 'Install core'
+      : chosen() === state.latest ? 'Update core' : 'Install version';
+  }
+
+  function choose(otherRelease) {
+    selecting = otherRelease;
+    progress.hidden = true;
+    showStatus(!needsInstall() && chosen() ? `${name} is up to date.` : '');
+    showCommand(!needsInstall() && chosen() === state.installed ? state.command : '');
+    render();
+  }
+
+  function showDownload(download, complete = false) {
+    progress.hidden = false;
+    const received = download?.received || 0;
+    const total = download?.total || 0;
+    if (complete || total > 0) {
+      bar.value = complete ? 100 : Math.min(100, received / total * 100);
+      percent.textContent = `${Math.floor(bar.value)}%`;
+    } else {
+      bar.removeAttribute('value');
+      percent.textContent = '';
+    }
+    file.textContent = complete ? 'Installed' : download?.asset || 'Preparing installation';
+    amount.textContent = download ? bytes(received) + (total > 0 ? ' / ' + bytes(total) : '') : '';
   }
 
   async function watch(job) {
-    submit.hidden = true;
-    dismiss.textContent = 'Close';
-    while (dialog.open && job.running) {
-      showStatus(job.step || `Preparing ${name} ${versionLabel(job.target)}…`);
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      if (!dialog.open) return;
+    while (job.running) {
+      if (dialog.open) {
+        showDownload(job.download);
+        showStatus(job.download ? 'Downloading release' : job.step || 'Preparing release…');
+      }
+      await new Promise(resolve => setTimeout(resolve, 850));
       job = await coreStatus(job.id);
     }
-    if (!dialog.open) return;
-    if (!job.succeeded) throw new Error(job.error || `The ${name} update was interrupted.`);
-    versions.textContent = `Installed on Iran · ${versionLabel(job.target)}`;
-    versions.hidden = restart.hidden = false;
+    if (!job.succeeded) throw new Error(job.error || `The ${name} installation was interrupted.`);
+    state = { ...state, installed: job.target, needsInstall: false, command: job.command };
+    hasCore = true;
+    showDownload(null, true);
     showStatus(`${name} ${versionLabel(job.target)} installed on Iran.`);
     showCommand(job.command);
-    reload().catch(oops);
+    await reload();
   }
 
-  async function check() {
+  async function run(task) {
+    busy = true;
+    render();
     try {
-      const job = await coreStatus();
-      if (!dialog.open) return;
-      if (job) {
-        await watch(job);
-        return;
-      }
-      const result = await releases();
-      if (!dialog.open) return;
-      versions.textContent = `Installed on Iran · ${versionLabel(result.installed) || 'Missing'} · Latest · ${versionLabel(result.latest)}`;
-      versions.hidden = false;
-      if (result.installed === result.latest && !result.needsInstall) {
-        showStatus(`${name} is up to date.`);
-        showCommand(result.command);
-        return;
-      }
-      confirmedVersion = result.latest;
-      submit.textContent = result.needsInstall ? 'Install core' : 'Update core';
-      showStatus(`Install ${result.asset} for ${versionLabel(result.latest)} on Iran?`);
-      restart.hidden = submit.hidden = false;
-      dismiss.textContent = 'Cancel';
+      await task();
     } catch (e) {
-      showStatus(e.message, true);
-    }
-  }
-
-  dialog.querySelector('form').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!confirmedVersion || submit.disabled || submit.hidden) return;
-    submit.disabled = true;
-    showStatus(`Starting update to ${versionLabel(confirmedVersion)}…`);
-    try {
-      await watch(await update(confirmedVersion));
-    } catch (e) {
-      showStatus(e.message, true);
-      submit.hidden = false;
-      dismiss.textContent = 'Cancel';
+      progress.hidden = true;
+      if (dialog.open) showStatus(e.message.trim(), true);
     } finally {
-      submit.disabled = false;
+      busy = false;
+      render();
     }
+  }
+
+  async function fetchVersions() {
+    showStatus('Checking releases…');
+    let result;
+    try {
+      result = await releases();
+    } catch (e) {
+      if (!example) throw e;
+      result = { latest: '', versions: [], versionsUnavailable: true };
+    }
+    if (Array.isArray(result)) {
+      const stable = result.find(release => !release.prerelease);
+      result = { latest: stable?.tag || '', versions: result };
+    }
+    state = { ...state, ...result };
+    hasCore ||= !!state.installed;
+    const versions = new Map();
+    if (state.latest) versions.set(state.latest, state.latest);
+    for (const release of state.versions || []) {
+      const tag = typeof release === 'string' ? release : release.tag;
+      versions.set(tag, versionLabel(tag) + (release.prerelease ? ' (pre-release)' : ''));
+    }
+    for (const [tag, label] of versions) select.add(new Option(label, tag));
+    select.disabled = !versions.size;
+    note.textContent = state.versionsUnavailable
+      ? (example ? 'Release list unavailable. Enter a custom version.' : 'Could not load other releases from GitHub.')
+      : example ? 'A custom version overrides the selection.' : '';
+    ready = !!state.latest || !!versions.size || !!example;
+    choose(!state.latest);
+    if (!ready) showStatus('No compatible releases found.', true);
+  }
+
+  latestButton.addEventListener('click', () => choose(false));
+  chooseButton.addEventListener('click', () => choose(true));
+  select.addEventListener('change', () => choose(true));
+  custom?.addEventListener('input', () => choose(true));
+  dialog.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (busy || !ready || !needsInstall()) return;
+    const version = chosen();
+    showCommand('');
+    showDownload();
+    showStatus(`Preparing ${versionLabel(version)}…`);
+    run(async () => {
+      let job;
+      try {
+        job = await update(version);
+      } catch (e) {
+        if (e.status !== 409) throw e;
+        job = await coreStatus();
+        if (!job) throw e;
+      }
+      await watch(job);
+    });
   });
-  const copy = command.querySelector('button');
   copy.addEventListener('click', async () => {
     const copied = await copyText(input.value, dialog);
     flashCopied(copy, copied);
-    if (copied) {
-      copy.focus({ preventScroll: true });
-    } else {
+    if (!copied) {
       input.focus();
       input.select();
     }
   });
-  dismiss.addEventListener('click', () => dialog.close());
-  dialog.querySelector('.dh button').addEventListener('click', () => dialog.close());
+  dialog.querySelectorAll('.dh button, .core-dismiss').forEach(button =>
+    button.addEventListener('click', () => dialog.close()));
   dialog.addEventListener('keydown', event => {
     if (event.key === 'Escape') event.stopPropagation();
   });
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
-  check();
+  run(async () => {
+    showStatus('Checking installation status…');
+    const job = await coreStatus();
+    if (job) await watch(job);
+    else await fetchVersions();
+  });
 }

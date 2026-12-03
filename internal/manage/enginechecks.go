@@ -28,10 +28,14 @@ type EngineCheck struct {
 	Group, Name, Level, Detail, Version, GitHubRepository string
 }
 
+func (check EngineCheck) Installed() bool {
+	return check.Level == "ok" || (check.Level == "warn" && check.Version != "")
+}
+
 func CoreAvailability(ctx context.Context) map[string]bool {
 	cores := make(map[string]bool)
 	for _, check := range EngineChecks(ctx) {
-		cores[check.Name] = check.Level == "ok" || (check.Level == "warn" && check.Version != "")
+		cores[check.Name] = check.Installed()
 	}
 	return cores
 }
@@ -60,12 +64,7 @@ func EngineChecks(parent context.Context) []EngineCheck {
 			water.Detail = "Installed from " + waterwall.Repository
 		}
 	}
-	if waterwall.Protocol17Installed() {
-		if water.Level == "fail" {
-			water.Level = "warn"
-		}
-	} else if water.Level == "ok" {
-		water.Level = "warn"
+	if water.Installed() && !waterwall.Protocol17Installed() {
 		water.Detail += ". Protocol 17 helper not installed."
 	}
 	checks = append(checks, water)
@@ -121,55 +120,49 @@ func EngineChecks(parent context.Context) []EngineCheck {
 	}
 	checks = append(checks, easy)
 
-	helpers := []struct {
-		name string
-		tool string
+	probes := []struct {
+		name, missing string
+		read          func(context.Context) (string, string, error)
 	}{
-		{"Xray", "xray"},
-		{"NaiveProxy", "naive"},
+		{matrix.Label, "Not installed", matrix.InstalledVersion},
+		{singboxcore.Label, "Not installed", singboxcore.InstalledVersion},
+		{gostcore.V3.Label(), "Not installed", gostcore.V3.InstalledVersion},
+		{gostcore.V2.Label(), "Not installed", gostcore.V2.InstalledVersion},
+		{"Xray", "Configured helper not installed", executableCoreProbe("xray")},
+		{"NaiveProxy", "Configured helper not installed", executableCoreProbe("naive")},
 	}
-	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
-	defer cancel()
-	tinc := EngineCheck{Group: group, Name: matrix.Label, Level: "fail", Detail: "Not installed"}
-	if version, source, err := matrix.InstalledVersion(ctx); err == nil {
-		tinc.Level, tinc.Version, tinc.Detail = "ok", version, source
-	} else {
-		tinc.Detail = err.Error()
-	}
-	checks = append(checks, tinc)
-	sing := EngineCheck{Group: group, Name: singboxcore.Label, Level: "fail", Detail: "Not installed"}
-	if version, source, err := singboxcore.InstalledVersion(ctx); err == nil && version != "" {
-		sing.Level, sing.Version, sing.Detail = "ok", version, source
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		sing.Detail = err.Error()
-	}
-	checks = append(checks, sing)
-	for _, engine := range []gostcore.Engine{gostcore.V3, gostcore.V2} {
-		row := EngineCheck{Group: group, Name: engine.Label(), Level: "fail", Detail: "Not installed"}
-		if version, source, err := engine.InstalledVersion(ctx); err == nil {
-			row.Level, row.Version, row.Detail = "ok", version, source
-		} else if !errors.Is(err, os.ErrNotExist) {
-			row.Detail = err.Error()
-		}
-		checks = append(checks, row)
-	}
-	items := make([]EngineCheck, len(helpers))
+	items := make([]EngineCheck, len(probes))
 	var pending sync.WaitGroup
-	for i, helper := range helpers {
+	for i, probe := range probes {
 		pending.Go(func() {
-			item := EngineCheck{Group: group, Name: helper.name, Level: "fail", Detail: "Configured helper not installed"}
-			if version, installed := EngineHelperStatus(ctx, helper.tool); installed {
-				item.Level, item.Version, item.Detail = "ok", version, "Installed"
-				if version == "" {
-					item.Detail = "Installed. Version unavailable"
-				} else if helper.tool == "xray" {
-					item.Detail = "Installed from"
-					item.GitHubRepository = xraycore.Repository
+			ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+			defer cancel()
+			item := EngineCheck{Group: group, Name: probe.name, Level: "fail", Detail: probe.missing}
+			version, detail, err := probe.read(ctx)
+			if err == nil {
+				item.Level, item.Version, item.Detail = "ok", version, detail
+				if probe.name == "Xray" && version != "" {
+					item.Detail, item.GitHubRepository = "Installed from", xraycore.Repository
 				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				item.Detail = err.Error()
 			}
 			items[i] = item
 		})
 	}
 	pending.Wait()
 	return append(checks, items...)
+}
+
+func executableCoreProbe(tool string) func(context.Context) (string, string, error) {
+	return func(ctx context.Context) (string, string, error) {
+		version, installed := EngineHelperStatus(ctx, tool)
+		if !installed {
+			return "", "", os.ErrNotExist
+		}
+		if version == "" {
+			return "", "Installed. Version unavailable", nil
+		}
+		return version, "Installed", nil
+	}
 }

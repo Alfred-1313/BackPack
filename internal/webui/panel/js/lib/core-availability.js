@@ -46,9 +46,12 @@ export function markCoreAvailability(control, transport, cores, side = 'server')
 
 export function coreInventory(checks) {
   const cores = checks.filter(check => (check.group || check.Group) === 'Tunnel engines');
-  const installed = cores.filter(check => {
-    const level = String(check.level || check.Level || '').toLowerCase();
-    return level === 'ok' || (level === 'warn' && !!(check.version || check.Version));
-  });
+  const installed = cores.filter(coreInstalled);
   return { total: cores.length, installed: installed.length };
+}
+
+export function coreInstalled(check) {
+  if (typeof check.installed === 'boolean') return check.installed;
+  const level = String(check.level || check.Level || '').toLowerCase();
+  return level === 'ok' || (level === 'warn' && !!(check.version || check.Version));
 }

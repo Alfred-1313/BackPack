@@ -53,7 +53,8 @@ type Job struct {
 	// and not a percentage because most of these operations do not know their
 	// own length — a fleet rollout knows which server it is on, and a speed
 	// test knows nothing at all until it ends.
-	Step string `json:"step,omitempty"`
+	Step     string           `json:"step,omitempty"`
+	Download DownloadProgress `json:"download,omitzero"`
 
 	Started time.Time `json:"started"`
 	Ended   time.Time `json:"ended,omitzero"`
@@ -64,6 +65,12 @@ type Job struct {
 
 	// Err is why it failed, in the operator's words.
 	Err string `json:"err,omitempty"`
+}
+
+type DownloadProgress struct {
+	Asset    string `json:"asset"`
+	Received int64  `json:"received"`
+	Total    int64  `json:"total"`
 }
 
 // Elapsed is how long the job ran, or has been running.
@@ -88,6 +95,17 @@ func (p *Progress) Step(format string, a ...any) {
 		return
 	}
 	p.jobs.step(p.id, fmt.Sprintf(format, a...))
+}
+
+func (p *Progress) Download(asset string, received, total int64) {
+	p.jobs.mu.Lock()
+	defer p.jobs.mu.Unlock()
+	if entry, ok := p.jobs.live[p.id]; ok {
+		entry.job.Download = DownloadProgress{Asset: asset, Received: received, Total: total}
+		if asset == "" {
+			entry.job.Step = "Verifying release and installing"
+		}
+	}
 }
 
 // Jobs is the registry. The zero value is not usable; call NewJobs.

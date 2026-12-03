@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/control"
 	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/xraycore"
@@ -30,11 +31,19 @@ func (core selectableCore) writeJob(w http.ResponseWriter, job control.Job) {
 	if job.State == control.Succeeded && core.command != nil {
 		command = core.command(job.Target)
 	}
-	writeJSON(w, map[string]any{
+	writeCoreJob(w, job, command)
+}
+
+func writeCoreJob(w http.ResponseWriter, job control.Job, command string) {
+	out := map[string]any{
 		"id": job.ID, "target": job.Target, "step": job.Step, "error": job.Err,
 		"running": job.State == control.Running, "succeeded": job.State == control.Succeeded,
 		"command": command,
-	})
+	}
+	if job.Download.Asset != "" {
+		out["download"] = job.Download
+	}
+	writeJSON(w, out)
 }
 
 func (s *server) handleXrayReleases(w http.ResponseWriter, r *http.Request) {
@@ -102,6 +111,7 @@ func (s *server) serveSelectableCore(w http.ResponseWriter, r *http.Request, cor
 			return
 		}
 		job, err := s.jobs.Start(s.jobCtx(), core.kind, tag, func(ctx context.Context, p *control.Progress) (any, error) {
+			ctx = assetfetch.WithProgress(ctx, p.Download)
 			err := core.install(ctx, tag, func(step string) { p.Step("%s", step) })
 			noteJob(err)
 			return nil, err

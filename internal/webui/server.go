@@ -473,6 +473,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/xray/releases", s.requireAdmin(s.handleXrayReleases))
 	mux.HandleFunc("/api/xray/core", s.requireAdmin(s.handleXrayCore))
 	mux.HandleFunc("/api/waterwall/update", s.requireAdmin(s.handleWaterWallUpdateCheck))
+	mux.HandleFunc("/api/naive/update", s.requireAdmin(s.handleNaiveUpdateCheck))
+	mux.HandleFunc("/api/naive/core", s.requireAdmin(s.handleNaiveCore))
 	mux.HandleFunc("/api/omni/update", s.requireAdmin(s.handleOmniUpdate))
 	mux.HandleFunc("/api/omni/core", s.requireAdmin(s.handleOmniCore))
 	mux.HandleFunc("/api/dagger/update", s.requireAdmin(s.handleDaggerUpdate))
