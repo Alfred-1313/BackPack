@@ -2,6 +2,7 @@ package manage
 
 import (
 	"fmt"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"io"
 	"math"
 	"os"
@@ -43,6 +44,9 @@ var ctTransportNames = map[string]string{
 }
 
 func ctName(tr string) string {
+	if ctunnelMode(tr) {
+		return ctunnelcore.LabelFor(tr)
+	}
 	if mode, _, ok := ctPenguMode(tr); ok {
 		return mode.Label
 	}

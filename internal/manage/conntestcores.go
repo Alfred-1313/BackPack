@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/gostcore"
@@ -26,6 +27,8 @@ import (
 // versions. Both ends use the selected release instead of a stale helper pin.
 func ctCoreID(tr string) string {
 	switch {
+	case ctunnelMode(tr):
+		return "ctunnel"
 	case tr == paqetcore.Transport:
 		return "paqet"
 	case tr == pahlavi.Transport:
@@ -60,6 +63,9 @@ func ctCoreID(tr string) string {
 
 func ctInstalledTestCore(ctx context.Context, id string) string {
 	switch id {
+	case "ctunnel":
+		v, _ := ctunnelcore.InstalledVersion()
+		return v
 	case "paqet":
 		v, _, err := paqetcore.InstalledVersion()
 		if err == nil {
@@ -126,6 +132,11 @@ func ctInstalledTestCore(ctx context.Context, id string) string {
 func ctInstallTestCore(ctx context.Context, id, version string) error {
 	step := func(string) {}
 	switch id {
+	case "ctunnel":
+		if version != "" {
+			return ctunnelcore.InstallUpdate(ctx, version)
+		}
+		return ctunnelcore.Ensure(ctx)
 	case "paqet":
 		if version != "" {
 			return paqetcore.InstallUpdate(ctx, version)

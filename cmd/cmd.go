@@ -12,6 +12,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/client"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/nativebackhaul"
@@ -108,6 +109,12 @@ func Run(configPath string, ctx context.Context) {
 		logger.Fatalf("%v", err)
 	}
 
+	if cfg.CTunnel.Present() {
+		if err := ctunnelcore.Run(ctx, tunnelNameFromPath(configPath), cfg.CTunnel); err != nil {
+			logger.Errorf("C-Tunnel stopped: %v", err)
+		}
+		return
+	}
 	if cfg.Paqet.Present() {
 		if err := paqetcore.Run(ctx, tunnelNameFromPath(configPath), cfg.Paqet); err != nil {
 			logger.Errorf("Paqet stopped: %v", err)

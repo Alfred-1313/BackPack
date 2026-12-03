@@ -3,6 +3,7 @@ package health
 import (
 	"context"
 	"fmt"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"strings"
 	"time"
 
@@ -87,6 +88,13 @@ func tunnelHealthWith(t core.Tunnel, pairs [][2]string) Health {
 		h.State, h.Detail = "stopped", "no systemd unit — the tunnel is not installed"
 	case !h.Active:
 		h.State, h.Detail = "stopped", "service is not running"
+	case strings.HasPrefix(t.Transport, "ctunnel/"):
+		h.Connected = ctunnelcore.Connected(t.Name)
+		if h.Connected {
+			h.State, h.Detail = "online", "C-Tunnel reports an authenticated peer"
+		} else {
+			h.State, h.Detail = "offline", "C-Tunnel is waiting for an authenticated peer"
+		}
 	case t.UsesExternalHelper():
 		h.State, h.Detail = "unknown", "Tunnel engine is active; see its log for peer status"
 	default:

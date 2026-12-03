@@ -9,6 +9,7 @@ import (
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/gostcore"
@@ -100,6 +101,13 @@ func EngineChecks(parent context.Context) []EngineCheck {
 		pq.Level, pq.Version, pq.Detail = "ok", version, source
 	}
 	checks = append(checks, pq)
+	ct := EngineCheck{Group: group, Name: ctunnelcore.Label, Level: "fail", Detail: "C-Tunnel core not installed", GitHubRepository: ctunnelcore.Repository}
+	if version, err := ctunnelcore.InstalledVersion(); err == nil {
+		ct.Level, ct.Version, ct.Detail = "ok", version, "Installed from "+ctunnelcore.Repository
+	} else if !errors.Is(err, os.ErrNotExist) {
+		ct.Detail = err.Error()
+	}
+	checks = append(checks, ct)
 	padding := EngineCheck{Group: group, Name: udppadder.Label, Level: "fail", Detail: "Verified UDP Padder binaries missing"}
 	if version, source, err := udppadder.InstalledVersion(); err == nil {
 		padding.Level, padding.Version, padding.Detail = "ok", version, source

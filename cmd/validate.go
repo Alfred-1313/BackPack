@@ -6,6 +6,7 @@ import (
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/nativebackhaul"
@@ -19,6 +20,12 @@ import (
 // built from it — the checks the engines themselves make before opening
 // anything, run early so a reload can refuse a file instead of dying on it.
 func checkEngine(cfg *config.Config) error {
+	if cfg.CTunnel.Present() {
+		if cfg.Paqet.Present() || cfg.Pahlavi.Present() || cfg.Pengu.Present() || cfg.Matrix.Present() || cfg.Backhaul.Present() || cfg.Dagger.Present() || cfg.Server.BindAddr != "" || cfg.Client.RemoteAddr != "" || cfg.L3.Enabled() || cfg.Direct.Present() {
+			return errors.New("[ctunnel] must be the only tunnel in the file")
+		}
+		return ctunnelcore.Validate(cfg.CTunnel)
+	}
 	if cfg.Paqet.Present() {
 		if cfg.Pahlavi.Present() || cfg.Pengu.Present() || cfg.Matrix.Present() || cfg.Backhaul.Present() || cfg.Dagger.Present() || cfg.Server.BindAddr != "" || cfg.Client.RemoteAddr != "" || cfg.L3.Enabled() || cfg.Direct.Present() {
 			return errors.New("[paqet] must be the only tunnel in the file")

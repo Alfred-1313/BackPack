@@ -35,6 +35,12 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 	acceptUDP := false
 	binds := make(map[helperBind]bool)
 	switch {
+	case cfg.CTunnel.Present():
+		c := cfg.CTunnel
+		rules, acceptUDP = c.Ports, true
+		if c.Listens() {
+			binds[helperBind{"udp", ":" + linkPort(c.Port)}] = true
+		}
 	case cfg.Paqet.Present():
 		c := cfg.Paqet
 		if c.Side == "iran" {

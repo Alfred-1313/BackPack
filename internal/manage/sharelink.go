@@ -723,6 +723,11 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 	l := ShareLink{Name: name, Host: strings.TrimSpace(host)}
 
 	switch {
+	case cfg.CTunnel.Present():
+		if cfg.CTunnel.Side != "iran" {
+			return "", fmt.Errorf("generate the C-Tunnel Setup link on Iran")
+		}
+		return ctunnelShare(name, cfg.CTunnel).Encode()
 	case cfg.Paqet.Present():
 		if cfg.Paqet.Side != "iran" {
 			return "", fmt.Errorf("generate the Paqet Setup link on Iran")

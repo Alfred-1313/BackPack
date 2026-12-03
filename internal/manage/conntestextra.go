@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/matrix"
@@ -48,6 +49,11 @@ const ctStoppedCleanupLimit = 15 * time.Second
 
 func ctExtraCases() []*connTestCase {
 	cases := make([]*connTestCase, 0, len(omni.Options())+5)
+	for _, choice := range ctunnelcore.Options() {
+		for _, direction := range []string{"direct", "reverse"} {
+			cases = append(cases, &connTestCase{kind: direction, tr: choice.ID, extra: true})
+		}
+	}
 	cases = append(cases, &connTestCase{kind: "direct", tr: paqetcore.Transport, extra: true})
 	cases = append(cases, &connTestCase{kind: "reverse", tr: pahlavi.Transport, extra: true})
 	cases = append(cases,
@@ -258,7 +264,7 @@ func (w *ctExtraWorker) perform(ctx context.Context, link ConnTestLink, job ctEx
 	}
 	switch job.Action {
 	case "port":
-		if job.Mode == paqetcore.Transport {
+		if job.Mode == paqetcore.Transport || ctunnelMode(job.Mode) {
 			return w.ports.take(job.Mode)
 		}
 		if _, _, ok := ctPenguMode(job.Mode); ok {
@@ -313,6 +319,9 @@ func (w *ctExtraWorker) perform(ctx context.Context, link ConnTestLink, job ctEx
 }
 
 func (w *ctExtraInstance) join(ctx context.Context, link ConnTestLink, job ctExtraJob) error {
+	if ctunnelMode(job.Mode) {
+		return w.joinCTunnel(ctx, link, job)
+	}
 	if job.Mode == paqetcore.Transport {
 		return w.joinPaqet(ctx, link, job)
 	}
@@ -544,6 +553,9 @@ func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode str
 	ctrl.mu.Unlock()
 	if !ready {
 		return errors.New("Kharej did not enable the transport-test control channel; update both servers")
+	}
+	if ctunnelMode(mode) {
+		return s.setupCTunnel(ctx, c)
 	}
 	if mode == paqetcore.Transport {
 		return s.setupPaqet(ctx, c)

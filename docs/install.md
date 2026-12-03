@@ -100,6 +100,20 @@ fails to start.
 
 ---
 
+## C-Tunnel
+
+Install the Linux amd64 helper from **Overview → Health check → C-Tunnel**,
+from the installer core picker, or with `sudo backpack ctunnel install`.
+Use the Setup command from Add a tunnel to install the matching end on Kharej.
+
+UDP Mux and Gaming KCP can run in Direct or Reverse. The listening end
+uses a UDP tunnel port. Each forwarding rule carries TCP and UDP, and
+accepts a port or a pair such as `443=8443`. Both ends receive the chosen
+C-Tunnel profile and shared token.
+
+Based on C-Tunnel by CIAUB
+https://github.com/CIAUB/C-Tunnel
+
 ## GOST v3 helper
 
 On both Linux amd64 or arm64 servers, run the installer from the fork checkout

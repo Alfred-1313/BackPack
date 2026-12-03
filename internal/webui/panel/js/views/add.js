@@ -72,11 +72,12 @@ export function addView(ctx, replaceName = '') {
         return !message;
       };
 
-      const [omniChoices, backhaulChoices, daggerChoices, penguChoices] = await Promise.all([
+      const [omniChoices, backhaulChoices, daggerChoices, penguChoices, cTunnelChoices] = await Promise.all([
         api.omniOptions().catch(e => { oops(e); return []; }),
         api.backhaulOptions().catch(e => { oops(e); return []; }),
         api.daggerOptions().catch(e => { oops(e); return []; }),
         api.penguOptions().catch(e => { oops(e); return []; }),
+        api.cTunnelOptions().catch(e => { oops(e); return []; }),
       ]);
       const omniEntries = direction => omniChoices.filter(item => item.direction === direction).map(item => {
         const value = 'omni-' + item.value;
@@ -99,6 +100,10 @@ export function addView(ctx, replaceName = '') {
         return [value, { value, mode: 'matrix', label: 'Matrix', port: true,
           forward: true, udp: true, needsRoot: true, setupFamilies: ['ipv4', 'ipv6'] }];
       };
+      const cTunnelEntries = cTunnelChoices.map(({id, label}) => [id, {
+        value: id, mode: id.slice('ctunnel-'.length), label, ctunnel: true,
+        port: true, forward: true, secret: false, setupFamilies: ['ipv4'],
+      }]);
       const managedReverse = new Map([
         ['pahlavi-tcp', { value: 'pahlavi-tcp', mode: 'pahlavi', label: 'TCP', pahlavi: true,
           port: true, forward: true, secret: false, setupFamilies: ['ipv4'] }],
@@ -108,6 +113,7 @@ export function addView(ctx, replaceName = '') {
         ...omniEntries('reverse'),
         ...daggerEntries('reverse'),
         ...penguEntries('reverse'),
+        ...cTunnelEntries,
         matrixEntry('reverse'),
         ['easytier-reverse', { value: 'easytier-reverse', mode: 'easytier', label: easyMeshName,
           port: true, forward: true, udp: true, setupFamilies: ['ipv4', 'ipv6'],
@@ -118,6 +124,7 @@ export function addView(ctx, replaceName = '') {
         ...omniEntries('direct'),
         ...daggerEntries('direct'),
         ...penguEntries('direct'),
+        ...cTunnelEntries,
         ...backhaulChoices.filter(item => item.value === 'tun-ipx').map(item => ['backhaul-tun-ipx', {
           ...item, value: 'backhaul-tun-ipx', mode: item.value, port: false, secret: false,
           forward: true, needsRoot: true, setupFamilies: ['ipv4'],
@@ -165,6 +172,10 @@ export function addView(ctx, replaceName = '') {
       const daggerUpgrade = () => ['dagger-http', 'dagger-https'].includes(reverseSetup()?.mode);
       const daggerRoute = () => daggerUpgrade() || reverseSetup()?.mode === 'dagger-xhttp';
       const directSetup = () => chosen.direction === 'direct' && managedDirect.get(chosen.carrier);
+      const cTunnelSetup = () => {
+        const choice = directSetup() || reverseSetup();
+        return choice?.ctunnel ? choice : null;
+      };
       function mtProxyModes() {
         if (chosen.direction === 'direct') {
           if (directSetup() && chosen.carrier !== 'easytier') return [];
@@ -279,6 +290,7 @@ export function addView(ctx, replaceName = '') {
       const setupProfile = () => opts.setupPerformance?.[chosen.direction === 'direct' ? chosen.carrier : chosen.transport];
       const setupChoices = new Map();
       let paqetFields;
+      let cTunnelSecret, cTunnelProfile, cTunnelSecretRow, cTunnelPerformance;
       let setupGroups, lastSetupProfile, daggerFields, penguFields, pahlaviGroup, pahlaviSync, pahlaviAuto;
       const addressChoice = el('select', { id: 'setupAddressFamily' }, [
         el('option', { value: 'ipv4', text: 'IPv4', selected: true }),
@@ -1688,6 +1700,25 @@ export function addView(ctx, replaceName = '') {
 
       function paintSetupTuning() {
         if (!setupGroups) return;
+        if (cTunnelSecretRow) {
+          const active = !!cTunnelSetup();
+          cTunnelSecretRow.hidden = cTunnelPerformance.hidden = !active;
+          if (active) {
+            const direct = chosen.direction === 'direct';
+            const port = direct ? directPort : reversePort;
+            port.closest('.f3').querySelector('.hint').textContent = direct
+              ? 'Kharej listens on this UDP port.' : 'This server listens on this UDP port.';
+            const forward = direct ? directForward : reverseForward;
+            forward.closest('.f3').querySelector('.hint').textContent =
+              'Enter 443 or 443=8443. C-Tunnel forwards both TCP and UDP to the target port on Kharej.';
+            if (direct) {
+              directPeer.closest('.f3').hidden = true;
+              root.querySelectorAll('[name="localIp"], [name="peerIp"], [name="greKey"]').forEach(i => { i.closest('.f3').hidden = true; });
+            } else {
+              root.querySelector('#atok').closest('.f3').hidden = true;
+            }
+          }
+        }
         if (paqetFields) {
           const active = !!directSetup()?.paqet;
           paqetFields.group.hidden = paqetFields.advanced.hidden = !active;
@@ -2035,6 +2066,21 @@ export function addView(ctx, replaceName = '') {
         daggerFields = addDaggerFields(details);
         penguFields = addPenguFields(details, opt);
         paqetFields = addPaqetFields(details, perf);
+        cTunnelSecret = el('input', {id: 'ctunnelSecret', type: 'text', pattern: '[0-9A-Fa-f]{64}', maxlength: 64,
+          autocomplete: 'off', spellcheck: 'false', placeholder: 'Automatically generated'});
+        const cTunnelRandom = el('button', {type: 'button', class: 'mini3', text: 'Random'});
+        cTunnelRandom.addEventListener('click', () => {
+          cTunnelSecret.value = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
+        });
+        cTunnelSecretRow = el('div', {class: 'f3 full', hidden: true},
+          el('label', {for: cTunnelSecret.id, text: 'Security token'}),
+          el('div', {class: 'withb'}, cTunnelSecret, cTunnelRandom));
+        details.append(cTunnelSecretRow);
+        cTunnelProfile = el('select', {id: 'ctunnelProfile'}, ['Eco', 'Turbo', 'Hyper'].map(text =>
+          el('option', {text, value: text.toLowerCase(), selected: text === 'Turbo'})));
+        cTunnelPerformance = el('div', {class: 'grp3', hidden: true},
+          el('div', {class: 'f3'}, el('label', {for: cTunnelProfile.id, text: 'C-Tunnel performance profile'}), cTunnelProfile));
+        perf.append(cTunnelPerformance);
         const sync = tuningField('pahlaviSyncPort', 'Sync port');
         pahlaviSync = sync.input;
         pahlaviSync.value = '7001';
@@ -2206,6 +2252,7 @@ export function addView(ctx, replaceName = '') {
           setupGroups.value.input.value = c.Connections; setupGroups.mtu.input.value = c.MTU;
           paqetFields.paint(); paintSetupTuning();
         }
+        if (replacement.ctunnelProfile) cTunnelProfile.value = replacement.ctunnelProfile;
         if (replacement.pahlavi) {
           setupChoices.set('pahlavi-tcp', preset === 'custom' ? 'turbo' : preset || 'turbo');
           pahlaviSync.value = replacement.pahlavi.syncPort;
@@ -2319,7 +2366,7 @@ export function addView(ctx, replaceName = '') {
           ports: relevant(input) ? input.value.trim() : '',
           proxy: mtProxyMapping(),
           tcp: !udpOnly,
-          udp: udpOnly || checked('tune.acceptUDP') || checked('routedAcceptUdp'),
+          udp: udpOnly || !!cTunnelSetup() || checked('tune.acceptUDP') || checked('routedAcceptUdp'),
           tunnelPort: !direct && relevant(reversePort) ? reversePort.value.trim() : '',
           tunnelTransport: !direct ? chosen.transport || '' : '',
         };
@@ -2421,6 +2468,15 @@ export function addView(ctx, replaceName = '') {
         const dagger = officialDagger();
         const setupFamily = addressChoice.value;
         const pengu = penguSetup();
+        const cTunnel = cTunnelSetup();
+        if (cTunnel) {
+          const port = Number(payload.tunnelPort);
+          if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a C-Tunnel UDP port from 1 to 65535.');
+          if (!cTunnelSecret.checkValidity()) throw new Error('Enter a 64-character hexadecimal C-Tunnel token.');
+          return createDestination('ctunnel', {name: payload.name, method: cTunnel.mode, direction: chosen.direction,
+            port, secret: cTunnelSecret.value, ports: payload.ports || '', profile: cTunnelProfile.value, setupFamily},
+            api.cTunnelCreate);
+        }
         if (directSetup()?.paqet) {
           const port = String(payload.tunnelPort || '');
           if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error('Enter a Paqet tunnel port from 1 to 65535.');

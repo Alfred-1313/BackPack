@@ -10,6 +10,7 @@ import (
 	"github.com/backpack/backpack/internal/alerthist"
 	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/control"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/gostcore"
@@ -100,6 +101,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			}
 			if engines[i].Name == pahlavi.Label && pahlavi.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "pahlavi"
+			}
+			if engines[i].Name == ctunnelcore.Label && ctunnelcore.Supported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "ctunnel"
 			}
 			if engines[i].Name == udppadder.Label && udppadder.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "udp-padder"

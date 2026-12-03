@@ -65,11 +65,12 @@ fi
 
 if [[ $EUID -ne 0 ]]; then err "Please run as root (sudo)."; exit 1; fi
 
-report_order=(backpack backhaul waterwall dagger-free pengutunnel pahlavi paqet udp-padder omni gost gost-v2 xray sing-box naive matrix easytier)
+report_order=(backpack backhaul waterwall dagger-free pengutunnel pahlavi paqet udp-padder omni gost gost-v2 xray sing-box naive matrix easytier ctunnel)
 declare -A report_names=(
   [backpack]=BackPack [backhaul]=Backhaul [waterwall]=WaterWall
   [dagger-free]=DaggerConnect [pahlavi]=Pahlavi [paqet]=Paqet [pengutunnel]=PenguTunnel [udp-padder]='UDP Padder' [omni]=OmniTunnel [gost]='GOST 3' [gost-v2]='GOST 2' [xray]=Xray
   [sing-box]=sing-box [naive]=NaiveProxy [matrix]='Matrix (Tinc)' [easytier]='Easy-Mesh v2'
+  [ctunnel]='C-Tunnel'
 )
 declare -A report_repositories=(
   [backpack]=Alfred-1313/BackPack [backhaul]=Alfred-1313/Backhaul
@@ -80,6 +81,7 @@ declare -A report_repositories=(
   [gost]=Alfred-1313/GOST-3 [gost-v2]=Alfred-1313/GOST-2
   [xray]=XTLS/Xray-core [sing-box]=SagerNet/sing-box [naive]=klzgrad/naiveproxy
   [matrix]=Alfred-1313/Matrix-Network [easytier]=Alfred-1313/Easy-Mesh
+  [ctunnel]=Alfred-1313/C-Tunnel
 )
 declare -A report_status=() report_detail=()
 declare -A picker_installed=()
@@ -705,7 +707,7 @@ helpers_validate() {
 helper_platform_supported() {
   [[ "$INSTALL_OS" == Linux ]] || return 1
   case "$1" in
-    backhaul|waterwall|dagger-free|pengutunnel|pahlavi|paqet|udp-padder) [[ "$ARCH" == amd64 ]] || return 1 ;;
+    backhaul|waterwall|dagger-free|pengutunnel|pahlavi|paqet|udp-padder|ctunnel) [[ "$ARCH" == amd64 ]] || return 1 ;;
     naive) getconf GNU_LIBC_VERSION >/dev/null 2>&1 || return 1 ;;
   esac
   [[ "$1" == matrix || "$ARCH" == amd64 || "$ARCH" == arm64 ]]
@@ -1000,7 +1002,7 @@ helper_present() (
     easytier)
       "$BIN_PATH" easy-mesh installed >/dev/null 2>&1
       ;;
-    backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder) "$BIN_PATH" "$1" installed >/dev/null 2>&1 ;;
+    backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder|ctunnel) "$BIN_PATH" "$1" installed >/dev/null 2>&1 ;;
     dagger-free) "$BIN_PATH" daggerconnect installed >/dev/null 2>&1 ;;
     omni)
       if "$BIN_PATH" omni installed >/dev/null 2>&1; then return 0; fi
@@ -1205,7 +1207,7 @@ install_requested_helper() {
     "$BIN_PATH" udp-padder install
     return
   fi
-  if [[ "$tool" == backhaul || "$tool" == waterwall || "$tool" == pengutunnel || "$tool" == pahlavi || "$tool" == paqet ]]; then
+  if [[ "$tool" == backhaul || "$tool" == waterwall || "$tool" == pengutunnel || "$tool" == pahlavi || "$tool" == paqet || "$tool" == ctunnel ]]; then
     "$BIN_PATH" "$tool" install
     return
   fi
@@ -1298,7 +1300,7 @@ install_helpers() {
       report_detail[$tool]='Not selected'
     else
       case "$tool" in
-        xray|sing-box|gost|gost-v2|matrix|easytier|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder) report_status[$tool]='On demand' ;;
+        xray|sing-box|gost|gost-v2|matrix|easytier|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder|ctunnel) report_status[$tool]='On demand' ;;
         *) report_status[$tool]='Not selected' ;;
       esac
     fi
@@ -1322,7 +1324,7 @@ install_helpers() {
   elif [[ "${report_status[pengutunnel]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[pengutunnel]='Signed releases from Alfred-1313/PenguTunnel.'
   fi
-  for tool in xray sing-box; do
+  for tool in xray sing-box ctunnel; do
     if [[ "${report_status[$tool]}" == Installed || "${report_status[$tool]}" == Present ]] &&
        core_version="$("$BIN_PATH" "$tool" installed </dev/null 2>/dev/null)" &&
        [[ "$core_version" == v[0-9]* && "$core_version" != *$'\n'* ]]; then

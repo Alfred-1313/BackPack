@@ -14,6 +14,7 @@ import (
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/manage/backup"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/host"
@@ -380,6 +381,17 @@ func tunnelChecksFor(t core.Tunnel, pairs [][2]string) []Check {
 			return append(out, Check{Group: g, Name: "Config", Level: CheckFail, Detail: err.Error()})
 		}
 		return append(out, Check{Group: g, Name: "Config", Level: CheckOK, Detail: "Original Paqet core; direct KCP over raw TCP"})
+	}
+	if strings.HasPrefix(t.Transport, "ctunnel/") {
+		cfg, err := core.LoadTunnelConfig(t.Name)
+		if err == nil {
+			err = ctunnelcore.Validate(cfg.CTunnel)
+		}
+		if err != nil {
+			return append(out, Check{Group: g, Name: "Config", Level: CheckFail, Detail: err.Error()})
+		}
+		return append(out, Check{Group: g, Name: "Config", Level: CheckOK,
+			Detail: "Original C-Tunnel engine, " + ctunnelcore.LabelFor(cfg.CTunnel.Method) + ", " + cfg.CTunnel.Profile})
 	}
 	if strings.HasPrefix(t.Transport, "pahlavi/") {
 		cfg, err := core.LoadTunnelConfig(t.Name)

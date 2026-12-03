@@ -53,6 +53,12 @@ type SetupLinkInfo struct {
 func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 	requestedHost := strings.Trim(strings.TrimSpace(host), "[]")
 	cfg, cfgErr := LoadTunnelConfig(name)
+	if cfgErr == nil && cfg.CTunnel.Present() {
+		if cfg.CTunnel.Side != "iran" {
+			return SetupLinkInfo{}, fmt.Errorf("open C-Tunnel Setup on Iran")
+		}
+		return importedSetupLink(ctunnelShare(name, cfg.CTunnel))
+	}
 	if cfgErr == nil && cfg.Paqet.Present() {
 		if cfg.Paqet.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open Paqet Setup on Iran")

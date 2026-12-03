@@ -415,6 +415,11 @@ export const paqetCreate = form => post('/api/paqet',form);
 export const paqetUpdateCheck = () => get('/api/paqet/update');
 export const paqetCoreStatus = id => get('/api/paqet/core'+(id?'?id='+encodeURIComponent(id):''));
 export const paqetCoreUpdate = version => post('/api/paqet/core',{version});
+export const cTunnelOptions = () => get('/api/ctunnel');
+export const cTunnelCreate = form => post('/api/ctunnel',form);
+export const cTunnelUpdateCheck = () => get('/api/ctunnel/update');
+export const cTunnelCoreStatus = id => get('/api/ctunnel/core'+(id?'?id='+encodeURIComponent(id):''));
+export const cTunnelCoreUpdate = version => post('/api/ctunnel/core',{version});
 
 export const icmpStatus = () => get('/api/network/icmp');
 export const icmpSet = enabled => post('/api/network/icmp', {enabled});

@@ -635,6 +635,7 @@ type ClientConfig struct {
 type Config struct {
 	Pahlavi PahlaviConfig `toml:"pahlavi"`
 	Paqet   PaqetConfig   `toml:"paqet"`
+	CTunnel CTunnelConfig `toml:"ctunnel"`
 	// Server is the reverse tunnel's Iran end: it listens for the client and
 	// exposes the forwarded ports. Present only in a configuration that asks for
 	// one; the three engines are mutually exclusive.

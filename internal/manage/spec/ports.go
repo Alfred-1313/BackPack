@@ -8,6 +8,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
@@ -116,6 +117,12 @@ func ValidateConfigFile(path string) []string {
 		return []string{Unparsable + ": " + err.Error()}
 	}
 
+	if cfg.CTunnel.Present() {
+		if err := ctunnelcore.Validate(cfg.CTunnel); err != nil {
+			return []string{err.Error()}
+		}
+		return nil
+	}
 	if cfg.Paqet.Present() {
 		if cfg.Pahlavi.Present() || cfg.Pengu.Present() || cfg.Matrix.Present() || cfg.Backhaul.Present() || cfg.Dagger.Present() || cfg.Server.BindAddr != "" || cfg.Client.RemoteAddr != "" || cfg.L3.Enabled() || cfg.Direct.Present() {
 			return []string{"[paqet] must be the only tunnel in the file"}

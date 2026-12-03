@@ -238,6 +238,7 @@ function coreDialogConfig(core) {
       releases: api.udpPadderUpdateCheck, coreStatus: api.udpPadderCoreStatus, update: api.udpPadderCoreUpdate,
     },
     paqet: {name: 'Paqet', source: 'Alfred-1313/Paqet-Tunnel-Manager', restartNote: 'Paqet tunnels use this release the next time they start.', releases: api.paqetUpdateCheck, coreStatus: api.paqetCoreStatus, update: api.paqetCoreUpdate},
+    ctunnel: {name: 'C-Tunnel', source: 'Alfred-1313/C-Tunnel', restartNote: 'C-Tunnel uses this release the next time the tunnel starts.', releases: api.cTunnelUpdateCheck, coreStatus: api.cTunnelCoreStatus, update: api.cTunnelCoreUpdate},
     pahlavi: {versionLabel: pahlaviVersionLabel, name: 'Pahlavi', source: 'Alfred-1313/Pahlavi-tunnel', restartNote: 'Pahlavi tunnels use this release the next time they start.', releases: api.pahlaviUpdateCheck, coreStatus: api.pahlaviCoreStatus, update: api.pahlaviCoreUpdate},
     pengu: {
       name: 'PenguTunnel', source: 'Alfred-1313/PenguTunnel',
