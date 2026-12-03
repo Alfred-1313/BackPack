@@ -40,8 +40,7 @@ var (
 	LinkEdge              = core.LinkEdge
 	SetLinkDial           = core.SetLinkDial
 
-	RestartForNewBinary = core.RestartForNewBinary
-	RestartLater        = core.RestartLater
+	RestartLater = core.RestartLater
 	// FinishDeferredRestarts is what a caller running inside the panel or the
 	// monitor calls after reporting an update or a rollback; see
 	// core/restartorder.go.

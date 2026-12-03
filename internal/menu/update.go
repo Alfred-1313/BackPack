@@ -148,10 +148,12 @@ func runUpdate(apply func(func(string)) (bool, error)) {
 	updated, err := apply(func(line string) { tui.Info("• " + line) })
 	if err != nil {
 		tui.Error("Update failed: " + err.Error())
+		manage.FinishDeferredRestarts()
 		return
 	}
 	if updated {
 		tui.Success("Updated.")
+		manage.FinishDeferredRestarts()
 		reopen()
 	}
 }

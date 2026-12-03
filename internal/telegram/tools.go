@@ -194,7 +194,7 @@ func applyUpdateReply(c Config, u tgUser, lang string) reply {
 	r.after = func(c Config, chat string, messageID int64) {
 		go func() {
 			var log strings.Builder
-			err := manage.ApplyUpdate(func(line string) { log.WriteString(line + "\n") })
+			_, err := manage.ApplyUpdate(func(line string) { log.WriteString(line + "\n") })
 			recordAudit(AuditEntry{
 				Time: time.Now(), User: c.adminLabel(u), Action: "update",
 				OK: err == nil, Detail: errText(err),

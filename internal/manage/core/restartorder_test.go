@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,13 +64,64 @@ func TestOwnUnitReadsTheCgroup(t *testing.T) {
 	}
 }
 
+func TestUpdateRestartsRunningTunnelsBeforePanel(t *testing.T) {
+	calls := recordSystemctl(t)
+	fakeCgroup(t, "0::/system.slice/"+app.WebUIService+"\n")
+	inner := runSystemctl
+	runSystemctl = func(args ...string) (string, error) {
+		if len(args) == 2 && args[0] == "is-active" {
+			switch args[1] {
+			case "starting.service":
+				return "activating", errors.New("not yet active")
+			case "stopped.service":
+				return "inactive", errors.New("inactive")
+			}
+		}
+		return inner(args...)
+	}
+	tunnels := runningTunnels([]Tunnel{
+		{Name: "online", Service: "online.service"},
+		{Name: "starting", Service: "starting.service"},
+		{Name: "stopped", Service: "stopped.service"},
+	})
+	*calls = nil
+	ok, failed, _ := RestartForNewBinary(tunnels, true, nil)
+	if ok != 2 || len(failed) != 0 {
+		t.Fatalf("restarted %d, failures %v", ok, failed)
+	}
+	FinishDeferredRestarts()
+	want := []string{"restart online.service", "restart starting.service", "restart " + app.MonitorService, "--no-block restart " + app.WebUIService}
+	if !slices.Equal(*calls, want) {
+		t.Fatalf("calls = %v, want %v", *calls, want)
+	}
+}
+
+func TestUpdateReportsAFailedTunnelRestart(t *testing.T) {
+	recordSystemctl(t)
+	fakeCgroup(t, "0::/user.slice/user-0.slice/session-3.scope\n")
+	inner := runSystemctl
+	runSystemctl = func(args ...string) (string, error) {
+		if slices.Equal(args, []string{"restart", "broken.service"}) {
+			return "", errors.New("restart failed")
+		}
+		return inner(args...)
+	}
+	ok, failed, _ := RestartForNewBinary([]Tunnel{
+		{Name: "broken", Service: "broken.service"},
+		{Name: "online", Service: "online.service"},
+	}, false, nil)
+	if ok != 1 || !slices.Equal(failed, []string{"broken"}) {
+		t.Fatalf("restarted %d, failures %v", ok, failed)
+	}
+}
+
 // Started from the panel, the update must not restart the panel's own unit in
 // line — that stops the process doing the update before it reaches the tunnels.
 func TestTheCallersOwnUnitIsLeftForLast(t *testing.T) {
 	calls := recordSystemctl(t)
 	fakeCgroup(t, "0::/system.slice/"+app.WebUIService+"\n")
 
-	_, _, later := RestartForNewBinary(nil)
+	_, _, later := RestartForNewBinary(nil, true, nil)
 
 	for _, c := range *calls {
 		if c == "restart "+app.WebUIService {
@@ -101,7 +153,7 @@ func TestFromTheMonitorTheMonitorIsLeftForLast(t *testing.T) {
 	t.Cleanup(func() { deferred.take() })
 	fakeCgroup(t, "0::/system.slice/"+app.MonitorService+"\n")
 
-	_, _, later := RestartForNewBinary(nil)
+	_, _, later := RestartForNewBinary(nil, true, nil)
 	for _, c := range *calls {
 		if c == "restart "+app.MonitorService {
 			t.Fatalf("the bot restarted its own unit in line: %v", *calls)
@@ -117,7 +169,7 @@ func TestFromASessionEverythingRestartsInLine(t *testing.T) {
 	calls := recordSystemctl(t)
 	fakeCgroup(t, "0::/user.slice/user-0.slice/session-3.scope\n")
 
-	_, _, later := RestartForNewBinary(nil)
+	_, _, later := RestartForNewBinary(nil, true, nil)
 	if len(later) != 0 {
 		t.Fatalf("later = %v, want nothing deferred", later)
 	}
@@ -150,7 +202,7 @@ func TestAMachineWithoutThePanelIsNotWarnedAboutIt(t *testing.T) {
 	unitCache.Forget()
 
 	var warnings []string
-	RestartForNewBinary(func(s string) { warnings = append(warnings, s) })
+	RestartForNewBinary(nil, false, func(s string) { warnings = append(warnings, s) })
 	for _, c := range *calls {
 		if c == "restart "+app.WebUIService {
 			t.Fatal("a panel that is not installed was restarted")

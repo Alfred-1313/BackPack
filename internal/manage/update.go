@@ -14,6 +14,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,13 +24,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
-
-	"github.com/backpack/backpack/internal/manage/backup"
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/manage/backup"
+	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/optimize"
 	"github.com/backpack/backpack/internal/socks"
 )
@@ -611,15 +613,28 @@ func downloadVerifiedUpdate(tag, dir string, logf func(string)) (string, error) 
 	return archive, nil
 }
 
-// ApplyUpdate downloads the latest release and installs it safely:
-// a full snapshot is taken first, the new binary is put in place, every service
-// is restarted and health-checked, and if anything fails to come back up the
-// snapshot is rolled back automatically — so a broken release can never leave
-// the server without working tunnels.
-func ApplyUpdate(logf func(string)) error {
+func lockUpdate() (*os.File, error) {
+	if err := os.MkdirAll(app.ConfigDir, 0755); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(app.ConfigDir, ".update.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, fmt.Errorf("another Backpack update is in progress")
+		}
+		return nil, err
+	}
+	return lock, nil
+}// ApplyUpdate installs the latest verified release for both the panel and CLI.
+// It reports whether the installed binary changed.
+func ApplyUpdate(logf func(string)) (bool, error) {
 	lock, err := lockUpdate()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer lock.Close()
 	if logf == nil {
@@ -627,106 +642,105 @@ func ApplyUpdate(logf func(string)) error {
 	}
 	tag, err := latestTag()
 	if err != nil {
-		return err
+		return false, err
 	}
-	available, err := releaseBuildAvailable(tag, app.Version)
+	current := installedVersion()
+	if !versionValidRe.MatchString(current) {
+		return false, fmt.Errorf("could not determine the installed Backpack version")
+	}
+	available, err := releaseBuildAvailable(tag, current)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !available {
-		logf("Already up to date (" + app.Version + ").")
-		return nil
+		logf("Already up to date (" + current + ").")
+		return false, nil
 	}
 
-	// Keep automatic downloads outside the locations searched by Install from a file.
 	work, err := os.MkdirTemp("", "backpack-update-")
 	if err != nil {
-		return fmt.Errorf("could not prepare the update download: %w", err)
+		return false, fmt.Errorf("could not prepare the update download: %w", err)
 	}
 	defer os.RemoveAll(work)
 	archive, err := downloadVerifiedUpdate(tag, work, logf)
 	if err != nil {
-		return err
+		return false, err
 	}
 
-	// Snapshot BEFORE touching anything, so we can always get back.
+	stage, err := os.MkdirTemp(filepath.Dir(app.BinPath), ".backpack-update-")
+	if err != nil {
+		return false, err
+	}
+	defer os.RemoveAll(stage)
+	binary := filepath.Join(stage, "backpack")
+	if err := extractBinaryTo(archive, binary); err != nil {
+		return false, err
+	}
+	if out, err := runBounded(binary, 5*time.Second, "-v"); err != nil || parseVer(versionLine(out)) != parseVer(tag) {
+		return false, fmt.Errorf("the downloaded binary did not report version %s", tag)
+	}
+
 	logf("Taking a safety snapshot...")
 	snap, err := backup.TakeSnapshot("pre-update")
 	if err != nil {
-		// A snapshot we cannot take is a good reason not to proceed blindly.
-		return fmt.Errorf("could not take a safety snapshot: %w", err)
+		return false, fmt.Errorf("could not take a safety snapshot: %w", err)
 	}
 	logf("Snapshot saved: " + filepath.Base(snap.Dir))
 
+	tunnels := core.RunningTunnels()
+	panelActive := IsActive(app.WebUIService)
 	logf("Installing " + tag + "...")
-	if err := extractBinary(archive); err != nil {
-		return err
+	if err := os.Rename(binary, app.BinPath); err != nil {
+		return false, err
 	}
 
-	// Keep the standard layout recorded for the uninstaller.
+	prepareUpdatedServer(tag, logf)
+	later, err := restartAndCheckUpdate(snap, tunnels, panelActive, logf)
+	if err != nil {
+		return false, err
+	}
+	logf("Update complete ? now running " + tag + ".")
+	restartLast(later, logf)
+	return true, nil
+}
+
+func prepareUpdatedServer(version string, logf func(string)) {
 	_ = os.MkdirAll(app.BackupDir, 0755)
 	if InstallPath() == "" {
-		_ = os.MkdirAll(app.ConfigDir, 0755)
 		_ = os.WriteFile(app.InstallPathFile, []byte(app.InstallDir+"\n"), 0644)
 	}
 
-	// Re-apply the kernel tuning, but only where it was applied before.
-	//
-	// Nothing else rewrites /etc/sysctl.d/99-backpack.conf, so a value this
-	// program wrote and later regretted would otherwise outlive every update —
-	// which is exactly what happened with ip_local_port_range: servers tuned
-	// before the fix kept "1024 65535", and with it the chance of losing a
-	// service's port to an outgoing connection, however many versions they
-	// installed afterwards.
-	//
-	// Gated on the file existing, because installing a new version is not
-	// consent to have the kernel tuned. A machine that never ran Optimize is
-	// left exactly as it is; one that did gets the values this version believes
-	// in, which is the only way a fix to that file ever reaches it.
-	//
-	// Before the restarts below on purpose: the tunnels should come back up on
-	// the corrected settings rather than inherit the old ones for a while.
 	if optimize.WasApplied() {
 		logf("Re-applying kernel tuning (Optimize was run on this server)...")
 		optimize.ApplyQuiet(ReservedPorts())
 	}
-
-	// Correct what an older version left on this machine. Everything it touches
-	// is a value this program wrote itself and later decided was wrong, so it is
-	// applied rather than offered — see internal/manage/migrate.go. Before the
-	// restarts below on purpose, the same as the tuning above: a tunnel should
-	// come back up on the corrected settings, not inherit the old ones until
-	// something else happens to bounce it.
-	logf("Bringing this server up to date with " + tag + "...")
+	logf("Bringing this server up to date with " + version + "...")
 	MigrateAfterUpdate(logf)
+}
 
-	// Tunnels first, then the monitor and the panel — and whichever of those
-	// this process runs inside is left for last. See core/restartorder.go: an
-	// update started from the panel or the bot used to restart its own unit
-	// first and die there, before the tunnels, the health check or the
-	// rollback. The monitor is (re)installed on the way, so upgrading does not
-	// leave a machine that predates it with no watchdog and no alerts.
+func restartAndCheckUpdate(snap Snapshot, tunnels []Tunnel, panelActive bool, logf func(string)) ([]string, error) {
 	logf("Restarting services...")
-	ok, failed, later := RestartForNewBinary(logf)
-	logf(fmt.Sprintf("Restarted %d tunnels (%d failed).", ok, failed))
-
-	// Health check: every tunnel that has a unit must come back active.
+	ok, failed, later := core.RestartForNewBinary(tunnels, panelActive, logf)
+	logf(fmt.Sprintf("Restarted %d tunnels (%d failed).", ok, len(failed)))
 	logf("Checking health...")
-	if bad := unhealthyAfterUpdate(later); len(bad) > 0 {
-		logf("Health check FAILED for: " + strings.Join(bad, ", "))
-		logf("Rolling back to the previous version...")
-		if rerr := backup.RestoreSnapshot(snap, logf); rerr != nil {
-			return fmt.Errorf("update failed AND rollback failed: %v (rollback: %v) — "+
-				"restore manually from %s", strings.Join(bad, ", "), rerr, snap.Dir)
-		}
-		return fmt.Errorf("update to %s failed health check (%s) — rolled back to %s",
-			tag, strings.Join(bad, ", "), snap.Meta.Version)
+	bad := unhealthyAfterUpdate(tunnels, panelActive, failed, later)
+	if len(bad) == 0 {
+		logf("Health check passed.")
+		return later, nil
 	}
 
-	logf("Health check passed.")
-	logf("Update complete — now running " + tag + ".")
-	restartLast(later, logf)
-	return nil
+	logf("Health check failed for: " + strings.Join(bad, ", "))
+	logf("Rolling back to the previous version...")
+	if err := backup.RestoreUpdateSnapshot(snap, tunnels, panelActive, logf); err != nil {
+		return nil, fmt.Errorf("update failed health check (%s); rollback failed: %w (snapshot %s)",
+			strings.Join(bad, ", "), err, snap.Dir)
+	}
+	if failed := unhealthyAfterUpdate(tunnels, panelActive, nil, later); len(failed) > 0 {
+		return nil, fmt.Errorf("restored %s but these services did not recover: %s",
+			snap.Meta.Version, strings.Join(failed, ", "))
+	}
+	return nil, fmt.Errorf("update failed health check (%s) ? rolled back to %s",
+		strings.Join(bad, ", "), snap.Meta.Version)
 }
 
 // restartLast says that the unit this process runs in is restarted once the
@@ -743,10 +757,10 @@ func restartLast(units []string, logf func(string)) {
 //
 // skip names units restarted only after the check (the one hosting the caller),
 // which cannot be judged yet.
-func unhealthyAfterUpdate(skip []string) []string {
+func unhealthyAfterUpdate(tunnels []Tunnel, panelActive bool, failed, skip []string) []string {
 	skipped := func(unit string) bool { return slices.Contains(skip, unit) }
-	var bad []string
-	if !skipped(app.WebUIService) && fileExists(app.ServiceDir+"/"+app.WebUIService) &&
+	bad := append([]string(nil), failed...)
+	if panelActive && !skipped(app.WebUIService) &&
 		!WaitServiceActive(app.WebUIService, 20*time.Second) {
 		bad = append(bad, "web panel")
 	}
@@ -757,9 +771,8 @@ func unhealthyAfterUpdate(skip []string) []string {
 		!WaitServiceActive(app.MonitorService, 20*time.Second) {
 		bad = append(bad, "monitor")
 	}
-	for _, t := range List() {
-		// Only judge tunnels that are supposed to be running.
-		if !fileExists(app.ServiceDir + "/" + t.Service) {
+	for _, t := range tunnels {
+		if slices.Contains(failed, t.Name) {
 			continue
 		}
 		if !WaitServiceActive(t.Service, 20*time.Second) {

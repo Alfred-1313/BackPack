@@ -89,7 +89,7 @@ func Run() {
 		case "7":
 			telegramMenu()
 		case "8":
-			runUpdate(manage.ApplyMenuUpdate)
+			runUpdate(manage.ApplyUpdate)
 			keepUpdateOutput = true
 		case "9":
 			uninstallMenu()

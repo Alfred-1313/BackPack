@@ -11,7 +11,7 @@ import (
 	"github.com/backpack/backpack/internal/manage/backup"
 
 	"github.com/backpack/backpack/internal/app"
-	"github.com/backpack/backpack/internal/optimize"
+	"github.com/backpack/backpack/internal/manage/core"
 )
 
 // Updating from a release the operator downloaded themselves.
@@ -225,48 +225,18 @@ func ApplyLocalUpdate(u LocalUpdate, logf func(string)) error {
 	if what == "" {
 		what = filepath.Base(u.Path)
 	}
+	tunnels := core.RunningTunnels()
+	panelActive := IsActive(app.WebUIService)
 	logf("Installing " + what + "...")
 	if err := extractBinary(u.Path); err != nil {
 		return err
 	}
 
-	_ = os.MkdirAll(app.BackupDir, 0755)
-	if InstallPath() == "" {
-		_ = os.MkdirAll(app.ConfigDir, 0755)
-		_ = os.WriteFile(app.InstallPathFile, []byte(app.InstallDir+"\n"), 0644)
+	prepareUpdatedServer(what, logf)
+	later, err := restartAndCheckUpdate(snap, tunnels, panelActive, logf)
+	if err != nil {
+		return fmt.Errorf("%w. %s was left in place", err, u.Path)
 	}
-
-	// An offline install gets the same corrections as one from GitHub. It is
-	// the path taken on servers that cannot reach GitHub at all, which are the
-	// ones least likely to have anything else come along and fix them — see
-	// internal/manage/migrate.go, and ApplyUpdate for why both of these run
-	// before the restarts rather than after.
-	if optimize.WasApplied() {
-		logf("Re-applying kernel tuning (Optimize was run on this server)...")
-		optimize.ApplyQuiet(ReservedPorts())
-	}
-	logf("Bringing this server up to date with " + what + "...")
-	MigrateAfterUpdate(logf)
-
-	logf("Restarting services...")
-	ok, failed, later := RestartForNewBinary(logf)
-	logf(fmt.Sprintf("Restarted %d tunnels (%d failed).", ok, failed))
-
-	logf("Checking health...")
-	if bad := unhealthyAfterUpdate(later); len(bad) > 0 {
-		logf("Health check FAILED for: " + strings.Join(bad, ", "))
-		logf("Rolling back to the previous version...")
-		if rerr := backup.RestoreSnapshot(snap, logf); rerr != nil {
-			return fmt.Errorf("update failed AND rollback failed: %v (rollback: %v) — "+
-				"restore manually from %s", strings.Join(bad, ", "), rerr, snap.Dir)
-		}
-		// The archive stays. It is what the operator would reach for to try
-		// again, and deleting the file that failed would leave them with a
-		// rolled-back server and nothing to retry from.
-		return fmt.Errorf("the update failed its health check (%s) — rolled back to %s. "+
-			"%s was left in place", strings.Join(bad, ", "), snap.Meta.Version, u.Path)
-	}
-	logf("Health check passed.")
 
 	// Only now, with the new version running and every tunnel healthy.
 	if err := os.Remove(u.Path); err != nil {

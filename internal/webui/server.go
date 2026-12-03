@@ -908,7 +908,7 @@ func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		go func() {
-			err := manage.ApplyUpdate(updateProgress.log)
+			_, err := manage.ApplyUpdate(updateProgress.log)
 			updateProgress.finish(err)
 			// The panel's own unit restarts last, after the outcome is recorded
 			// (the restart ends this process).

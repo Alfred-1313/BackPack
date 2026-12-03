@@ -121,6 +121,15 @@ func pruneSnapshots() {
 // RestoreSnapshot puts the binary and configs from a snapshot back in place,
 // re-registers a unit for every tunnel it contains and restarts everything.
 func RestoreSnapshot(s Snapshot, logf func(string)) error {
+	return restoreSnapshot(s, core.List, core.IsEnabled(app.WebUIService) || core.IsActive(app.WebUIService), logf)
+}
+
+// RestoreUpdateSnapshot recovers the tunnels that were running before the update.
+func RestoreUpdateSnapshot(s Snapshot, tunnels []core.Tunnel, restartPanel bool, logf func(string)) error {
+	return restoreSnapshot(s, func() []core.Tunnel { return tunnels }, restartPanel, logf)
+}
+
+func restoreSnapshot(s Snapshot, restartTunnels func() []core.Tunnel, restartPanel bool, logf func(string)) error {
 	if logf == nil {
 		logf = func(string) {}
 	}
@@ -158,10 +167,14 @@ func RestoreSnapshot(s Snapshot, logf func(string)) error {
 	// The same order as the update itself, for the same reason: a rollback
 	// started from the panel runs inside the panel's unit. See
 	// core/restartorder.go.
-	ok, failed, later := core.RestartForNewBinary(logf)
-	logf(fmt.Sprintf("Restarted %d tunnels (%d failed).", ok, failed))
+	tunnels := restartTunnels()
+	ok, failed, later := core.RestartForNewBinary(tunnels, restartPanel, logf)
+	logf(fmt.Sprintf("Restarted %d tunnels (%d failed).", ok, len(failed)))
 	if len(later) > 0 {
 		logf(strings.Join(later, ", ") + " restarts next — this connection drops for a moment.")
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("could not restart: %s", strings.Join(failed, ", "))
 	}
 	return nil
 }

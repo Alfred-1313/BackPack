@@ -156,7 +156,7 @@ func main() {
 
 	configPath := flag.String("c", "", "path to a tunnel configuration file (TOML) — runs in engine mode")
 	showVersion := flag.Bool("v", false, "print the version and exit")
-	updateMenu := flag.Bool("update", false, "install the latest signed BackPack build and refresh the panel")
+	updateMenu := flag.Bool("update", false, "install the latest signed BackPack build and restart active tunnels")
 	restartAll := flag.Bool("restart-all", false, "restart every configured tunnel and exit (used by the auto-refresh job)")
 	tgReport := flag.Bool("telegram-report", false, "send a Telegram status report and exit (used by the scheduled job)")
 	webPanel := flag.Bool("webui", false, "run the web panel (used by the backpack-webui service)")
@@ -174,8 +174,12 @@ func main() {
 			fmt.Fprintln(os.Stderr, "Run sudo backpack -update.")
 			os.Exit(1)
 		}
-		if _, err := manage.ApplyMenuUpdate(func(line string) { fmt.Println(line) }); err != nil {
+		_, err := manage.ApplyUpdate(func(line string) { fmt.Println(line) })
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "BackPack update failed:", err)
+		}
+		manage.FinishDeferredRestarts()
+		if err != nil {
 			os.Exit(1)
 		}
 		return

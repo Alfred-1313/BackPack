@@ -2,9 +2,9 @@
 
 Choose **Update** (option 8) in the terminal menu to install the newest
 published release from the fork. The menu and web panel are part of the same
-binary. The update verifies the release, takes a restore point, then reloads
-the running web panel. Running tunnels pick up the new binary on their next
-restart. The same version can receive a refreshed build. The updater compares
+binary. The update verifies the release, takes a restore point and restarts
+the active tunnels on the new binary. It checks that they come back up before
+reloading a running web panel. The same version can receive a refreshed build. The updater compares
 the installed binary with the binary hash in the signed release checksum file.
 
 BackPack uses one stable version, **v2.0.11**, developed on **main**. Keep
@@ -32,8 +32,8 @@ To update from the terminal on Kharej:
 sudo backpack -update
 ```
 
-Through the terminal, the new build is used by running tunnels the next time
-they restart. On earlier builds, run `sudo backpack` and choose **Update (8)**.
+The terminal and panel use the same updater. On earlier builds, run
+`sudo backpack` and choose **Update (8)**.
 
 ## How it downloads
 
@@ -48,7 +48,7 @@ section in the main README.
 ## Safety net
 
 Before touching anything, Update saves a **restore point**. After installing it
-checks the web panel and restores the previous binary if the panel fails to restart.
+checks the restarted tunnels and restores the previous build if they fail to start.
 Use **Manage → Update Tools → Restore Points** for a manual rollback.
 
 ## Channels

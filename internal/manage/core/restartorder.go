@@ -57,14 +57,41 @@ func OwnUnit() string {
 	return ""
 }
 
-// RestartForNewBinary restarts every tunnel, then the monitor and the panel, and
+// RunningTunnels captures the tunnel services to bring onto the new binary.
+func RunningTunnels() []Tunnel {
+	return runningTunnels(List())
+}
+
+func runningTunnels(tunnels []Tunnel) []Tunnel {
+	var running []Tunnel
+	for _, t := range tunnels {
+		if t.Unrunnable != "" {
+			continue
+		}
+		state, _ := Systemctl("is-active", t.Service)
+		switch state {
+		case "active", "activating", "reloading":
+			running = append(running, t)
+		}
+	}
+	return running
+}
+
+// RestartForNewBinary restarts the selected tunnels, then the monitor and the panel, and
 // returns the units it deliberately left for RestartLater because the caller
 // runs inside them.
-func RestartForNewBinary(logf func(string)) (ok, failed int, later []string) {
+func RestartForNewBinary(tunnels []Tunnel, restartPanel bool, logf func(string)) (ok int, failed, later []string) {
 	if logf == nil {
 		logf = func(string) {}
 	}
-	ok, failed = RestartAll()
+	for _, t := range tunnels {
+		if err := RestartService(t.Service); err != nil {
+			failed = append(failed, t.Name)
+			logf("Could not restart tunnel " + t.Name + ": " + err.Error())
+			continue
+		}
+		ok++
+	}
 
 	own := OwnUnit()
 	if own == app.MonitorService {
@@ -79,7 +106,7 @@ func RestartForNewBinary(logf func(string)) (ok, failed int, later []string) {
 
 	if own == app.WebUIService {
 		later = append(later, app.WebUIService)
-	} else if IsEnabled(app.WebUIService) || IsActive(app.WebUIService) {
+	} else if restartPanel {
 		// The panel is optional; a machine without its unit has nothing to
 		// restart, and saying it failed would be a false alarm on every update.
 		if err := RestartService(app.WebUIService); err != nil {
