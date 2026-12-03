@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/backpack/backpack/internal/ctunnelcore"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 	"strings"
 	"time"
 
@@ -94,6 +95,13 @@ func tunnelHealthWith(t core.Tunnel, pairs [][2]string) Health {
 			h.State, h.Detail = "online", "C-Tunnel reports an authenticated peer"
 		} else {
 			h.State, h.Detail = "offline", "C-Tunnel is waiting for an authenticated peer"
+		}
+	case strings.HasPrefix(t.Transport, "wattunnel/"):
+		h.Connected = wattunnelcore.Connected(t.Name)
+		if h.Connected {
+			h.State, h.Detail = "online", "WatTunnel reports an authenticated peer"
+		} else {
+			h.State, h.Detail = "offline", "WatTunnel is waiting for an authenticated peer"
 		}
 	case t.UsesExternalHelper():
 		h.State, h.Detail = "unknown", "Tunnel engine is active; see its log for peer status"

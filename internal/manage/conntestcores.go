@@ -20,6 +20,7 @@ import (
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/tunnel/naive"
 	"github.com/backpack/backpack/internal/udppadder"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 	"github.com/backpack/backpack/internal/xraycore"
 )
 
@@ -29,6 +30,8 @@ func ctCoreID(tr string) string {
 	switch {
 	case ctunnelMode(tr):
 		return "ctunnel"
+	case wattunnelMode(tr):
+		return "wattunnel"
 	case tr == paqetcore.Transport:
 		return "paqet"
 	case tr == pahlavi.Transport:
@@ -65,6 +68,9 @@ func ctInstalledTestCore(ctx context.Context, id string) string {
 	switch id {
 	case "ctunnel":
 		v, _ := ctunnelcore.InstalledVersion()
+		return v
+	case "wattunnel":
+		v, _ := wattunnelcore.InstalledVersion()
 		return v
 	case "paqet":
 		v, _, err := paqetcore.InstalledVersion()
@@ -137,6 +143,11 @@ func ctInstallTestCore(ctx context.Context, id, version string) error {
 			return ctunnelcore.InstallUpdate(ctx, version)
 		}
 		return ctunnelcore.Ensure(ctx)
+	case "wattunnel":
+		if version != "" {
+			return wattunnelcore.InstallUpdate(ctx, version)
+		}
+		return wattunnelcore.Ensure(ctx)
 	case "paqet":
 		if version != "" {
 			return paqetcore.InstallUpdate(ctx, version)

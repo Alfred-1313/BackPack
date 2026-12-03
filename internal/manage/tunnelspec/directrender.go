@@ -512,6 +512,9 @@ func TunnelDirection(t Tunnel) string {
 	if t.CTunnelDirection != "" {
 		return t.CTunnelDirection
 	}
+	if t.WatTunnelDirection != "" {
+		return t.WatTunnelDirection
+	}
 	if t.Transport == "paqet/kcp" {
 		return "direct"
 	}

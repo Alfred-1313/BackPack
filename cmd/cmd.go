@@ -24,6 +24,7 @@ import (
 	"github.com/backpack/backpack/internal/utils"
 	"github.com/backpack/backpack/internal/utils/handlers"
 	"github.com/backpack/backpack/internal/utils/network"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 )
 
 var (
@@ -112,6 +113,12 @@ func Run(configPath string, ctx context.Context) {
 	if cfg.CTunnel.Present() {
 		if err := ctunnelcore.Run(ctx, tunnelNameFromPath(configPath), cfg.CTunnel); err != nil {
 			logger.Errorf("C-Tunnel stopped: %v", err)
+		}
+		return
+	}
+	if cfg.WatTunnel.Present() {
+		if err := wattunnelcore.Run(ctx, tunnelNameFromPath(configPath), cfg.WatTunnel); err != nil {
+			logger.Errorf("WatTunnel stopped: %v", err)
 		}
 		return
 	}

@@ -59,6 +59,12 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		}
 		return importedSetupLink(ctunnelShare(name, cfg.CTunnel))
 	}
+	if cfgErr == nil && cfg.WatTunnel.Present() {
+		if cfg.WatTunnel.Side != "iran" {
+			return SetupLinkInfo{}, fmt.Errorf("open WatTunnel Setup on Iran")
+		}
+		return importedSetupLink(wattunnelShare(name, cfg.WatTunnel))
+	}
 	if cfgErr == nil && cfg.Paqet.Present() {
 		if cfg.Paqet.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open Paqet Setup on Iran")

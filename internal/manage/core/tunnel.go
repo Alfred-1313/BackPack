@@ -19,16 +19,17 @@ import (
 
 // Tunnel is a discovered tunnel derived from a config file on disk.
 type Tunnel struct {
-	Name             string
-	Role             string // "server" or "client"
-	Transport        string
-	MatrixDirection  string
-	EasyTierReverse  bool
-	PenguDirection   string
-	CTunnelDirection string
-	Addr             string   // listener or dial target visible to the peer
-	Ports            []string // server only
-	Service          string
+	Name               string
+	Role               string // "server" or "client"
+	Transport          string
+	MatrixDirection    string
+	EasyTierReverse    bool
+	PenguDirection     string
+	CTunnelDirection   string
+	WatTunnelDirection string
+	Addr               string   // listener or dial target visible to the peer
+	Ports              []string // server only
+	Service            string
 
 	// Unrunnable says why this tunnel's config can no longer start, in the
 	// engine's own words; empty when it can. Set for the two kinds v2.0.0
@@ -44,7 +45,7 @@ func (t Tunnel) IsDagger() bool { return strings.HasPrefix(t.Transport, "dagger/
 
 // UsesExternalHelper is true when the data plane has its own health and counters.
 func (t Tunnel) UsesExternalHelper() bool {
-	return strings.HasPrefix(t.Transport, "paqet/") || strings.HasPrefix(t.Transport, "pahlavi/") || strings.HasPrefix(t.Transport, "ctunnel/") || t.IsDagger() || strings.HasPrefix(t.Transport, "backhaul/") || strings.HasPrefix(t.Transport, "pengu/")
+	return strings.HasPrefix(t.Transport, "paqet/") || strings.HasPrefix(t.Transport, "pahlavi/") || strings.HasPrefix(t.Transport, "ctunnel/") || strings.HasPrefix(t.Transport, "wattunnel/") || t.IsDagger() || strings.HasPrefix(t.Transport, "backhaul/") || strings.HasPrefix(t.Transport, "pengu/")
 }
 
 // List scans the config directory and returns all tunnels, sorted by name.
@@ -76,6 +77,16 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 	case cfg.CTunnel.Present():
 		c := cfg.CTunnel
 		t.Role, t.Transport, t.CTunnelDirection = "server", "ctunnel/"+c.Method, c.Direction
+		peer := c.KharejHost
+		if c.Side == "iran" {
+			t.Ports = c.Ports
+		} else {
+			t.Role, peer = "client", c.IranHost
+		}
+		t.Addr = net.JoinHostPort(peer, strconv.Itoa(int(c.Port)))
+	case cfg.WatTunnel.Present():
+		c := cfg.WatTunnel
+		t.Role, t.Transport, t.WatTunnelDirection = "server", "wattunnel/"+c.Method, c.Direction
 		peer := c.KharejHost
 		if c.Side == "iran" {
 			t.Ports = c.Ports

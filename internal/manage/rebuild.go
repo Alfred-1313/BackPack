@@ -75,6 +75,9 @@ func readRebuild(name string) (RebuildInfo, error) {
 		case cfg.CTunnel.Present():
 			info.Direction, info.Port = cfg.CTunnel.Direction, linkPort(cfg.CTunnel.Port)
 			info.CTunnelProfile = cfg.CTunnel.Profile
+		case cfg.WatTunnel.Present():
+			info.Direction, info.Port = cfg.WatTunnel.Direction, linkPort(cfg.WatTunnel.Port)
+			info.Preset = cfg.WatTunnel.Profile
 		case cfg.Paqet.Present():
 			c := cfg.Paqet
 			c.Key = ""

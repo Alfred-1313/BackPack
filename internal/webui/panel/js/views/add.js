@@ -72,12 +72,13 @@ export function addView(ctx, replaceName = '') {
         return !message;
       };
 
-      const [omniChoices, backhaulChoices, daggerChoices, penguChoices, cTunnelChoices] = await Promise.all([
+      const [omniChoices, backhaulChoices, daggerChoices, penguChoices, cTunnelChoices, watTunnelChoices] = await Promise.all([
         api.omniOptions().catch(e => { oops(e); return []; }),
         api.backhaulOptions().catch(e => { oops(e); return []; }),
         api.daggerOptions().catch(e => { oops(e); return []; }),
         api.penguOptions().catch(e => { oops(e); return []; }),
         api.cTunnelOptions().catch(e => { oops(e); return []; }),
+        api.watTunnelOptions().catch(e => { oops(e); return []; }),
       ]);
       const omniEntries = direction => omniChoices.filter(item => item.direction === direction).map(item => {
         const value = 'omni-' + item.value;
@@ -104,6 +105,10 @@ export function addView(ctx, replaceName = '') {
         value: id, mode: id.slice('ctunnel-'.length), label, ctunnel: true,
         port: true, forward: true, secret: false, setupFamilies: ['ipv4'],
       }]);
+      const watTunnelEntries = watTunnelChoices.map(({id, label}) => [id, {
+        value: id, mode: id.slice('wattunnel-'.length), label, wattunnel: true,
+        port: true, forward: true, secret: false, setupFamilies: ['ipv4'],
+      }]);
       const managedReverse = new Map([
         ['pahlavi-tcp', { value: 'pahlavi-tcp', mode: 'pahlavi', label: 'TCP', pahlavi: true,
           port: true, forward: true, secret: false, setupFamilies: ['ipv4'] }],
@@ -114,6 +119,7 @@ export function addView(ctx, replaceName = '') {
         ...daggerEntries('reverse'),
         ...penguEntries('reverse'),
         ...cTunnelEntries,
+        ...watTunnelEntries,
         matrixEntry('reverse'),
         ['easytier-reverse', { value: 'easytier-reverse', mode: 'easytier', label: easyMeshName,
           port: true, forward: true, udp: true, setupFamilies: ['ipv4', 'ipv6'],
@@ -125,6 +131,7 @@ export function addView(ctx, replaceName = '') {
         ...daggerEntries('direct'),
         ...penguEntries('direct'),
         ...cTunnelEntries,
+        ...watTunnelEntries,
         ...backhaulChoices.filter(item => item.value === 'tun-ipx').map(item => ['backhaul-tun-ipx', {
           ...item, value: 'backhaul-tun-ipx', mode: item.value, port: false, secret: false,
           forward: true, needsRoot: true, setupFamilies: ['ipv4'],
@@ -174,7 +181,7 @@ export function addView(ctx, replaceName = '') {
       const directSetup = () => chosen.direction === 'direct' && managedDirect.get(chosen.carrier);
       const cTunnelSetup = () => {
         const choice = directSetup() || reverseSetup();
-        return choice?.ctunnel ? choice : null;
+        return choice?.ctunnel || choice?.wattunnel ? choice : null;
       };
       function mtProxyModes() {
         if (chosen.direction === 'direct') {
@@ -1264,8 +1271,11 @@ export function addView(ctx, replaceName = '') {
           box.hidden = direct && ['gretap', 'l2tpv3', 'easytier', 'waterwall-packet'].includes(chosen.carrier);
           if (box.hidden) return;
           const p = chosen.preset || 'turbo';
+          const watTunnel = cTunnelSetup()?.wattunnel;
           let cells;
-          if (direct && chosen.carrier === 'pck') {
+          if (watTunnel) {
+            cells = [['Carrier connections', { balance: 4, turbo: 8, aggressive: 16 }[p] ?? 8]];
+          } else if (direct && chosen.carrier === 'pck') {
             /* PCK has no queue and no socket buffer: what a preset sets is the
                KCP engine's own parameters, which the server spells out. */
             const o = (directOpts?.presets || []).find(x => x.value === p) || {};
@@ -1286,8 +1296,9 @@ export function addView(ctx, replaceName = '') {
             ].filter(c => c.length === 2);
           }
           const label = p[0].toUpperCase() + p.slice(1);
+          const presetHint = watTunnel ? 'WatTunnel' : `${direct ? (chosen.carrier === 'pck' ? 'on PCK' : 'on this direct tunnel') : `on ${esc((chosen.transport || '').toUpperCase())}`} · change any of it under ${direct && chosen.carrier === 'pck' ? 'PCK fine-tune' : 'Optional → Fine Tune'}`;
           box.innerHTML = `<div class="rp-sets-h"><b>What ${esc(label)} sets</b>
-              <small>${direct ? (chosen.carrier === 'pck' ? 'on PCK' : 'on this direct tunnel') : `on ${esc((chosen.transport || '').toUpperCase())}`} · change any of it under ${direct && chosen.carrier === 'pck' ? 'PCK fine-tune' : 'Optional → Fine Tune'}</small></div>
+              <small>${presetHint}</small></div>
             <div class="rp-sets-g">${cells.map(([k, v], i) =>
               `<div style="--d:${i * 35}ms"><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`).join('')}</div>`;
         });
@@ -1701,16 +1712,19 @@ export function addView(ctx, replaceName = '') {
       function paintSetupTuning() {
         if (!setupGroups) return;
         if (cTunnelSecretRow) {
-          const active = !!cTunnelSetup();
-          cTunnelSecretRow.hidden = cTunnelPerformance.hidden = !active;
-          if (active) {
+          const setup = cTunnelSetup();
+          cTunnelSecretRow.hidden = !setup;
+          cTunnelPerformance.hidden = !setup?.ctunnel;
+          if (setup) {
             const direct = chosen.direction === 'direct';
             const port = direct ? directPort : reversePort;
+            const protocol = setup.ctunnel ? 'UDP' : 'TCP';
             port.closest('.f3').querySelector('.hint').textContent = direct
-              ? 'Kharej listens on this UDP port.' : 'This server listens on this UDP port.';
+              ? `Kharej listens on this ${protocol} port.` : `This server listens on this ${protocol} port.`;
             const forward = direct ? directForward : reverseForward;
             forward.closest('.f3').querySelector('.hint').textContent =
-              'Enter 443 or 443=8443. C-Tunnel forwards both TCP and UDP to the target port on Kharej.';
+              setup.ctunnel ? 'Enter 443 or 443=8443. C-Tunnel forwards TCP and UDP to Kharej.'
+                : 'Enter 443 or 443=8443. WatTunnel forwards TCP to the target port on Kharej.';
             if (direct) {
               directPeer.closest('.f3').hidden = true;
               root.querySelectorAll('[name="localIp"], [name="peerIp"], [name="greKey"]').forEach(i => { i.closest('.f3').hidden = true; });
@@ -2366,7 +2380,7 @@ export function addView(ctx, replaceName = '') {
           ports: relevant(input) ? input.value.trim() : '',
           proxy: mtProxyMapping(),
           tcp: !udpOnly,
-          udp: udpOnly || !!cTunnelSetup() || checked('tune.acceptUDP') || checked('routedAcceptUdp'),
+          udp: udpOnly || !!cTunnelSetup()?.ctunnel || checked('tune.acceptUDP') || checked('routedAcceptUdp'),
           tunnelPort: !direct && relevant(reversePort) ? reversePort.value.trim() : '',
           tunnelTransport: !direct ? chosen.transport || '' : '',
         };
@@ -2471,11 +2485,14 @@ export function addView(ctx, replaceName = '') {
         const cTunnel = cTunnelSetup();
         if (cTunnel) {
           const port = Number(payload.tunnelPort);
-          if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a C-Tunnel UDP port from 1 to 65535.');
-          if (!cTunnelSecret.checkValidity()) throw new Error('Enter a 64-character hexadecimal C-Tunnel token.');
-          return createDestination('ctunnel', {name: payload.name, method: cTunnel.mode, direction: chosen.direction,
-            port, secret: cTunnelSecret.value, ports: payload.ports || '', profile: cTunnelProfile.value, setupFamily},
-            api.cTunnelCreate);
+          const wattunnel = cTunnel.wattunnel;
+          if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a tunnel port from 1 to 65535.');
+          if (!cTunnelSecret.checkValidity()) throw new Error('Enter a 64-character hexadecimal token.');
+          const preset = ['balance', 'turbo', 'aggressive'].includes(chosen.preset) ? chosen.preset : 'turbo';
+          return createDestination(wattunnel ? 'wattunnel' : 'ctunnel',
+            {name: payload.name, method: cTunnel.mode, direction: chosen.direction, port, secret: cTunnelSecret.value,
+              ports: payload.ports || '', profile: wattunnel ? preset : cTunnelProfile.value, setupFamily},
+            wattunnel ? api.watTunnelCreate : api.cTunnelCreate);
         }
         if (directSetup()?.paqet) {
           const port = String(payload.tunnelPort || '');

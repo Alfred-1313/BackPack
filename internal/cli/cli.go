@@ -154,6 +154,8 @@ func Run(args []string) Result {
 		return runPahlavi(args[1:])
 	case "ctunnel":
 		return runCTunnel(args[1:])
+	case "wattunnel":
+		return runWatTunnel(args[1:])
 	case "udp-padder":
 		return runUDPPadder(args[1:])
 	case "easy-mesh":
@@ -552,7 +554,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "network", "paqet", "pahlavi", "ctunnel", "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3", "sing-box", "xray":
+	case "network", "paqet", "pahlavi", "ctunnel", "wattunnel", "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3", "sing-box", "xray":
 		return true
 	}
 	return false

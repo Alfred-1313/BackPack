@@ -12,6 +12,7 @@ import (
 	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 )
 
 // ValidPort reports whether s is a valid TCP/UDP port number.
@@ -118,7 +119,19 @@ func ValidateConfigFile(path string) []string {
 	}
 
 	if cfg.CTunnel.Present() {
+		if cfg.WatTunnel.Present() {
+			return []string{"[ctunnel] must be the only tunnel in the file"}
+		}
 		if err := ctunnelcore.Validate(cfg.CTunnel); err != nil {
+			return []string{err.Error()}
+		}
+		return nil
+	}
+	if cfg.WatTunnel.Present() {
+		if cfg.Paqet.Present() || cfg.Pahlavi.Present() || cfg.Pengu.Present() || cfg.Matrix.Present() || cfg.Backhaul.Present() || cfg.Dagger.Present() || cfg.Server.BindAddr != "" || cfg.Client.RemoteAddr != "" || cfg.L3.Enabled() || cfg.Direct.Present() {
+			return []string{"[wattunnel] must be the only tunnel in the file"}
+		}
+		if err := wattunnelcore.Validate(cfg.WatTunnel); err != nil {
 			return []string{err.Error()}
 		}
 		return nil

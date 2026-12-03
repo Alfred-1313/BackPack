@@ -21,6 +21,7 @@ import (
 	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/udppadder"
 	"github.com/backpack/backpack/internal/waterwall"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 	"github.com/backpack/backpack/internal/xraycore"
 )
 
@@ -108,6 +109,13 @@ func EngineChecks(parent context.Context) []EngineCheck {
 		ct.Detail = err.Error()
 	}
 	checks = append(checks, ct)
+	wt := EngineCheck{Group: group, Name: wattunnelcore.Label, Level: "fail", Detail: "WatTunnel core not installed", GitHubRepository: wattunnelcore.Repository}
+	if version, err := wattunnelcore.InstalledVersion(); err == nil {
+		wt.Level, wt.Version, wt.Detail = "ok", version, "Installed from "+wattunnelcore.Repository
+	} else if !errors.Is(err, os.ErrNotExist) {
+		wt.Detail = err.Error()
+	}
+	checks = append(checks, wt)
 	padding := EngineCheck{Group: group, Name: udppadder.Label, Level: "fail", Detail: "Verified UDP Padder binaries missing"}
 	if version, source, err := udppadder.InstalledVersion(); err == nil {
 		padding.Level, padding.Version, padding.Detail = "ok", version, source

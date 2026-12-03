@@ -20,6 +20,8 @@ const gostNames = new Map([
 ]);
 
 export function transportDisplay(id, label) {
+  if (id === 'wattunnel-grpc' || id === 'wattunnel/grpc') return { name: 'gRPC / TLS', source: 'WatTunnel' };
+  if (id === 'wattunnel-h2c' || id === 'wattunnel/h2c') return { name: 'HTTP/2 (h2c)', source: 'WatTunnel' };
   if (id === 'ctunnel-udpmux' || id === 'ctunnel/udpmux') return { name: 'UDP Mux', source: 'C-Tunnel' };
   if (id === 'ctunnel-game-kcp' || id === 'ctunnel/game-kcp') return { name: 'Gaming KCP', source: 'C-Tunnel' };
   if (id === 'paqet-kcp' || id === 'paqet/kcp') return { name: 'KCP', source: 'Paqet' };

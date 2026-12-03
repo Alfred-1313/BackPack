@@ -157,6 +157,13 @@ func (s *server) rebuildDestination(r *http.Request, req rebuildRequest, plan ma
 			}
 			return commit(func() (manage.SetupLinkInfo, error) { return manage.CreateCTunnel(ctx, lifetime, f) })
 		})
+	case "wattunnel":
+		setup, err = rebuildForm(req.Form, func(f manage.WatTunnelForm) (manage.SetupLinkInfo, error) {
+			if f.Direction == "direct" {
+				return manage.CreateWatTunnel(ctx, lifetime, f)
+			}
+			return commit(func() (manage.SetupLinkInfo, error) { return manage.CreateWatTunnel(ctx, lifetime, f) })
+		})
 	case "pengu":
 		setup, err = rebuildForm(req.Form, func(f manage.PenguForm) (manage.SetupLinkInfo, error) {
 			if err := manage.RequireInstalledCore(ctx, pengutunnel.Label); err != nil {

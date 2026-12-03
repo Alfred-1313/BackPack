@@ -55,6 +55,8 @@ func ctTerminalCore(tr string) string {
 		return "EasyTier"
 	}
 	switch id := ctCoreID(tr); id {
+	case "wattunnel":
+		return "WatTunnel"
 	case "matrix":
 		return "Tinc"
 	case "gost-2":

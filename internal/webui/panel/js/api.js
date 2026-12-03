@@ -420,6 +420,11 @@ export const cTunnelCreate = form => post('/api/ctunnel',form);
 export const cTunnelUpdateCheck = () => get('/api/ctunnel/update');
 export const cTunnelCoreStatus = id => get('/api/ctunnel/core'+(id?'?id='+encodeURIComponent(id):''));
 export const cTunnelCoreUpdate = version => post('/api/ctunnel/core',{version});
+export const watTunnelOptions = () => get('/api/wattunnel');
+export const watTunnelCreate = form => post('/api/wattunnel',form);
+export const watTunnelUpdateCheck = () => get('/api/wattunnel/update');
+export const watTunnelCoreStatus = id => get('/api/wattunnel/core'+(id?'?id='+encodeURIComponent(id):''));
+export const watTunnelCoreUpdate = version => post('/api/wattunnel/core',{version});
 
 export const icmpStatus = () => get('/api/network/icmp');
 export const icmpSet = enabled => post('/api/network/icmp', {enabled});

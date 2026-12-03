@@ -153,6 +153,9 @@ func peerRemovalIdentity(t Tunnel, cfg config.Config) (string, string) {
 	case cfg.CTunnel.Present() && cfg.CTunnel.Token != "":
 		c := cfg.CTunnel
 		return removalFingerprint("ctunnel", c.Direction, c.Method, c.Token, linkPort(c.Port)), c.Side
+	case cfg.WatTunnel.Present() && cfg.WatTunnel.Token != "":
+		c := cfg.WatTunnel
+		return removalFingerprint("wattunnel", c.Direction, c.Method, c.Token, linkPort(c.Port)), c.Side
 	case cfg.Paqet.Present():
 		c := cfg.Paqet
 		return removalFingerprint("paqet", c.Key, linkPort(c.Port)), c.Side

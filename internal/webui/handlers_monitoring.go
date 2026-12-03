@@ -26,6 +26,7 @@ import (
 	"github.com/backpack/backpack/internal/tunnel/naive"
 	"github.com/backpack/backpack/internal/udppadder"
 	"github.com/backpack/backpack/internal/waterwall"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 	"github.com/backpack/backpack/internal/xraycore"
 )
 
@@ -104,6 +105,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			}
 			if engines[i].Name == ctunnelcore.Label && ctunnelcore.Supported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "ctunnel"
+			}
+			if engines[i].Name == wattunnelcore.Label && wattunnelcore.Supported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "wattunnel"
 			}
 			if engines[i].Name == udppadder.Label && udppadder.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "udp-padder"
