@@ -64,6 +64,15 @@ func printShareLink(name string) bool {
 	}
 	if parsed.PeerSide() == "kharej" {
 		printLinkBlock(link, "sudo backpack → Setup Kharej → Setup Link")
+		if supportsPeerMove(parsed) {
+			target := parsed.Host
+			if parsed.Kind == "reverse" {
+				target = host
+			}
+			fmt.Println()
+			tui.Info("Move An Existing Tunnel After Restoring A Backup:")
+			fmt.Println(movePeerCommand(link, parsed.Host, target))
+		}
 	} else {
 		fmt.Println()
 		fmt.Println(link)

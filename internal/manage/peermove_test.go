@@ -97,3 +97,10 @@ func TestMovePeerAvailabilityChecksDirectionAndIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestMovePeerCommandOverridesTheOldLinkAddress(t *testing.T) {
+	command := movePeerCommand("backpack://2.example", "203.0.113.10", "198.51.100.15")
+	if command != "sudo backpack link apply --move-peer --host 198.51.100.15 'backpack://2.example'" {
+		t.Fatal("the transfer used the address that could have been restored from a different server")
+	}
+}

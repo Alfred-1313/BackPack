@@ -51,6 +51,7 @@ type SetupLinkInfo struct {
 // SetupLinkFor builds a tunnel's setup link. host overrides the address the
 // link names; empty uses this server's public address, as the menu does.
 func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
+	requestedHost := strings.Trim(strings.TrimSpace(host), "[]")
 	cfg, cfgErr := LoadTunnelConfig(name)
 	if cfgErr == nil && cfg.Paqet.Present() {
 		if cfg.Paqet.Side != "iran" {
@@ -75,10 +76,15 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 			return SetupLinkInfo{}, fmt.Errorf("open Setup link on Iran to get the Backhaul join command")
 		}
 		c := cfg.Backhaul
-		if host = strings.Trim(strings.TrimSpace(host), "[]"); host != "" {
-			c.IranHost = host
+		if requestedHost != "" {
+			c.IranHost = requestedHost
 		}
-		return importedSetupLink(backhaulShare(name, c))
+		link := backhaulShare(name, c)
+		info, err := importedSetupLink(link)
+		if err == nil && supportsPeerMove(link) {
+			info.MovePeerApply = movePeerCommand(info.Link, link.Host, reverseMoveHost(requestedHost))
+		}
+		return info, err
 	}
 	if cfgErr == nil && cfg.Dagger.Present() {
 		if cfg.Dagger.Role != "server" {
@@ -130,7 +136,11 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		}
 		info.Apply = "sudo backpack link apply " + args
 		if supportsPeerMove(l) {
-			info.MovePeerApply = movePeerCommand(raw, l.Host)
+			target := l.Host
+			if l.Kind == "reverse" {
+				target = reverseMoveHost(requestedHost)
+			}
+			info.MovePeerApply = movePeerCommand(raw, l.Host, target)
 		}
 		info.Install = InstallCommand(raw)
 		info.Where = "sudo backpack → Setup Kharej → Setup Link"
@@ -151,8 +161,5 @@ func importedSetupLink(l ShareLink) (SetupLinkInfo, error) {
 	info := SetupLinkInfo{Name: l.Name, Link: raw, For: "kharej", Kind: l.Kind, Host: l.Host,
 		Pengu: strings.HasPrefix(l.Tr, "pengu-"),
 		Apply: "sudo backpack link apply '" + raw + "'", Install: InstallCommand(raw), Where: "sudo backpack link apply"}
-	if supportsPeerMove(l) {
-		info.MovePeerApply = movePeerCommand(raw, l.Host)
-	}
 	return info, nil
 }

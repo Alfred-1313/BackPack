@@ -42,10 +42,22 @@ func supportsPeerMove(link ShareLink) bool {
 	}
 }
 
-func movePeerCommand(raw, host string) string {
+// The regular link may include a dial address inherited with a backup. Use the
+// destination explicitly selected in the panel or detected on this server.
+func reverseMoveHost(requested string) string {
+	if requested != "" {
+		return requested
+	}
+	return linkHost()
+}
+
+func movePeerCommand(raw, linkHost, target string) string {
 	command := "sudo backpack link apply --move-peer "
-	if _, err := netip.ParseAddr(host); err != nil {
+	address, err := newPeerAddress(target, "")
+	if err != nil {
 		command += "--host " + greHostPlaceholder + " "
+	} else if !sameGREEndpoint(linkHost, address.String()) {
+		command += "--host " + address.String() + " "
 	}
 	return command + "'" + raw + "'"
 }
