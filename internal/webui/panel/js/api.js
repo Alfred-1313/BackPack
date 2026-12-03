@@ -434,3 +434,9 @@ export const netSpeedAction = (action, id, answer, signal) => post('/api/network
 export const hostToolStatus = tool => get('/api/host-tools?tool=' + encodeURIComponent(tool), AbortSignal.timeout(6000));
 export const hostToolAction = (tool, request) =>
   post('/api/host-tools?tool=' + encodeURIComponent(tool), request, AbortSignal.timeout(6000));
+
+export const udp2rawOptions = () => get('/api/udp2raw');
+export const udp2rawCreate = form => post('/api/udp2raw',form);
+export const udp2rawUpdateCheck = () => get('/api/udp2raw/update');
+export const udp2rawCoreStatus = id => get('/api/udp2raw/core'+(id?'?id='+encodeURIComponent(id):''));
+export const udp2rawCoreUpdate = version => post('/api/udp2raw/core',{version});

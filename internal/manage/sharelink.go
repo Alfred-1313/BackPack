@@ -120,6 +120,7 @@ type ShareLink struct {
 	WaterWallWorkers  int    `json:"www,omitempty"`
 
 	// Imported transports' extra peer settings.
+	UDP2RawOptions  string `json:"u2r,omitempty"`
 	PaqetOptions    string `json:"pqo,omitempty"`
 	PeerHost        string `json:"ph,omitempty"`
 	IranIPv6        string `json:"i6,omitempty"`
@@ -841,6 +842,9 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 
 	default:
 		return "", fmt.Errorf("%q is not a tunnel this version can hand over", name)
+	}
+	if cfg.UDP2Raw.Present() && cfg.UDP2Raw.Side == "iran" {
+		return udp2rawShare(name, cfg.UDP2Raw)
 	}
 
 	// A kernel GRE tunnel has no token to hand over, and needs none: what the

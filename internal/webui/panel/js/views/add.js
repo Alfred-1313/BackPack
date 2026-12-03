@@ -72,13 +72,14 @@ export function addView(ctx, replaceName = '') {
         return !message;
       };
 
-      const [omniChoices, backhaulChoices, daggerChoices, penguChoices, cTunnelChoices, watTunnelChoices] = await Promise.all([
+      const [omniChoices, backhaulChoices, daggerChoices, penguChoices, cTunnelChoices, watTunnelChoices, udp2rawChoices] = await Promise.all([
         api.omniOptions().catch(e => { oops(e); return []; }),
         api.backhaulOptions().catch(e => { oops(e); return []; }),
         api.daggerOptions().catch(e => { oops(e); return []; }),
         api.penguOptions().catch(e => { oops(e); return []; }),
         api.cTunnelOptions().catch(e => { oops(e); return []; }),
         api.watTunnelOptions().catch(e => { oops(e); return []; }),
+        api.udp2rawOptions().catch(e => { oops(e); return []; }),
       ]);
       const omniEntries = direction => omniChoices.filter(item => item.direction === direction).map(item => {
         const value = 'omni-' + item.value;
@@ -132,6 +133,10 @@ export function addView(ctx, replaceName = '') {
         ...penguEntries('direct'),
         ...cTunnelEntries,
         ...watTunnelEntries,
+        ...udp2rawChoices.map(({id, label}) => [id, {
+          value: id, mode: id.slice('udp2raw-'.length), label, udp2raw: true,
+          port: true, forward: true, secret: false, needsRoot: true, setupFamilies: ['ipv4'],
+        }]),
         ...backhaulChoices.filter(item => item.value === 'tun-ipx').map(item => ['backhaul-tun-ipx', {
           ...item, value: 'backhaul-tun-ipx', mode: item.value, port: false, secret: false,
           forward: true, needsRoot: true, setupFamilies: ['ipv4'],
@@ -181,7 +186,7 @@ export function addView(ctx, replaceName = '') {
       const directSetup = () => chosen.direction === 'direct' && managedDirect.get(chosen.carrier);
       const cTunnelSetup = () => {
         const choice = directSetup() || reverseSetup();
-        return choice?.ctunnel || choice?.wattunnel ? choice : null;
+        return choice?.ctunnel || choice?.wattunnel || choice?.udp2raw ? choice : null;
       };
       function mtProxyModes() {
         if (chosen.direction === 'direct') {
@@ -297,7 +302,7 @@ export function addView(ctx, replaceName = '') {
       const setupProfile = () => opts.setupPerformance?.[chosen.direction === 'direct' ? chosen.carrier : chosen.transport];
       const setupChoices = new Map();
       let paqetFields;
-      let cTunnelSecret, cTunnelProfile, cTunnelSecretRow, cTunnelPerformance;
+      let cTunnelSecret, cTunnelProfile, cTunnelSecretRow, cTunnelPerformance, udp2rawFields;
       let setupGroups, lastSetupProfile, daggerFields, penguFields, pahlaviGroup, pahlaviSync, pahlaviAuto;
       const addressChoice = el('select', { id: 'setupAddressFamily' }, [
         el('option', { value: 'ipv4', text: 'IPv4', selected: true }),
@@ -891,6 +896,7 @@ export function addView(ctx, replaceName = '') {
           ? 'Enter one TCP forward. For example, 443=8443 sends Iran port 443 to Kharej port 8443.'
           : ipx ? 'Optional. Forwards TCP to the Kharej tunnel address.'
             : isMatrix ? 'Optional. Enter local ports, or use a peer private address such as 443=10.203.42.1:8443.' : forwardPortsHint;
+        directPort.closest('.f3').querySelector('label').textContent = 'Tunnel port';
         directForward.placeholder = gost ? '443=8443' : routed ? '443, 2053=8443' : '2087';
         const udpAnchor = (reverseMatrix || reverseEasyTier ? reverseForward : directForward).closest('.f3');
         if (forwardUDP.previousElementSibling !== udpAnchor) udpAnchor.after(forwardUDP);
@@ -1715,6 +1721,12 @@ export function addView(ctx, replaceName = '') {
           const setup = cTunnelSetup();
           cTunnelSecretRow.hidden = !setup;
           cTunnelPerformance.hidden = !setup?.ctunnel;
+          if (udp2rawFields) {
+            const {group, seqRow, manualRow} = udp2rawFields;
+            group.hidden = !setup?.udp2raw;
+            seqRow.hidden = !setup?.mode?.endsWith('faketcp');
+            manualRow.hidden = setup?.mode === 'easy-faketcp';
+          }
           if (setup) {
             const direct = chosen.direction === 'direct';
             const port = direct ? directPort : reversePort;
@@ -1725,6 +1737,16 @@ export function addView(ctx, replaceName = '') {
             forward.closest('.f3').querySelector('.hint').textContent =
               setup.ctunnel ? 'Enter 443 or 443=8443. C-Tunnel forwards TCP and UDP to Kharej.'
                 : 'Enter 443 or 443=8443. WatTunnel forwards TCP to the target port on Kharej.';
+            if (setup.udp2raw) {
+              const icmp = setup.mode === 'icmp';
+              port.closest('.f3').querySelector('label').textContent = icmp ? 'ICMP identifier' : 'Tunnel port';
+              port.closest('.f3').querySelector('.hint').textContent = icmp ? 'ICMP uses no TCP or UDP tunnel port.'
+                : `Kharej receives ${setup.mode === 'udp' ? 'UDP' : 'TCP'} transport traffic on this port.`;
+              forward.closest('.f3').querySelector('label').textContent = 'UDP forward';
+              forward.closest('.f3').querySelector('.hint').textContent =
+                'Enter 51820=51821 for a loopback listener and target. Use 0.0.0.0:51820=127.0.0.1:51821 to listen on all interfaces.';
+              forward.placeholder = '51820=51821';
+            }
             if (direct) {
               directPeer.closest('.f3').hidden = true;
               root.querySelectorAll('[name="localIp"], [name="peerIp"], [name="greKey"]').forEach(i => { i.closest('.f3').hidden = true; });
@@ -2095,6 +2117,7 @@ export function addView(ctx, replaceName = '') {
         cTunnelPerformance = el('div', {class: 'grp3', hidden: true},
           el('div', {class: 'f3'}, el('label', {for: cTunnelProfile.id, text: 'C-Tunnel performance profile'}), cTunnelProfile));
         perf.append(cTunnelPerformance);
+        udp2rawFields = addUDP2RawFields(perf);
         const sync = tuningField('pahlaviSyncPort', 'Sync port');
         pahlaviSync = sync.input;
         pahlaviSync.value = '7001';
@@ -2149,6 +2172,39 @@ export function addView(ctx, replaceName = '') {
         if (back) back.disabled = true;
         paintNav(0);
         applyShape();
+      }
+      function addUDP2RawFields(perf) {
+        const group = el('section', {class: 'grp3', hidden: true}, el('div', {class: 'gl3', text: 'udp2raw settings'}));
+        const fields = el('div', {class: 'fgrid'});
+        const row = (id, label, field, hint) => el('div', {class: 'f3'},
+          el('label', {for: id, text: label}), field, hint && el('p', {class: 'hint', text: hint}));
+        const count = (id, label, min, max, value, hint) => {
+          const input = el('input', {id, type: 'number', min, max, step: 1, value});
+          fields.append(row(id, label, input, hint));
+          return input;
+        };
+        const choice = (id, values) => el('select', {id}, values.map(([value, text]) => el('option', {value, text})));
+        const cipher = choice('udp2raw-cipher', [['aes128cbc', 'AES-128-CBC'], ['aes128cfb', 'AES-128-CFB']]);
+        fields.append(row(cipher.id, 'Cipher', cipher, 'HMAC-SHA1 authentication and anti-replay are enabled on both ends.'));
+        const bufferKiB = count('udp2raw-buffer', 'Socket buffer (KiB)', 10, 10240, 1024);
+        const mtuWarning = count('udp2raw-mtu', 'MTU warning (bytes)', 500, 1500, 1375, 'Warns on large UDP packets. It does not change interface MTU.');
+        const heartbeatBytes = count('udp2raw-heartbeat', 'Heartbeat payload (bytes)', 0, 1500, 0);
+        const sequenceMode = choice('udp2raw-sequence', [['', 'Upstream default'], ['0', '0'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']]);
+        const seqRow = row(sequenceMode.id, 'FakeTCP sequence mode', sequenceMode);
+        const check = (id, label, hint) => {
+          const input = el('input', {id, type: 'checkbox'});
+          const wrap = el('div', {class: 'f3'}, el('label', {for: id}, input, ' ' + label), el('p', {class: 'hint', text: hint}));
+          fields.append(wrap);
+          return {input, wrap};
+        };
+        fields.append(seqRow);
+        const gro = check('udp2raw-gro', 'Fix GRO', 'Enable the core’s receive workaround for oversized packets from GRO.');
+        const manual = check('udp2raw-firewall', 'Manage firewall manually',
+          'With this off, BackPack adds a scoped iptables rule and removes it when the tunnel stops.');
+        group.append(fields);
+        perf.append(group);
+        return {group, cipher, bufferKiB, mtuWarning, heartbeatBytes, sequenceMode, seqRow, fixGRO: gro.input,
+          manualFirewall: manual.input, manualRow: manual.wrap};
       }
       function stageReplacement() {
         const steps = paneList();
@@ -2267,6 +2323,13 @@ export function addView(ctx, replaceName = '') {
           paqetFields.paint(); paintSetupTuning();
         }
         if (replacement.ctunnelProfile) cTunnelProfile.value = replacement.ctunnelProfile;
+        if (replacement.udp2rawSettings) {
+          for (const [key, value] of Object.entries(replacement.udp2rawSettings)) {
+            const input = udp2rawFields[key];
+            if (input?.type === 'checkbox') input.checked = value;
+            else if (input) input.value = value;
+          }
+        }
         if (replacement.pahlavi) {
           setupChoices.set('pahlavi-tcp', preset === 'custom' ? 'turbo' : preset || 'turbo');
           pahlaviSync.value = replacement.pahlavi.syncPort;
@@ -2375,7 +2438,7 @@ export function addView(ctx, replaceName = '') {
           const node = root.querySelector('input[name="' + name + '"]');
           return !!node?.checked && !node.dataset.drawn && relevant(node.parentElement);
         };
-        const udpOnly = !direct && ['udp', 'udp-padder'].includes(chosen.transport);
+        const udpOnly = !!directSetup()?.udp2raw || !direct && ['udp', 'udp-padder'].includes(chosen.transport);
         const request = {
           ports: relevant(input) ? input.value.trim() : '',
           proxy: mtProxyMapping(),
@@ -2486,6 +2549,19 @@ export function addView(ctx, replaceName = '') {
         if (cTunnel) {
           const port = Number(payload.tunnelPort);
           const wattunnel = cTunnel.wattunnel;
+          if (cTunnel.udp2raw) {
+            if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a tunnel port or ICMP identifier from 1 to 65535.');
+            if (!cTunnelSecret.checkValidity()) throw new Error('Enter a 64-character hexadecimal key.');
+            const {cipher, bufferKiB, mtuWarning, heartbeatBytes, sequenceMode, seqRow, manualFirewall, manualRow, fixGRO} = udp2rawFields;
+            for (const input of [bufferKiB, mtuWarning, heartbeatBytes]) {
+              if (input.value !== '' && !input.checkValidity()) throw new Error('Check ' + input.closest('.f3').querySelector('label').textContent + '.');
+            }
+            const settings = {cipher: cipher.value, bufferKiB: Number(bufferKiB.value), mtuWarning: Number(mtuWarning.value),
+              heartbeatBytes: Number(heartbeatBytes.value), manualFirewall: !manualRow.hidden && manualFirewall.checked, fixGRO: fixGRO.checked};
+            if (!seqRow.hidden && sequenceMode.value !== '') settings.sequenceMode = Number(sequenceMode.value);
+            return createDestination('udp2raw', {name: payload.name, method: cTunnel.mode, port,
+              secret: cTunnelSecret.value, ports: payload.ports || '', setupFamily, settings}, api.udp2rawCreate);
+          }
           if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a tunnel port from 1 to 65535.');
           if (!cTunnelSecret.checkValidity()) throw new Error('Enter a 64-character hexadecimal token.');
           const preset = ['balance', 'turbo', 'aggressive'].includes(chosen.preset) ? chosen.preset : 'turbo';

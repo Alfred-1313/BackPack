@@ -20,6 +20,7 @@ import (
 	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/server"
+	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/udppadder"
 	"github.com/backpack/backpack/internal/utils"
 	"github.com/backpack/backpack/internal/utils/handlers"
@@ -119,6 +120,12 @@ func Run(configPath string, ctx context.Context) {
 	if cfg.WatTunnel.Present() {
 		if err := wattunnelcore.Run(ctx, tunnelNameFromPath(configPath), cfg.WatTunnel); err != nil {
 			logger.Errorf("WatTunnel stopped: %v", err)
+		}
+		return
+	}
+	if cfg.UDP2Raw.Present() {
+		if err := udp2rawcore.Run(ctx, tunnelNameFromPath(configPath), cfg.UDP2Raw); err != nil {
+			logger.Errorf("udp2raw stopped: %v", err)
 		}
 		return
 	}

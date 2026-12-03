@@ -96,6 +96,8 @@ func tunnelHealthWith(t core.Tunnel, pairs [][2]string) Health {
 		} else {
 			h.State, h.Detail = "offline", "C-Tunnel is waiting for an authenticated peer"
 		}
+	case strings.HasPrefix(t.Transport, "udp2raw/"):
+		h.State, h.Detail = "unknown", "udp2raw service is active. Use Connection Test to verify traffic."
 	case strings.HasPrefix(t.Transport, "wattunnel/"):
 		h.Connected = wattunnelcore.Connected(t.Name)
 		if h.Connected {

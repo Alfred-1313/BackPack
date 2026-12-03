@@ -24,6 +24,7 @@ import (
 	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
+	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/utils/network"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 )
@@ -393,6 +394,17 @@ func tunnelChecksFor(t core.Tunnel, pairs [][2]string) []Check {
 		}
 		return append(out, Check{Group: g, Name: "Config", Level: CheckOK,
 			Detail: "Original C-Tunnel engine, " + ctunnelcore.LabelFor(cfg.CTunnel.Method) + ", " + cfg.CTunnel.Profile})
+	}
+	if strings.HasPrefix(t.Transport, "udp2raw/") {
+		cfg, err := core.LoadTunnelConfig(t.Name)
+		if err == nil {
+			err = udp2rawcore.Validate(cfg.UDP2Raw)
+		}
+		if err != nil {
+			return append(out, Check{Group: g, Name: "Config", Level: CheckFail, Detail: err.Error()})
+		}
+		return append(out, Check{Group: g, Name: "Config", Level: CheckOK,
+			Detail: "udp2raw " + udp2rawcore.LabelFor(cfg.UDP2Raw.Method) + " (UDP forwarding)"})
 	}
 	if strings.HasPrefix(t.Transport, "wattunnel/") {
 		cfg, err := core.LoadTunnelConfig(t.Name)

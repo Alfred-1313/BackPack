@@ -2,6 +2,7 @@
 // transports, including the native Dagger HTTP variants, need no extra core.
 function requiredCores(transport, side = 'server') {
   if (transport.startsWith('ctunnel-')) return ['C-Tunnel'];
+  if (transport.startsWith('udp2raw-')) return ['udp2raw'];
   if (transport.startsWith('wattunnel-')) return ['WatTunnel'];
   if (transport.startsWith('backhaul-')) return ['Backhaul'];
   if (transport.startsWith('dagger-')) return ['DaggerConnect'];

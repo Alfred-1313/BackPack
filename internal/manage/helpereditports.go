@@ -41,6 +41,17 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 		if c.Listens() {
 			binds[helperBind{"udp", ":" + linkPort(c.Port)}] = true
 		}
+	case cfg.UDP2Raw.Present():
+		c := cfg.UDP2Raw
+		if c.Side == "iran" {
+			binds[helperBind{"udp", c.Listen}] = true
+		} else if c.Method != "icmp" {
+			network := "tcp"
+			if c.Method == "udp" {
+				network = "udp"
+			}
+			binds[helperBind{network, ":" + linkPort(c.TunnelPort)}] = true
+		}
 	case cfg.WatTunnel.Present():
 		c := cfg.WatTunnel
 		if c.Side == "iran" {

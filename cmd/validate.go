@@ -14,6 +14,7 @@ import (
 	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/tunnel/l3"
+	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 )
 
@@ -21,6 +22,14 @@ import (
 // built from it — the checks the engines themselves make before opening
 // anything, run early so a reload can refuse a file instead of dying on it.
 func checkEngine(cfg *config.Config) error {
+	if cfg.UDP2Raw.Present() {
+		if cfg.CTunnel.Present() || cfg.WatTunnel.Present() || cfg.Paqet.Present() || cfg.Pahlavi.Present() ||
+			cfg.Pengu.Present() || cfg.Matrix.Present() || cfg.Backhaul.Present() || cfg.Dagger.Present() ||
+			cfg.Server.BindAddr != "" || cfg.Client.RemoteAddr != "" || cfg.L3.Enabled() || cfg.Direct.Present() {
+			return errors.New("[udp2raw] must be the only tunnel in the file")
+		}
+		return udp2rawcore.Validate(cfg.UDP2Raw)
+	}
 	if cfg.CTunnel.Present() {
 		if cfg.WatTunnel.Present() || cfg.Paqet.Present() || cfg.Pahlavi.Present() || cfg.Pengu.Present() || cfg.Matrix.Present() || cfg.Backhaul.Present() || cfg.Dagger.Present() || cfg.Server.BindAddr != "" || cfg.Client.RemoteAddr != "" || cfg.L3.Enabled() || cfg.Direct.Present() {
 			return errors.New("[ctunnel] must be the only tunnel in the file")

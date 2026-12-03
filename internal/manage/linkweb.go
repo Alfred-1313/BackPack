@@ -65,6 +65,9 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		}
 		return importedSetupLink(wattunnelShare(name, cfg.WatTunnel))
 	}
+	if cfg.UDP2Raw.Present() && cfg.UDP2Raw.Side == "iran" {
+		return udp2rawSetupLink(name, cfg.UDP2Raw)
+	}
 	if cfgErr == nil && cfg.Paqet.Present() {
 		if cfg.Paqet.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open Paqet Setup on Iran")

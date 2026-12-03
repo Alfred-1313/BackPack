@@ -12,6 +12,7 @@ import (
 	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
+	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 )
 
@@ -118,6 +119,17 @@ func ValidateConfigFile(path string) []string {
 		return []string{Unparsable + ": " + err.Error()}
 	}
 
+	if cfg.UDP2Raw.Present() {
+		if cfg.CTunnel.Present() || cfg.WatTunnel.Present() || cfg.Paqet.Present() || cfg.Pahlavi.Present() ||
+			cfg.Pengu.Present() || cfg.Matrix.Present() || cfg.Backhaul.Present() || cfg.Dagger.Present() ||
+			cfg.Server.BindAddr != "" || cfg.Client.RemoteAddr != "" || cfg.L3.Enabled() || cfg.Direct.Present() {
+			return []string{"[udp2raw] must be the only tunnel in the file"}
+		}
+		if err := udp2rawcore.Validate(cfg.UDP2Raw); err != nil {
+			return []string{err.Error()}
+		}
+		return nil
+	}
 	if cfg.CTunnel.Present() {
 		if cfg.WatTunnel.Present() {
 			return []string{"[ctunnel] must be the only tunnel in the file"}

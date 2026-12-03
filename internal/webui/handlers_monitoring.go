@@ -24,6 +24,7 @@ import (
 	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/tunhist"
 	"github.com/backpack/backpack/internal/tunnel/naive"
+	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/udppadder"
 	"github.com/backpack/backpack/internal/waterwall"
 	"github.com/backpack/backpack/internal/wattunnelcore"
@@ -105,6 +106,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			}
 			if engines[i].Name == ctunnelcore.Label && ctunnelcore.Supported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "ctunnel"
+			}
+			if engines[i].Name == udp2rawcore.Label && udp2rawcore.Supported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "udp2raw"
 			}
 			if engines[i].Name == wattunnelcore.Label && wattunnelcore.Supported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "wattunnel"

@@ -2,8 +2,6 @@ package manage
 
 import (
 	"fmt"
-	"github.com/backpack/backpack/internal/ctunnelcore"
-	"github.com/backpack/backpack/internal/wattunnelcore"
 	"io"
 	"math"
 	"os"
@@ -12,10 +10,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
+	"github.com/backpack/backpack/internal/udp2rawcore"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 	"golang.org/x/sys/unix"
 )
 
@@ -47,6 +48,9 @@ var ctTransportNames = map[string]string{
 func ctName(tr string) string {
 	if ctunnelMode(tr) {
 		return ctunnelcore.LabelFor(tr)
+	}
+	if udp2rawMode(tr) {
+		return udp2rawcore.LabelFor(tr)
 	}
 	if wattunnelMode(tr) {
 		return wattunnelcore.LabelFor(tr)

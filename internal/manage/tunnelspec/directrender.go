@@ -515,7 +515,7 @@ func TunnelDirection(t Tunnel) string {
 	if t.WatTunnelDirection != "" {
 		return t.WatTunnelDirection
 	}
-	if t.Transport == "paqet/kcp" {
+	if t.Transport == "paqet/kcp" || strings.HasPrefix(t.Transport, "udp2raw/") {
 		return "direct"
 	}
 	if t.PenguDirection != "" {

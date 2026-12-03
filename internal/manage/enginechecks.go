@@ -19,6 +19,7 @@ import (
 	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/singboxcore"
+	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/udppadder"
 	"github.com/backpack/backpack/internal/waterwall"
 	"github.com/backpack/backpack/internal/wattunnelcore"
@@ -115,7 +116,11 @@ func EngineChecks(parent context.Context) []EngineCheck {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		wt.Detail = err.Error()
 	}
-	checks = append(checks, wt)
+	raw := EngineCheck{Group: group, Name: udp2rawcore.Label, Level: "fail", Detail: "udp2raw core not installed", GitHubRepository: udp2rawcore.Repository}
+	if version, err := udp2rawcore.InstalledVersion(); err == nil {
+		raw.Level, raw.Version, raw.Detail = "ok", version, "Installed from "+udp2rawcore.Repository
+	}
+	checks = append(checks, wt, raw)
 	padding := EngineCheck{Group: group, Name: udppadder.Label, Level: "fail", Detail: "Verified UDP Padder binaries missing"}
 	if version, source, err := udppadder.InstalledVersion(); err == nil {
 		padding.Level, padding.Version, padding.Detail = "ok", version, source

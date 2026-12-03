@@ -19,6 +19,7 @@ import (
 	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/tunnel/naive"
+	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/udppadder"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 	"github.com/backpack/backpack/internal/xraycore"
@@ -30,6 +31,8 @@ func ctCoreID(tr string) string {
 	switch {
 	case ctunnelMode(tr):
 		return "ctunnel"
+	case udp2rawMode(tr):
+		return "udp2raw"
 	case wattunnelMode(tr):
 		return "wattunnel"
 	case tr == paqetcore.Transport:
@@ -68,6 +71,9 @@ func ctInstalledTestCore(ctx context.Context, id string) string {
 	switch id {
 	case "ctunnel":
 		v, _ := ctunnelcore.InstalledVersion()
+		return v
+	case "udp2raw":
+		v, _ := udp2rawcore.InstalledVersion()
 		return v
 	case "wattunnel":
 		v, _ := wattunnelcore.InstalledVersion()
@@ -143,6 +149,11 @@ func ctInstallTestCore(ctx context.Context, id, version string) error {
 			return ctunnelcore.InstallUpdate(ctx, version)
 		}
 		return ctunnelcore.Ensure(ctx)
+	case "udp2raw":
+		if version != "" {
+			return udp2rawcore.InstallUpdate(ctx, version)
+		}
+		return udp2rawcore.Ensure(ctx)
 	case "wattunnel":
 		if version != "" {
 			return wattunnelcore.InstallUpdate(ctx, version)

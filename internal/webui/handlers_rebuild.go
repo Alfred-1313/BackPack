@@ -157,6 +157,10 @@ func (s *server) rebuildDestination(r *http.Request, req rebuildRequest, plan ma
 			}
 			return commit(func() (manage.SetupLinkInfo, error) { return manage.CreateCTunnel(ctx, lifetime, f) })
 		})
+	case "udp2raw":
+		setup, err = rebuildForm(req.Form, func(f manage.UDP2RawForm) (manage.SetupLinkInfo, error) {
+			return manage.CreateUDP2Raw(ctx, lifetime, f)
+		})
 	case "wattunnel":
 		setup, err = rebuildForm(req.Form, func(f manage.WatTunnelForm) (manage.SetupLinkInfo, error) {
 			if f.Direction == "direct" {

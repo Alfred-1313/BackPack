@@ -20,6 +20,11 @@ const gostNames = new Map([
 ]);
 
 export function transportDisplay(id, label) {
+  if (id.startsWith('udp2raw-') || id.startsWith('udp2raw/')) {
+    const mode = id.slice('udp2raw-'.length);
+    const names = {'easy-faketcp': 'Easy FakeTCP', faketcp: 'FakeTCP', udp: 'Raw UDP', icmp: 'ICMP'};
+    if (names[mode]) return {name: names[mode], source: 'udp2raw'};
+  }
   if (id === 'wattunnel-grpc' || id === 'wattunnel/grpc') return { name: 'gRPC / TLS', source: 'WatTunnel' };
   if (id === 'wattunnel-h2c' || id === 'wattunnel/h2c') return { name: 'HTTP/2 (h2c)', source: 'WatTunnel' };
   if (id === 'ctunnel-udpmux' || id === 'ctunnel/udpmux') return { name: 'UDP Mux', source: 'C-Tunnel' };
