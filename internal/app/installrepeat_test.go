@@ -264,32 +264,31 @@ esac
 		if strings.Contains(string(picker), "DaggerConnect Free") || strings.Contains(string(picker), "itsFLoKi/daggerConnect") {
 			t.Fatalf("the picker must not offer a second legacy DaggerConnect core\n%s", picker)
 		}
-		first := strings.Index(string(picker), "Included cores")
-		included := strings.Index(string(picker), "[ 0 ]   Install included cores")
+		included := strings.Index(string(picker), "[ 0 ]   Install included cores only")
 		optional := strings.Index(string(picker), "Optional cores")
 		backhaul := strings.Index(string(picker), "[ 1 ]   Backhaul")
 		waterwall := strings.Index(string(picker), "[ 2 ]   WaterWall")
-		if first < 0 || included <= first || optional <= included || backhaul <= optional || waterwall <= backhaul {
+		if included < 0 || optional <= included || backhaul <= optional || waterwall <= backhaul || strings.Contains(string(picker), "Page 1/") {
 			t.Fatalf("included cores must appear above the numbered optional cores\n%s", picker)
 		}
-		defaults := string(picker)[first:included]
+		defaults := string(picker)[included:optional]
 		for _, name := range []string{"BackPack", "sing-box", "NaiveProxy"} {
-			if !strings.Contains(defaults, "          "+name) {
+			if !strings.Contains(defaults, name) {
 				t.Fatalf("missing unnumbered included core %s\n%s", name, picker)
 			}
 		}
-		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 24 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
+		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 21 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
 		cmd.Stdin = strings.NewReader("1\n19\n0,9\n")
 		picker, err = cmd.CombinedOutput()
-		greenGOST := "\x1b[38;2;96;211;148m  [ 9 ]   GOST 3"
+		greenStatus := "\x1b[38;2;96;211;148m[Installed]"
 		if err != nil || !strings.Contains(string(picker), "Select cores:") ||
-			!strings.Contains(string(picker), greenGOST) || !strings.Contains(string(picker), "[ 10 ]  GOST 2") ||
-			!strings.Contains(string(picker), "[ 19 ]  Next page") || !strings.Contains(string(picker), "Page 2/2") ||
+			!strings.Contains(string(picker), greenStatus) || !strings.Contains(string(picker), "[ 10 ]  GOST 2") ||
+			!strings.Contains(string(picker), "[ 19 ] Next") || !strings.Contains(string(picker), "Page 2/2") ||
 			strings.Count(string(picker), "\x1b[2J") != 4 ||
-			!strings.Contains(string(picker), "\x1b[38;2;96;211;148m          NaiveProxy") ||
+			!strings.Contains(string(picker), "NaiveProxy") ||
 			strings.Contains(string(picker), "[ 12 ]  sing-box") || strings.Contains(string(picker), "[ 13 ]  NaiveProxy") ||
-			!strings.Contains(string(picker), "[ 17 ]  All optional cores") || !strings.Contains(string(picker), "Not installed") {
+			!strings.Contains(string(picker), "[ 17 ]  All optional cores") || !strings.Contains(string(picker), "[Missing]") {
 			t.Fatalf("the paged picker must mark installed cores and accept 0 with an optional core: %v\n%s", err, picker)
 		}
 		if log, err := os.ReadFile(filepath.Join(dir, "log", "install.log")); err != nil ||
@@ -298,10 +297,10 @@ esac
 		}
 		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 13 cols 34; bash %q </dev/null", scriptPath), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color", "NO_COLOR=1")
-		cmd.Stdin = strings.NewReader("1\n19\n20\n18\n0\n")
+		cmd.Stdin = strings.NewReader("1\n\x1b[6~\x1b[5~18\n0\n")
 		picker, err = cmd.CombinedOutput()
-		if err != nil || strings.Count(string(picker), "Page 1/5") != 2 ||
-			!strings.Contains(string(picker), "Page 2/5  19 Next  20 Prev") ||
+		if err != nil || strings.Count(string(picker), "Page 1/7") != 2 ||
+			!strings.Contains(string(picker), "Page 2/7  19 Next  20 Prev") ||
 			strings.Contains(string(picker), "Installation complete.") {
 			t.Fatalf("the narrow picker must page in both directions and return without installing: %v\n%s", err, picker)
 		}
