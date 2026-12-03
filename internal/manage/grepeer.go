@@ -1,15 +1,19 @@
 package manage
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/enginectl"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 )
@@ -26,9 +30,22 @@ func sameGREEndpoint(a, b string) bool {
 	return a != "" && strings.EqualFold(a, b)
 }
 
-// Reapplying a GRE link can change its random key after Iran is rebuilt.
-// Reuse the named listener only for the same remote endpoint. An identical
-// key and endpoint also identify an existing listener set up under an alias.
+// A named listener can follow a restored Iran server when the link still
+// describes the same keyed tunnel and both private addresses match.
+func matchesGREPeer(old config.L3Config, n NewDirectTunnel) bool {
+	if old.Mode != "listen" || old.Carrier != n.Carrier {
+		return false
+	}
+	if sameGREEndpoint(old.Addr, n.PeerAddr) {
+		return true
+	}
+	local, peer := net.ParseIP(hostOnly(n.LocalIP)), net.ParseIP(hostOnly(n.PeerIP))
+	return n.GREKey != 0 && old.GREKey == n.GREKey && local != nil && peer != nil &&
+		local.Equal(net.ParseIP(hostOnly(old.LocalIP))) && peer.Equal(net.ParseIP(hostOnly(old.PeerIP)))
+}
+
+// applyGREPeer reuses a listener for its current endpoint or migrates the named
+// listener identified by the link. A key and endpoint can also match an alias.
 func applyGREPeer(n NewDirectTunnel, allowFreeName bool) (LinkApplied, error) {
 	var out LinkApplied
 	n.Name = strings.TrimSpace(n.Name)
@@ -58,7 +75,7 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName bool) (LinkApplied, error) {
 		if err != nil {
 			return out, err
 		}
-		if cfg.L3.Carrier == carrier && cfg.L3.Mode == "listen" && sameGREEndpoint(cfg.L3.Addr, n.PeerAddr) {
+		if matchesGREPeer(cfg.L3, n) {
 			if existing != "" && existing != n.Name {
 				return out, fmt.Errorf("GRE key already belongs to %q", existing)
 			}
@@ -91,7 +108,7 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName bool) (LinkApplied, error) {
 		return out, err
 	}
 	old := cfg.L3
-	if old.Mode != "listen" || old.Carrier != carrier || !sameGREEndpoint(old.Addr, n.PeerAddr) {
+	if !matchesGREPeer(old, n) {
 		return out, fmt.Errorf("existing tunnel %q is not the matching GRE listener", existing)
 	}
 	if n.Name != "" && n.Name != existing && (n.LocalIP != "" && hostOf(n.LocalIP) != hostOf(old.LocalIP) || n.PeerIP != "" && hostOf(n.PeerIP) != hostOf(old.PeerIP)) {
@@ -111,8 +128,13 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName bool) (LinkApplied, error) {
 	// Keep local interface selection, binding, and administrative settings.
 	local := directSpecFrom(existing, old)
 	before := local.Render()
+	moving := !sameGREEndpoint(old.Addr, desired.Addr)
+	if moving {
+		local.Addr = desired.Addr
+	} else {
+		local.LocalIP, local.PeerIP = desired.LocalIP, desired.PeerIP
+	}
 	local.Carrier, local.GREKey = desired.Carrier, desired.GREKey
-	local.LocalIP, local.PeerIP = desired.LocalIP, desired.PeerIP
 	local.MTU, local.MSSClamp = desired.MTU, desired.MSSClamp
 	if n.AutoMTU != nil {
 		local.AutoMTU = n.AutoMTU
@@ -130,7 +152,11 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName bool) (LinkApplied, error) {
 		if err = validateRendered(body); err != nil {
 			return out, err
 		}
-		if err = tunnelspec.ApplyBody(existing, body, "GRE peer setup"); err != nil {
+		var check func() error
+		if moving {
+			check = func() error { return verifyMovedGREPeer(existing, desired.Addr) }
+		}
+		if err = tunnelspec.ApplyBodyChecked(existing, body, "GRE peer setup", check); err != nil {
 			return out, err
 		}
 	} else if !IsActive(service) {
@@ -139,4 +165,33 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName bool) (LinkApplied, error) {
 		}
 	}
 	return LinkApplied{Name: existing, Service: service, Kind: "direct", Transport: local.Carrier, Active: IsActive(service), Updated: true}, nil
+}
+
+// Use a live status from the new engine. Metrics on disk can still show the
+// old Iran peer as connected just after the listener is restarted.
+func verifyMovedGREPeer(name, endpoint string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, endpoint)
+	if err != nil {
+		return fmt.Errorf("resolve the new Iran peer %s: %w", endpoint, err)
+	}
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		var status enginectl.Status
+		probe, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+		err := enginectl.AskContext(probe, name, enginectl.OpStatus, &status)
+		stop()
+		if err == nil && status.Name == name && status.Connected && slices.ContainsFunc(addresses, func(a net.IPAddr) bool {
+			return sameGREEndpoint(a.IP.String(), status.Peer)
+		}) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+		case <-tick.C:
+		}
+	}
+	return fmt.Errorf("new Iran peer %s did not answer across the GRE tunnel", endpoint)
 }

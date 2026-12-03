@@ -230,6 +230,43 @@ func TestGREIranFormFromThePanel(t *testing.T) {
 	}
 }
 
+func TestGREPeerMoveRequiresTheSameKeyAndTunnelAddresses(t *testing.T) {
+	old := config.L3Config{
+		Mode: "listen", Carrier: l3.CarrierGRE, Addr: "192.0.2.10", GREKey: 8123,
+		LocalIP: "10.10.0.2/30", PeerIP: "10.10.0.1",
+	}
+	link := MirrorForPeer(ShareLink{
+		Kind: "direct", From: "iran", Tr: l3.CarrierGRE, Name: "DE", Host: "192.0.2.11",
+		GREKey: old.GREKey, LocalIP: "10.10.0.1/30", PeerIP: "10.10.0.2",
+	}).ToNewDirectTunnel()
+	if link.Name != "DE-kharej" || !matchesGREPeer(old, link) {
+		t.Fatal("link from restored Iran did not match the existing listener")
+	}
+	for name, change := range map[string]func(*NewDirectTunnel){
+		"key":             func(n *NewDirectTunnel) { n.GREKey++ },
+		"local address":   func(n *NewDirectTunnel) { n.LocalIP = "10.10.0.3" },
+		"peer address":    func(n *NewDirectTunnel) { n.PeerIP = "10.10.1.1" },
+		"missing address": func(n *NewDirectTunnel) { n.LocalIP = "" },
+		"carrier":         func(n *NewDirectTunnel) { n.Carrier = l3.CarrierGRETAP },
+	} {
+		t.Run(name, func(t *testing.T) {
+			different := link
+			change(&different)
+			if matchesGREPeer(old, different) {
+				t.Fatal("unrelated tunnel matched the existing listener")
+			}
+		})
+	}
+	old.GREKey, link.GREKey = 0, 0
+	if matchesGREPeer(old, link) {
+		t.Fatal("keyless tunnel could replace a peer at a different address")
+	}
+	link.PeerAddr, link.GREKey = old.Addr, 123
+	if !matchesGREPeer(old, link) {
+		t.Fatal("existing peer should still accept a new key at the same address")
+	}
+}
+
 // Several GRE tunnels on one server, two of them to the same kharej: each gets
 // its own interface, its own /30 and its own key, and the second to the same
 // kharej with the first one's key is refused before the kernel refuses it.

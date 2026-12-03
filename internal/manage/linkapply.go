@@ -293,6 +293,9 @@ func applyDirectLink(link ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 		}
 		form.SpoofPeerIP = ip.String()
 	}
+	if host := strings.Trim(strings.TrimSpace(o.Host), "[]"); l3.KernelCarrier(link.Tr) && host != "" {
+		form.ServerAddr = host
+	}
 	if l3.PortlessLinkCarrier(link.Tr) && strings.TrimSpace(form.ServerAddr) == "" {
 		// The kharej's GRE link names the Iran server's real address.
 		host := strings.Trim(strings.TrimSpace(o.Host), "[]")
