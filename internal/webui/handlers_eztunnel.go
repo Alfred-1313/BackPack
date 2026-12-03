@@ -34,7 +34,7 @@ func (s *server) handleEZTunnel(w http.ResponseWriter, r *http.Request) {
 }
 
 var ezTunnelCore = releaseCore{name: eztunnelcore.Label, repo: eztunnelcore.Repository, jobKind: "eztunnel-core",
-	command: eztunnelcore.UpdateCommand, install: eztunnelcore.InstallUpdate,
+	command: eztunnelcore.UpdateCommand, install: eztunnelcore.InstallUpdate, installTimeout: eztunnelcore.InstallTimeout,
 	check: func(ctx context.Context) (releaseCoreCheck, error) {
 		c, err := eztunnelcore.CheckUpdate(ctx)
 		return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset}, err

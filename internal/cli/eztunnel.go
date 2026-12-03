@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/backpack/backpack/internal/eztunnelcore"
 )
@@ -25,7 +24,7 @@ func runEZTunnel(args []string) Result {
 	if !isRoot() {
 		return fail(CodeFailed, "run the EZTunnel command with sudo\n")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), eztunnelcore.InstallTimeout)
 	defer cancel()
 	var err error
 	switch {
