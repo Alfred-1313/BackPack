@@ -41,6 +41,7 @@ func exitCLI(r cli.Result) {
 	if r.Err != "" {
 		fmt.Fprint(os.Stderr, r.Err)
 	}
+	manage.FinishDeferredRestarts()
 	os.Exit(r.Code)
 }
 

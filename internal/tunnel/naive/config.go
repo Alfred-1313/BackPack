@@ -117,7 +117,7 @@ func ValidateClient(c *config.ClientConfig) error {
 	if err != nil || u.Host != n.Server || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("client.naive.server must contain only a hostname or IP and port")
 	}
-	if err := credentials(n.Binary, n.Username, n.Password); err != nil {
+	if err := credentials(ResolveClient(n.Binary), n.Username, n.Password); err != nil {
 		return err
 	}
 	if n.Connections < 0 || n.Connections > 16 {

@@ -61,7 +61,7 @@ func StartClient(ctx context.Context, c *config.ClientConfig, log *logrus.Logger
 	if c.Naive.CAFile != "" && mode == "client" {
 		env = replaceEnv(env, "SSL_CERT_FILE", c.Naive.CAFile)
 	}
-	binary := c.Naive.Binary
+	binary := ResolveClient(c.Naive.Binary)
 	if mode == "anytls-client" {
 		binary = singboxcore.Resolve(binary)
 	}

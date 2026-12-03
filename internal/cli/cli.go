@@ -111,6 +111,9 @@ const usage = `backpack — non-interactive commands
   backpack network icmp apply '<token>'
                                         set IPv4 ping replies until reboot
   backpack version [--json]
+  backpack commands                     show the command guide
+  backpack cores update --all | <core>  update to the latest stable release
+  sudo backpack -update                 update BackPack and the panel
 
 Run backpack with no arguments for the interactive menu.
 Exit codes: 0 ok, 1 failed, 2 usage, 3 not found, 4 unhealthy.
@@ -130,6 +133,13 @@ func Run(args []string) Result {
 		args = append(append([]string{}, args...), "--json")
 	}
 	switch args[0] {
+	case "commands":
+		if len(args) != 1 {
+			return fail(CodeUsage, "use backpack commands\n")
+		}
+		return ok(CommandGuide())
+	case "cores":
+		return runCoreUpdate(args[1:])
 	case "network":
 		return runNetwork(args[1:])
 	case "tunnel":
@@ -558,7 +568,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "network", "paqet", "pahlavi", "ctunnel", "wattunnel", "eztunnel", "udp2raw", "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3", "sing-box", "xray":
+	case "commands", "cores", "network", "paqet", "pahlavi", "ctunnel", "wattunnel", "eztunnel", "udp2raw", "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3", "sing-box", "xray":
 		return true
 	}
 	return false

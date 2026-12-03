@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/tunnel/naive"
 	"github.com/backpack/backpack/internal/xraycore"
 )
 
@@ -239,6 +240,9 @@ func EngineHelperStatus(ctx context.Context, tool string) (version string, insta
 	if err != nil {
 		return "", false
 	}
+	if tool == "naive" {
+		path = naive.ResolveClient(path)
+	}
 	cmd := exec.CommandContext(ctx, xraycore.Resolve(path), probe.flag)
 	cmd.WaitDelay = 500 * time.Millisecond
 	output, err := cmd.CombinedOutput()
@@ -271,7 +275,7 @@ func EngineHelperStatus(ctx context.Context, tool string) (version string, insta
 // managedHelper is the installed helper's path, or why it cannot be used.
 func managedHelper(tool string) (string, error) {
 	path := panelHelperPath(tool)
-	if !executable(xraycore.Resolve(path)) {
+	if !executable(xraycore.Resolve(naive.ResolveClient(path))) {
 		return "", helperMissing(tool, path)
 	}
 	return path, nil

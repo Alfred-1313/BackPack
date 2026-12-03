@@ -145,6 +145,9 @@ func installLatest(ctx context.Context, root, arch, name string, step func(strin
 	if err != nil {
 		return fmt.Errorf("invalid tag in the latest Xray release: %w", err)
 	}
+	if installed, err := binaryVersion(ctx, activePath(root, arch)); err == nil && installed == tag {
+		return nil
+	}
 	return installRelease(ctx, root, arch, tag, name, release, step)
 }
 

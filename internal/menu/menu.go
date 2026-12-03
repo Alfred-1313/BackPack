@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/cli"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/schedule"
 	"github.com/backpack/backpack/internal/tui"
@@ -93,6 +94,11 @@ func Run() {
 			keepUpdateOutput = true
 		case "9":
 			uninstallMenu()
+		case "11":
+			tui.Clear()
+			tui.Title("Command guide")
+			fmt.Print(cli.CommandGuide())
+			tui.PressEnter()
 		case "10":
 			tui.Info("Goodbye!")
 			return
@@ -134,6 +140,7 @@ func printMenu() {
 	}
 	menuItem(8, "Update", updateDesc)
 	menuItem(9, "Uninstall", "remove everything")
+	menuItem(11, "Command guide", "update commands and tunnel operations")
 	menuItem(10, "Exit", "")
 	fmt.Println()
 }

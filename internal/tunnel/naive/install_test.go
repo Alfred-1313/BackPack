@@ -29,3 +29,25 @@ func TestNaiveOfficialClientInstall(t *testing.T) {
 		t.Fatalf("existing client: %v", err)
 	}
 }
+
+func TestActiveNaiveClientAcceptsOnlyAnInstalledReleaseTag(t *testing.T) {
+	root := t.TempDir()
+	path := releasePath(root, "amd64", "v154.0.8037.49-6")
+	if err := os.Mkdir(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("test executable"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(root, "active-amd64")
+	for _, candidate := range []struct{ tag, want string }{
+		{"v154.0.8037.49-6", path}, {"v154.0.8037.49-7", ""}, {"../arbitrary-binary", ""},
+	} {
+		if err := os.WriteFile(marker, []byte(candidate.tag+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if got := activeClient(root, "amd64"); got != candidate.want {
+			t.Errorf("%s resolves to %q, want %q", candidate.tag, got, candidate.want)
+		}
+	}
+}

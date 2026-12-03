@@ -3,6 +3,8 @@ package naive
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,10 +12,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/assetfetch"
 )
 
@@ -22,6 +27,137 @@ const ClientVersion = "v154.0.8037.49-5"
 const clientRoot = "/usr/local/lib/backpack/helpers/naive"
 
 func ClientPath() string { return filepath.Join(clientRoot, ClientVersion+"-"+runtime.GOARCH, "naive") }
+
+const repository = "klzgrad/naiveproxy"
+const clientArchiveLimit = 128 << 20
+
+var clientTag = regexp.MustCompile(`^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(-[0-9]{1,6})?$`)
+
+func releasePath(root, arch, tag string) string {
+	return filepath.Join(root, tag+"-"+arch, "naive")
+}
+
+func installedClient(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 && info.Mode().Perm()&0022 == 0
+}
+
+func activeClient(root, arch string) string {
+	marker := filepath.Join(root, "active-"+arch)
+	info, err := os.Lstat(marker)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 || info.Size() > 64 {
+		return ""
+	}
+	raw, err := os.ReadFile(marker)
+	tag := strings.TrimSpace(string(raw))
+	if err != nil || !clientTag.MatchString(tag) {
+		return ""
+	}
+	path := releasePath(root, arch, tag)
+	if !installedClient(path) {
+		return ""
+	}
+	return path
+}
+
+// ResolveClient preserves explicit custom paths and lets saved managed
+// configurations pick up the selected release at their next start.
+func ResolveClient(path string) string {
+	if path == ClientPath() {
+		if active := activeClient(clientRoot, runtime.GOARCH); active != "" {
+			return active
+		}
+	}
+	return path
+}
+
+type clientRelease struct {
+	Tag        string `json:"tag_name"`
+	Draft      bool   `json:"draft"`
+	Prerelease bool   `json:"prerelease"`
+	Assets     []struct {
+		Name   string `json:"name"`
+		Digest string `json:"digest"`
+		Size   int64  `json:"size"`
+	} `json:"assets"`
+}
+
+func latestRelease(ctx context.Context) (clientRelease, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/"+repository+"/releases/latest", nil)
+	if err != nil {
+		return clientRelease{}, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return clientRelease{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return clientRelease{}, fmt.Errorf("NaiveProxy latest release returned HTTP %d", resp.StatusCode)
+	}
+	var release clientRelease
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&release); err != nil {
+		return clientRelease{}, err
+	}
+	if release.Draft || release.Prerelease || !clientTag.MatchString(release.Tag) {
+		return clientRelease{}, errors.New("NaiveProxy returned an invalid stable release")
+	}
+	return release, nil
+}
+
+func clientStem(tag, assetArch string) string {
+	return "naiveproxy-" + tag + "-linux-" + assetArch
+}
+
+func clientDigest(release clientRelease, assetArch string) (string, error) {
+	expected := clientStem(release.Tag, assetArch) + ".tar.xz"
+	for _, asset := range release.Assets {
+		if asset.Name != expected || asset.Size <= 0 || asset.Size > clientArchiveLimit {
+			continue
+		}
+		raw, ok := strings.CutPrefix(asset.Digest, "sha256:")
+		if sum, err := hex.DecodeString(raw); ok && err == nil && len(sum) == sha256.Size {
+			return hex.EncodeToString(sum), nil
+		}
+	}
+	return "", fmt.Errorf("NaiveProxy %s has no verified %s archive", release.Tag, assetArch)
+}
+
+func InstallLatest(ctx context.Context, log func(string)) error {
+	if !InstallationSupported() || os.Geteuid() != 0 {
+		return errors.New("NaiveProxy installation requires root on Linux amd64 or arm64")
+	}
+	release, err := latestRelease(ctx)
+	if err != nil {
+		return err
+	}
+	log("Latest stable release " + release.Tag)
+	arch := runtime.GOARCH
+	assetArch, pin, err := clientPin(arch)
+	if err != nil {
+		return err
+	}
+	digest := pin
+	if release.Tag != ClientVersion {
+		digest, err = clientDigest(release, assetArch)
+		if err != nil {
+			return err
+		}
+	}
+	if err := installClientRelease(ctx, clientRoot, arch, release.Tag, assetArch, digest); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if activeClient(clientRoot, arch) == releasePath(clientRoot, arch, release.Tag) {
+		return nil
+	}
+	return app.WriteFileAtomic(filepath.Join(clientRoot, "active-"+arch), []byte(release.Tag+"\n"), 0644)
+}
 
 func InstallationSupported() bool {
 	return runtime.GOOS == "linux" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64")
@@ -41,6 +177,9 @@ func EnsureClient(ctx context.Context) error {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return errors.New("NaiveProxy installation requires root on Linux")
 	}
+	if activeClient(clientRoot, runtime.GOARCH) != "" {
+		return nil
+	}
 	return installClient(ctx, clientRoot, runtime.GOARCH)
 }
 
@@ -49,8 +188,12 @@ func installClient(ctx context.Context, root, arch string) error {
 	if err != nil {
 		return err
 	}
-	final := filepath.Join(root, ClientVersion+"-"+arch)
-	if fi, err := os.Lstat(filepath.Join(final, "naive")); err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0111 != 0 && fi.Mode().Perm()&0022 == 0 {
+	return installClientRelease(ctx, root, arch, ClientVersion, assetArch, digest)
+}
+
+func installClientRelease(ctx context.Context, root, arch, tag, assetArch, digest string) error {
+	final := filepath.Dir(releasePath(root, arch, tag))
+	if installedClient(filepath.Join(final, "naive")) {
 		return nil
 	}
 	if _, err := os.Lstat(final); err == nil {
@@ -67,9 +210,8 @@ func installClient(ctx context.Context, root, arch string) error {
 		return err
 	}
 	defer os.RemoveAll(stage)
-	stem := "naiveproxy-" + ClientVersion + "-linux-" + assetArch
-	const limit = 128 << 20
-	url := "https://github.com/klzgrad/naiveproxy/releases/download/" + ClientVersion + "/" + stem + ".tar.xz"
+	stem := clientStem(tag, assetArch)
+	url := "https://github.com/" + repository + "/releases/download/" + tag + "/" + stem + ".tar.xz"
 	client := &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) <= 5 && req.URL.Scheme == "https" && req.URL.User == nil {
 			switch req.URL.Host {
@@ -85,7 +227,7 @@ func installClient(ctx context.Context, root, arch string) error {
 			return nil, err
 		}
 		req.Header.Set("Cache-Control", "no-cache")
-		return assetfetch.Do(client, req, limit)
+		return assetfetch.Do(client, req, clientArchiveLimit)
 	}
 	res, err := fetch(url)
 	if err != nil {
@@ -108,7 +250,7 @@ func installClient(ctx context.Context, root, arch string) error {
 		return err
 	}
 	hash := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(f, hash), io.LimitReader(res.Body, limit+1))
+	n, copyErr := io.Copy(io.MultiWriter(f, hash), io.LimitReader(res.Body, clientArchiveLimit+1))
 	res.Body.Close()
 	closeErr := f.Close()
 	if copyErr != nil {
@@ -117,7 +259,7 @@ func installClient(ctx context.Context, root, arch string) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if n > limit || fmt.Sprintf("%x", hash.Sum(nil)) != digest {
+	if n > clientArchiveLimit || fmt.Sprintf("%x", hash.Sum(nil)) != digest {
 		return errors.New("NaiveProxy archive checksum mismatch")
 	}
 	// Only the pinned executable member is extracted from the verified archive.
@@ -142,7 +284,10 @@ func installClient(ctx context.Context, root, arch string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(stage, final)
+	if err := os.Rename(stage, final); err != nil && !installedClient(filepath.Join(final, "naive")) {
+		return err
+	}
+	return nil
 }
 
 func ensureClientExtractor(ctx context.Context) error {
