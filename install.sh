@@ -183,10 +183,8 @@ install_heading() {
   if [[ "${columns:-}" =~ ^[0-9]+$ ]] && (( columns > 4 && width > columns - 2 )); then
     width=$((columns - 2))
   fi
-  install_line ''
-  install_rule "$width" "$install_accent"
-  install_line "  $install_mark  BACKPACK" "$install_accent"
-  install_line "     ${title:0:width-5}" "$install_title"
+  [[ "$title" == 'BackPack / '* ]] || title="BackPack / $title"
+  install_line "  $install_mark  ${title:0:width-5}" "$install_title"
   install_rule "$width" "$install_muted"
 }
 
@@ -200,12 +198,12 @@ install_prompt() {
 
 install_keys() {
   (( install_live )) || return 0
-  local columns keys="  Up/Down move  |  Enter select  |  Esc ${1:-back}"
+  local columns keys="  Type a number or use Up/Down  |  Enter select  |  Esc ${1:-back}"
   [[ "$install_border" == '-' ]] || keys="${keys/Up\/Down/↑ ↓}"
   (( ! install_gum )) || keys+='  |  G Gum'
   read -r _ columns < <(stty size </dev/tty 2>/dev/null) || true
   if [[ "${columns:-}" =~ ^[1-9][0-9]*$ ]] && (( columns <= ${#keys} )); then
-    keys="  Up/Down  Enter  Esc"
+    keys="  0-9  Up/Down  Enter  Esc"
     [[ "$install_border" == '-' ]] || keys="${keys/Up\/Down/↑ ↓}"
     (( ! install_gum )) || keys+='  G'
     keys="${keys:0:columns-1}"
@@ -237,7 +235,11 @@ read_install_choice() {
     fi
     shown="${row:0:columns-6}"
     printf '\r\033[2K'
-    install_prompt "$shown"
+    if (( index >= 0 && install_colors )); then
+      printf '  \033[1;36m%s\033[0m \033[7m %s \033[0m ' "$install_cursor" "${shown:0:columns-8}"
+    else
+      install_prompt "$shown"
+    fi
     if ! IFS= read -rsn 1 -u "$fd" key; then
       printf '\n'
       return 1
@@ -414,7 +416,7 @@ draw_install() {
   (( install_live )) || return 0
   read_install_step
   local height width tool row status elapsed=$((SECONDS - install_started))
-  local ready failed skipped shown=0 first=0 index=0 marker capacity rows frame name_width=19
+  local ready failed skipped shown=0 first=0 index=0 marker capacity rows frame name_width=19 repository
   local -a components=("${report_order[@]}")
   if [[ -v BP_HELPERS ]]; then
     components=(backpack)
@@ -427,6 +429,7 @@ draw_install() {
       (( width < 28 || height < 12 )); then
     return 0
   fi
+  (( width <= 104 )) || width=104
   capacity=$((height - 11))
   if (( capacity < ${#components[@]} )); then
     for tool in "${components[@]}"; do
@@ -447,7 +450,8 @@ draw_install() {
     else
       printf '\033[%dA\r' "$rows"
     fi
-    install_line '  BackPack / Installation' "$install_accent"
+    row="  $install_mark  BackPack / Installation"
+    install_line "${row:0:width-1}" "$install_accent"
     printf -v row '  Linux / %s  |  Elapsed %02d:%02d' "$ARCH" "$((elapsed / 60))" "$((elapsed % 60))"
     install_line "${row:0:width-1}"
     row="  Sequential  |  Selected ${#components[@]}  |  Ready $ready  |  Failed $failed  |  Skipped $skipped"
@@ -455,13 +459,17 @@ draw_install() {
     install_line "${row:0:width-1}"
     install_rule "$((width - 1))"
     (( width >= 38 )) || name_width=$((width - 17))
-    printf -v row '  %-*s %-14s %s' "$name_width" 'COMPONENT' 'STATUS' 'REPOSITORY'
+    repository=REPOSITORY
+    (( width >= 64 )) || repository=
+    printf -v row '  %-*s %-14s %s' "$name_width" 'COMPONENT' 'STATUS' "$repository"
     install_line "${row:0:width-1}"
     for tool in "${components[@]:first}"; do
       status="${report_status[$tool]:-Pending}"
       marker=' '
       [[ "$tool" != "$install_component" ]] || marker="$install_cursor"
-      printf -v row '%s %-*.*s %-14s %s' "$marker" "$name_width" "$name_width" "${report_names[$tool]}" "[$status]" "${report_repositories[$tool]}"
+      repository=
+      (( width < 64 )) || repository="${report_repositories[$tool]}"
+      printf -v row '%s %-*.*s %-14s %s' "$marker" "$name_width" "$name_width" "${report_names[$tool]}" "[$status]" "$repository"
       install_line "${row:0:width-1}" "$(install_tone "$status")"
       shown=$((shown + 1))
       (( shown < capacity )) || break
@@ -469,8 +477,11 @@ draw_install() {
     install_rule "$((width - 1))"
     if [[ "$install_component" == backpack ]] && (( release_is_local )); then
       row="  Source: Local archive $ASSET"
+    elif [[ -n "$install_component" ]]; then
+      row="  Source: $(component_source "$install_component")"
+      if (( ${#row} >= width )); then row="  Source: ${report_repositories[$install_component]}"; fi
     else
-      row="  Source: ${install_component:+$(component_source "$install_component")}"
+      row=''
     fi
     install_line "${row:0:width-1}"
     if [[ -n "$install_component" && ( "${report_status[$install_component]}" == Downloading || -f "$install_step_file.download" ) ]]; then
@@ -784,19 +795,25 @@ core_picker_option() {
 
 draw_core_picker() {
   local height width capacity first last index row right tool status tone
-  local optional_count=${#picker_optional[@]} reserved=$((13 + ${#picker_included[@]}))
+  local optional_count=${#picker_optional[@]} reserved=$((12 + ${#picker_included[@]})) compact=0
   local all=${#report_order[@]}
   read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
   [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
   [[ "${height:-}" =~ ^[0-9]+$ ]] && (( height > 0 )) || height=24
   (( width <= 68 )) || width=68
-  if (( width < 48 )); then reserved=$((reserved + 2)); fi
   capacity=$optional_count
-  if (( install_live && height > reserved && width >= 32 )); then
-    # Leave room for the fixed choices, prompt and, on short screens, paging.
-    if (( capacity + reserved - (width < 48 ? 3 : 1) > height )); then capacity=$((height - reserved)); fi
+  if (( install_live )); then
+    if (( height < 20 )); then
+      compact=1
+      reserved=9 # Title, rule, included summary, options, page controls, keys and prompt.
+    fi
+    if (( capacity + reserved > height )); then
+      capacity=$((height - reserved - 1)) # One more line for page controls.
+      (( capacity > 0 )) || capacity=1
+    fi
   fi
-  install_picker_pages=$(( (optional_count + capacity - 1) / capacity ))
+  install_picker_pages=1
+  if (( capacity > 0 )); then install_picker_pages=$(( (optional_count + capacity - 1) / capacity )); fi
   (( install_picker_page < install_picker_pages )) || install_picker_page=$((install_picker_pages - 1))
   first=$((install_picker_page * capacity))
   last=$((first + capacity))
@@ -812,14 +829,19 @@ draw_core_picker() {
   install_line "${row:0:width-1}" "$install_title"
   right="${#picker_installed[@]}/${#report_order[@]} installed"
   printf -v row '  %-*s%s' "$((width - 3 - ${#right}))" 'Choose cores' "$right"
-  install_line "${row:0:width-1}" "$install_accent"
+  if (( ! compact )); then install_line "${row:0:width-1}" "$install_accent"; fi
   install_rule "$((width - 1))" "$install_muted"
-  install_line '  Included cores' "$install_accent"
-  for tool in "${picker_included[@]}"; do
-    status='Will install'; tone="$install_muted"
-    if [[ -v "picker_installed[$tool]" ]]; then status=Installed; tone="$install_success"; fi
-    core_picker_row "$((width - 1))" '' "${report_names[$tool]}" "$status" "$tone"
-  done
+  if (( compact )); then
+    row="  Included: $(base_core_label)"
+    install_line "${row:0:width-1}" "$install_muted"
+  else
+    install_line '  Included cores' "$install_accent"
+    for tool in "${picker_included[@]}"; do
+      status='Will install'; tone="$install_muted"
+      if [[ -v "picker_installed[$tool]" ]]; then status=Installed; tone="$install_success"; fi
+      core_picker_row "$((width - 1))" '' "${report_names[$tool]}" "$status" "$tone"
+    done
+  fi
   core_picker_option 0 "$((width - 1))"
   install_line '  Optional cores' "$install_accent"
   for (( index=first; index<last; index++ )); do
@@ -831,17 +853,18 @@ draw_core_picker() {
   if (( install_picker_pages > 1 )); then
     row="  Page $((install_picker_page + 1))/$install_picker_pages"
     if (( width >= 48 )); then
-      install_line "$row   [ $((all + 2)) ]  Next page   [ $((all + 3)) ]  Prev" "$install_muted"
+      row+="   [ $((all + 2)) ]  Next page   [ $((all + 3)) ]  Prev"
     else
-      install_line "$row" "$install_muted"
-      install_line "  [ $((all + 2)) ]  Next page" "$install_muted"
-      install_line "  [ $((all + 3)) ]  Previous page" "$install_muted"
+      row+="  $((all + 2)) Next  $((all + 3)) Prev"
     fi
+    install_line "${row:0:width-1}" "$install_muted"
     picker_choices+=("$((all + 2))|Next page" "$((all + 3))|Previous page")
   fi
-  install_rule "$((width - 1))" "$install_muted"
-  row='  Choose numbers, e.g. 1,3,5. Ctrl+C exits.'
-  install_line "${row:0:width-1}" "$install_muted"
+  if (( ! compact )); then
+    install_rule "$((width - 1))" "$install_muted"
+    row='  Choose numbers, e.g. 1,3,5. Ctrl+C exits.'
+    install_line "${row:0:width-1}" "$install_muted"
+  fi
   install_keys
 }
 

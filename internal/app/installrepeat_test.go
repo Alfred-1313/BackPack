@@ -296,6 +296,16 @@ esac
 			!strings.Contains(string(log), "Optional cores selected: gost\n") {
 			t.Fatalf("selecting 0 with GOST 3 must keep the optional selection: %v\n%s", err, log)
 		}
+		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 13 cols 34; bash %q </dev/null", scriptPath), "/dev/null")
+		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color", "NO_COLOR=1")
+		cmd.Stdin = strings.NewReader("1\n19\n20\n18\n0\n")
+		picker, err = cmd.CombinedOutput()
+		if err != nil || strings.Count(string(picker), "Page 1/5") != 2 ||
+			!strings.Contains(string(picker), "Page 2/5  19 Next  20 Prev") ||
+			strings.Contains(string(picker), "Installation complete.") {
+			t.Fatalf("the narrow picker must page in both directions and return without installing: %v\n%s", err, picker)
+		}
+
 		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 35 cols 45; bash %q </dev/null", localScript), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color", "NO_COLOR=1")
 		cmd.Stdin = strings.NewReader("1\n0\n")
