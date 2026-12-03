@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -54,10 +55,10 @@ func applyUbuntuOptimizer(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// The upstream swap step reformats /swapfile on every run. Keep an
-	// existing swap file, and only enable optional units included by the script.
-	script := strings.Replace(string(data), "\nswap_maker\n", "\nif [[ ! -e /swapfile && ! -L /swapfile ]]; then swap_maker; fi\n", 1)
-	script = strings.Replace(script, "systemctl enable preload haveged snapd cron", "systemctl enable preload haveged cron", 1)
+	script, err := prepareUbuntuOptimizer(string(data))
+	if err != nil {
+		return err
+	}
 	dir, err := os.MkdirTemp("", "backpack-optimizer-")
 	if err != nil {
 		return err
@@ -86,11 +87,81 @@ func applyUbuntuOptimizer(ctx context.Context, out io.Writer) error {
 	}
 	if err := hostToolProcess(ctx, dir, out, "tar", args...); err != nil {
 		os.RemoveAll(backup)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return fmt.Errorf("back up system settings: %w", err)
 	}
 	fmt.Fprintln(out, "Configuration backup:", archive)
 	fmt.Fprintln(out, "Applying Ubuntu Optimizer…")
-	return hostToolProcess(ctx, dir, out, "bash", "-e", path)
+	return runUbuntuOptimizerScript(ctx, dir, path, out)
+}
+
+const optimizerCheckpoint = `bp_optimizer_checkpoint() {
+  if read -r -t 0 -u 3; then
+    printf '%s\n' 'Stopped at a safe point. Completed changes were kept.'
+    exit 130
+  fi
+}
+`
+
+func prepareUbuntuOptimizer(script string) (string, error) {
+	definitions, steps, ok := strings.Cut(script, "\n# RUN BABY, RUN\n")
+	if !ok {
+		return "", errors.New("could not find the Ubuntu Optimizer stages")
+	}
+	const updateStart = "complete_update() {"
+	before, update, found := strings.Cut(definitions, updateStart)
+	commands, after, closed := strings.Cut(update, "\n}\n")
+	if !found || !closed || !strings.Contains(commands, "\n  apt -y upgrade\n") {
+		return "", errors.New("could not find the Ubuntu Optimizer package steps")
+	}
+	definitions = before + updateStart + strings.ReplaceAll(commands, "\n  apt ", "\n  bp_optimizer_checkpoint\n  apt ") + "\n}\n" + after
+
+	// Finish each selected step before stopping. Keep removing and rebuilding
+	// SSH and sysctl settings together, and let the firewall package swap finish.
+	steps = "\n" + steps
+	for _, line := range []string{"check_if_running_as_root", "fix_dns", "check_ubuntu", "complete_update",
+		"installations", "enable_packages", "swap_maker", "enable_ipv6_support", "remove_old_sysctl",
+		"remove_old_ssh_conf", "limits_optimizations", "ufw_optimizations", "# Outro"} {
+		next := "\n" + line + "\n"
+		if strings.Count(steps, next) != 1 {
+			return "", fmt.Errorf("could not find Ubuntu Optimizer step %q", line)
+		}
+		steps = strings.Replace(steps, next, "\nbp_optimizer_checkpoint"+next, 1)
+	}
+
+	// Preserve the existing swap file and only enable the required units.
+	steps = strings.Replace(steps, "\nswap_maker\n", "\nif [[ ! -e /swapfile && ! -L /swapfile ]]; then swap_maker; fi\n", 1)
+	definitions = strings.Replace(definitions, "systemctl enable preload haveged snapd cron", "systemctl enable preload haveged cron", 1)
+	return definitions + "\n" + optimizerCheckpoint + steps, nil
+}
+
+func runUbuntuOptimizerScript(ctx context.Context, dir, path string, out io.Writer) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return fmt.Errorf("open optimizer stop signal: %w", err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	stop := context.AfterFunc(ctx, func() { _, _ = io.WriteString(writer, "\n") })
+	defer stop()
+
+	// Send a stop request through fd 3. Killing the process group could leave
+	// an apt transaction or a system configuration write halfway through.
+	cmd := hostToolCommand(context.WithoutCancel(ctx), dir, out, "bash", "-e", path)
+	cmd.ExtraFiles = []*os.File{reader}
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 130 && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("optimizer: %w", err)
+	}
+	return nil
 }
 
 func speedtestPath() string { return filepath.Join(app.ConfigDir, "speedtest", "ookla-1.2.0") }

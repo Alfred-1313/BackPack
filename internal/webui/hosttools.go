@@ -117,9 +117,14 @@ func (s *server) handleHostTools(w http.ResponseWriter, r *http.Request) {
 		req.Tool = tool
 		switch req.Action {
 		case "stop":
-			if jobs.active != tool || tool == "optimizer" {
+			if jobs.active != tool {
 				http.Error(w, "No cancellable job is running", http.StatusConflict)
 				return
+			}
+			if tool == "optimizer" {
+				state := jobs.states[tool]
+				state.Phase = "stopping"
+				jobs.states[tool] = state
 			}
 			jobs.cancel()
 		case "reboot":
@@ -200,10 +205,16 @@ func (j *hostToolJobs) run(ctx context.Context, req hostToolRequest) {
 	defer j.mu.Unlock()
 	state := j.states[req.Tool]
 	state.Phase, state.Servers = "completed", servers
+	// A stop that arrives just after the final checkpoint can race with normal
+	// completion. The optimizer reports cancellation only if it acted on it.
+	cause := ctx.Err()
+	if req.Tool == "optimizer" {
+		cause = err
+	}
 	switch {
-	case errors.Is(ctx.Err(), context.Canceled):
+	case errors.Is(cause, context.Canceled):
 		state.Phase = "stopped"
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case errors.Is(cause, context.DeadlineExceeded) && errors.Is(ctx.Err(), context.DeadlineExceeded):
 		state.Phase, state.Error = "failed", "The job reached its time limit."
 	case err != nil:
 		state.Phase, state.Error = "failed", err.Error()
@@ -215,12 +226,17 @@ func (j *hostToolJobs) run(ctx context.Context, req hostToolRequest) {
 	j.active, j.cancel = "", nil
 }
 
-func hostToolProcess(ctx context.Context, dir string, out io.Writer, program string, args ...string) error {
+func hostToolCommand(ctx context.Context, dir string, out io.Writer, program string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "TERM=xterm", "DEBIAN_FRONTEND=noninteractive")
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	return cmd
+}
+
+func hostToolProcess(ctx context.Context, dir string, out io.Writer, program string, args ...string) error {
+	cmd := hostToolCommand(ctx, dir, out, program, args...)
 	cmd.Cancel = func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 		if errors.Is(err, syscall.ESRCH) {

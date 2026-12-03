@@ -258,7 +258,7 @@ dialog.dlg.netspeed{width:min(740px,calc(100% - 24px))}
 }
 
 .panel .qa[hidden],.host-tool [hidden]{display:none!important}
-.host-tool .host-tool-body{display:grid;gap:14px}
+.host-tool .host-tool-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .host-tool .host-tool-body p{margin:0;color:var(--tx2);font-size:13px;line-height:1.5}
 .host-tool .host-tool-state,.host-tool .host-tool-confirm{padding:12px;border:1px solid var(--ln);background:var(--field);border-radius:12px}
 .host-tool .host-tool-state strong{font-size:13px}

@@ -2,10 +2,16 @@ package webui
 
 import (
 	"context"
+	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHostToolLocationAndConfirmation(t *testing.T) {
@@ -69,5 +75,129 @@ func TestHostToolOutputPreservesLogLines(t *testing.T) {
 func TestHostToolRejectsOptimizerTokenBeforeExecution(t *testing.T) {
 	if err := UbuntuOptimizerCommand(context.Background(), []string{"apply", optimizerToken + " extra"}, strings.NewReader("yes\n"), io.Discard); err == nil || !strings.Contains(err.Error(), "Invalid optimizer token") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestHostToolOptimizerStopRemainsBusyUntilTheJobEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := &server{hostTools: hostToolJobs{
+		active: "optimizer", cancel: cancel,
+		states: map[string]hostToolState{"optimizer": {Phase: "running"}},
+	}}
+	request := func(tool string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		s.handleHostTools(response, httptest.NewRequest(http.MethodPost, "/api/host-tools?tool="+tool,
+			strings.NewReader(`{"action":"stop"}`)))
+		return response
+	}
+	if r := request("benchmark"); r.Code != http.StatusConflict || ctx.Err() != nil {
+		t.Fatalf("the wrong stop request reached the optimizer: %d", r.Code)
+	}
+	for range 2 {
+		if r := request("optimizer"); r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"phase":"stopping"`) {
+			t.Fatalf("stop request: %d %s", r.Code, r.Body)
+		}
+	}
+	if ctx.Err() != context.Canceled || s.hostTools.active != "optimizer" || s.hostTools.states["optimizer"].CanReboot {
+		t.Fatal("the optimizer must remain the active job until it stops at a checkpoint")
+	}
+}
+
+func TestUbuntuOptimizerStopWaitsForAptAndSkipsRemainingSteps(t *testing.T) {
+	dir := t.TempDir()
+	fixture := `apt() {
+  printf 'apt %s\n' "$*"
+  if [[ "$*" == "-y upgrade" ]]; then
+    touch upgrading
+    while [[ ! -e proceed ]]; do sleep 0.01; done
+    touch transaction_finished
+  fi
+}
+complete_update() {
+  apt update
+  apt -y upgrade
+  apt -y dist-upgrade
+}
+check_if_running_as_root() { :; }
+fix_dns() { :; }
+check_ubuntu() { :; }
+installations() { touch next_stage; }
+enable_packages() { :; }
+swap_maker() { :; }
+enable_ipv6_support() { :; }
+remove_old_sysctl() { :; }
+sysctl_optimizations() { :; }
+remove_old_ssh_conf() { :; }
+update_sshd_conf() { :; }
+limits_optimizations() { :; }
+ufw_optimizations() { :; }
+# RUN BABY, RUN
+check_if_running_as_root
+fix_dns
+check_ubuntu
+complete_update
+installations
+enable_packages
+swap_maker
+enable_ipv6_support
+remove_old_sysctl
+sysctl_optimizations
+remove_old_ssh_conf
+update_sshd_conf
+limits_optimizations
+ufw_optimizations
+# Outro
+`
+	script, err := prepareUbuntuOptimizer(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "optimizer.sh")
+	if err := os.WriteFile(path, []byte(script), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	gate := filepath.Join(dir, "proceed")
+	defer os.WriteFile(gate, nil, 0600)
+	done := make(chan error, 1)
+	var log strings.Builder
+	go func() { done <- runUbuntuOptimizerScript(ctx, dir, path, &log) }()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "upgrading")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("fixture never reached its package transaction")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		t.Fatalf("stopped during the package transaction: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := os.WriteFile(gate, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected a cooperative stop, got %v with output %q", err, log.String())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the optimizer did not stop after the package transaction")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "transaction_finished")); err != nil {
+		t.Fatalf("apt did not finish: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "next_stage")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("optimizer ran its next stage: %v", err)
+	}
+	if !strings.Contains(log.String(), "Stopped at a safe point") || strings.Contains(log.String(), "dist-upgrade") {
+		t.Fatalf("unexpected output: %s", log.String())
 	}
 }

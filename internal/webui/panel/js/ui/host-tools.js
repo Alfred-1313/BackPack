@@ -25,7 +25,7 @@ export function hostToolDialogs() {
   const content = def => `<section data-tool="${def.tool}"${def.tool === 'benchmark' ? ' hidden' : ''}>
     <div class="pane host-tool-body">
       <div data-fields>${formContent[def.tool]}</div>
-      <div class="host-tool-state"><strong role="status" data-status>Checking server…</strong>
+      <div class="host-tool-state"><strong role="status" tabindex="-1" data-status>Checking server…</strong>
         <progress aria-label="Job progress" hidden></progress>
         <p data-error role="alert" hidden></p><p data-message hidden></p>
         <pre tabindex="0" aria-label="Job output" data-output hidden></pre>
@@ -38,7 +38,8 @@ export function hostToolDialogs() {
       ${def.tool === 'optimizer' ? '<div class="f" id="optimizer-peer" hidden><label for="optimizer-remote-command">Run on Kharej</label><div class="withbtn"><input type="text" readonly id="optimizer-remote-command"><button type="button" data-action="copy">Copy</button></div></div>' : ''}
     </div>
     <footer class="df host-tool-actions">
-      ${def.tool === 'optimizer' ? '<button type="button" class="bt" data-action="peer" aria-expanded="false" aria-controls="optimizer-peer" disabled>Run on Kharej</button><button type="button" class="bt" data-action="reboot" hidden>Reboot now</button>' : '<button type="button" class="bt" data-action="stop" hidden>Stop</button>'}
+      ${def.tool === 'optimizer' ? '<button type="button" class="bt" data-action="peer" aria-expanded="false" aria-controls="optimizer-peer" disabled>Run on Kharej</button><button type="button" class="bt" data-action="reboot" hidden>Reboot now</button>' : ''}
+      <button type="button" class="bt" data-action="stop" hidden>Stop</button>
       ${def.tool === 'speedtest' ? '<button type="button" class="bt" data-action="remove" hidden>Remove CLI</button><button type="button" class="bt" data-action="install" disabled>Install CLI</button>' : ''}
       ${def.tool === 'speedtest' ? '<button type="button" class="bt" data-action="benchmark" hidden>Try Benchmark</button>' : ''}
       <button type="button" class="bt primary" data-action="run" disabled>${def.start}</button>
@@ -84,7 +85,7 @@ function bindTool(scope, dialog, def, benchmark) {
   const peer = find('#optimizer-peer'), command = find('#optimizer-remote-command');
   const confirm = find('[data-confirm]');
   let state, timer, pending, disposed = false, busy = false, epoch = 0;
-  const running = () => state?.phase === 'running';
+  const running = () => state?.phase === 'running' || state?.phase === 'stopping';
   const updateText = (node, value) => { if (node.textContent !== value) node.textContent = value; };
   const showError = message => { error.hidden = !message; updateText(error, message); };
 
@@ -92,7 +93,8 @@ function bindTool(scope, dialog, def, benchmark) {
     const live = running(), disabled = busy || live || state?.phase === 'rebooting';
     const localSpeed = !!(state?.installed && state?.networkAvailable);
     const useNetwork = !!networkBox?.checked && localSpeed;
-    const labels = { running: 'Running…', completed: 'Completed', failed: 'Failed', stopped: 'Stopped', rebooting: 'Reboot scheduled' };
+    const stopping = state?.phase === 'stopping';
+    const labels = { running: 'Running…', stopping: 'Stopping…', completed: 'Completed', failed: 'Failed', stopped: 'Stopped', rebooting: 'Reboot scheduled' };
     updateText(find('[data-status]'), labels[state?.phase] || (state ? 'Ready' : 'Checking server…'));
     progress.hidden = !live;
     const log = state?.output || '';
@@ -104,14 +106,18 @@ function bindTool(scope, dialog, def, benchmark) {
     output.hidden = !log;
     btn('copy-log').hidden = !log;
     const message = find('[data-message]');
-    message.hidden = state?.phase !== 'stopped';
-    updateText(message, state?.phase === 'stopped' ? 'Stopped before completion. The output contains partial results.' : '');
+    message.hidden = !stopping && state?.phase !== 'stopped';
+    let stopMessage = '';
+    if (stopping) stopMessage = 'Waiting for the current step to finish safely.';
+    else if (state?.phase === 'stopped') {
+      stopMessage = def.tool === 'optimizer' ? 'Completed changes were kept. See the log for details.'
+        : 'Stopped before completion. The output contains partial results.';
+    }
+    updateText(message, stopMessage);
     btn('run').disabled = !state || disabled || def.tool === 'speedtest' && (!localSpeed || !termsBox.checked) || useNetwork && !termsBox.checked;
     confirm.hidden = !pending;
-    if (btn('stop')) {
-      btn('stop').hidden = !live;
-      btn('stop').disabled = busy || state?.action === 'install';
-    }
+    btn('stop').hidden = !live;
+    btn('stop').disabled = busy || stopping || state?.action === 'install';
     if (def.tool === 'speedtest') {
       find('[data-fields]').hidden = !state?.networkAvailable;
       btn('install').hidden = localSpeed;
@@ -184,7 +190,10 @@ function bindTool(scope, dialog, def, benchmark) {
         network: !!(networkBox?.checked && state?.networkAvailable && state?.installed),
         confirm: def.tool === 'optimizer' || !!termsBox?.checked,
       });
-      if (!disposed && version === epoch) accept(next);
+      if (!disposed && version === epoch) {
+        accept(next);
+        if (action === 'stop' && dialog.open) find('[data-status]').focus();
+      }
     } catch (err) {
       if (!disposed && version === epoch) showError(err.message);
     } finally {
