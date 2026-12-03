@@ -145,62 +145,6 @@ export async function maintView(ctx) {
         drain();
       });
 
-      /* ---- install from a file ----
-         For the servers that cannot reach the release host: the archive is
-         uploaded from this computer to where the menu's Install From A File
-         looks, and installed the same way — verified if a SHA256SUMS comes
-         with it, snapshot first, rolled back if a tunnel does not return. */
-      const updPane = root.querySelector('.pane6[data-p="upd"]');
-      if (updPane) {
-        const box = document.createElement('div');
-        box.className = 'lf6';
-        updPane.append(box);
-        const drawLocal = async () => {
-          let v;
-          try { v = await api.localUpdate(); } catch (e) { box.innerHTML = ''; return; }
-          const f = v.found;
-          box.innerHTML = `<div class="lfh"><b>Install from a file</b>
-              <span>No route to GitHub? Download <code>${esc(v.asset)}</code> (and its <code>SHA256SUMS</code>) on any computer and drop them here.</span></div>
-            ${f ? `<div class="row6"><div class="t6"><b>${esc(f.version || 'Unknown version')} is ready</b>
-                <span>${esc(f.path)} · ${(f.size / 1048576).toFixed(1)} MB · ${f.verified ? 'checksum will be verified' : 'no SHA256SUMS — checksum unavailable'}</span></div>
-                <button class="btn6 solid" id="lfgo">Install it</button></div>` : ''}
-            <div class="drop6 sm" id="lfdrop"><b>${f ? 'Replace it — drop' : 'Drop'} the archive here, or choose files</b>
-              <span>${esc(v.asset)} · SHA256SUMS optional · up to 256 MB</span></div>`;
-          const pick = document.createElement('input');
-          pick.type = 'file'; pick.multiple = true; pick.hidden = true;
-          box.append(pick);
-          const drop = box.querySelector('#lfdrop');
-          const take = async files => {
-            const list = [...(files || [])];
-            const arch = list.find(x => /\.tar\.gz$/i.test(x.name));
-            const sums = list.find(x => /sha256sums/i.test(x.name));
-            if (!arch) { toast(`Choose ${v.asset}.`, true); return; }
-            drop.classList.add('busy');
-            drop.querySelector('b').textContent = `Uploading ${arch.name}…`;
-            try { await api.uploadUpdate(arch, sums); toast('Uploaded — check the version, then install it.'); }
-            catch (e) { oops(e); }
-            drawLocal();
-          };
-          drop.addEventListener('click', () => pick.click());
-          pick.addEventListener('change', () => take(pick.files));
-          ['dragenter', 'dragover'].forEach(k => drop.addEventListener(k, e => { e.preventDefault(); drop.classList.add('over'); }));
-          ['dragleave', 'drop'].forEach(k => drop.addEventListener(k, e => { e.preventDefault(); drop.classList.remove('over'); }));
-          drop.addEventListener('drop', e => take(e.dataTransfer.files));
-          box.querySelector('#lfgo')?.addEventListener('click', async ev => {
-            if (!await confirmBox({
-              title: `Install ${esc(f.version || 'this archive')}?`,
-              body: 'A restore point is saved first, and rolled back if the tunnels don’t return.',
-              go: 'Install',
-            })) return;
-            ev.target.disabled = true;
-            try { await api.installLocalUpdate(); } catch (e) { ev.target.disabled = false; return oops(e); }
-            poll = setInterval(drain, 900);
-            drain();
-          });
-        };
-        drawLocal();
-      }
-
       /* tabs */
       const tabs = $$('.tabs button', root);
       const panes = $$('.pane6', root);

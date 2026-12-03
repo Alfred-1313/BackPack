@@ -366,15 +366,7 @@ export const setOffsite = command => backupPost({ action: 'offsite', command });
 export const sendOffsite = () => backupPost({ action: 'send' });
 export const savedBackupURL = name => at('/api/backups/file?name=' + encodeURIComponent(name));
 
-/* ---- CLI: 8 Update → Install From A File, Restore Points ----------------- */
-export const localUpdate = () => get('/api/update/local');
-export const uploadUpdate = (archive, sums) => {
-  const fd = new FormData();
-  fd.append('archive', archive);
-  if (sums) fd.append('sums', sums);
-  return post('/api/update/local', fd);
-};
-export const installLocalUpdate = () => post('/api/update/local?action=install');
+/* ---- CLI: 8 Update → Restore Points -------------------------------------- */
 export const rollback = stamp => post('/api/update/rollback', new URLSearchParams({ stamp }));
 
 /* ---- CLI: 5 Web Panel → Panel Path, New Login Code, Restart Panel -------- */
