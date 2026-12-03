@@ -795,14 +795,14 @@ core_picker_option() {
 
 draw_core_picker() {
   local height width capacity first last index row right tool status tone label check='*' keys
-  local optional_count=${#picker_optional[@]} reserved=$((9 + ${#picker_included[@]})) compact=0
+  local optional_count=${#picker_optional[@]} reserved=$((7 + ${#picker_included[@]})) compact=0
   local all=${#report_order[@]}
   read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
   [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
   [[ "${height:-}" =~ ^[0-9]+$ ]] && (( height > 0 )) || height=24
   (( width <= 64 )) || width=64
   capacity=$optional_count
-  if (( height < 26 || width < 48 )); then
+  if (( height < 24 || width < 52 )); then
     compact=1
     reserved=10 # Fixed rows including the prompt. Pagination takes one more row.
   fi
@@ -820,7 +820,9 @@ draw_core_picker() {
   (( last <= optional_count )) || last=$optional_count
 
   clear_install_screen
-  right="Linux $ARCH"
+  local installed="${#picker_installed[@]}/${#report_order[@]} installed"
+  right="$installed"
+  if (( compact )); then right="Linux $ARCH"; fi
   label="$install_mark  BackPack / Choose cores"
   if (( width >= 44 )); then
     printf -v row '  %-*s%s' "$((width - 3 - ${#right}))" "$label" "$right"
@@ -828,12 +830,13 @@ draw_core_picker() {
     row="  $label"
   fi
   install_line "${row:0:width-1}" "$install_title"
-  row="     ${#picker_installed[@]}/${#report_order[@]} installed"
-  install_line "${row:0:width-1}" "$install_muted"
+  if (( compact )); then
+    row="     $installed"
+    install_line "${row:0:width-1}" "$install_muted"
+  fi
   install_rule "$((width - 1))" "$install_muted"
-  picker_choices=('0|Install included cores only')
-  row='  [ 0 ]   Install included cores only'
-  if (( width < 39 )); then row='  [ 0 ]   Included cores only'; fi
+  picker_choices=('0|Install included cores')
+  row='  [ 0 ]   Install included cores'
   install_line "${row:0:width-1}" "$install_accent"
   if (( compact )); then
     [[ "$install_border" == '-' ]] || check='✓'
@@ -856,7 +859,7 @@ draw_core_picker() {
   for (( index=first; index<last; index++ )); do
     core_picker_option "${picker_optional[$index]}" "$((width - 1))"
   done
-  install_rule "$((width - 1))" "$install_muted"
+  if (( compact )); then install_rule "$((width - 1))" "$install_muted"; fi
   picker_choices+=("$all|All optional cores" "$((all + 1))|Back")
   row="  [ $all ]  All optional cores    [ $((all + 1)) ]  Back"
   if (( width < 49 )); then row="  [$all] All optional  [$((all + 1))] Back"; fi

@@ -264,7 +264,7 @@ esac
 		if strings.Contains(string(picker), "DaggerConnect Free") || strings.Contains(string(picker), "itsFLoKi/daggerConnect") {
 			t.Fatalf("the picker must not offer a second legacy DaggerConnect core\n%s", picker)
 		}
-		included := strings.Index(string(picker), "[ 0 ]   Install included cores only")
+		included := strings.Index(string(picker), "[ 0 ]   Install included cores")
 		optional := strings.Index(string(picker), "Optional cores")
 		backhaul := strings.Index(string(picker), "[ 1 ]   Backhaul")
 		waterwall := strings.Index(string(picker), "[ 2 ]   WaterWall")
@@ -273,8 +273,8 @@ esac
 		}
 		defaults := string(picker)[included:optional]
 		for _, name := range []string{"BackPack", "sing-box", "NaiveProxy"} {
-			if !strings.Contains(defaults, name) {
-				t.Fatalf("missing unnumbered included core %s\n%s", name, picker)
+			if !strings.Contains(defaults, "\n          "+name+" ") {
+				t.Fatalf("included core %s must have its own row below option 0\n%s", name, picker)
 			}
 		}
 		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 21 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
