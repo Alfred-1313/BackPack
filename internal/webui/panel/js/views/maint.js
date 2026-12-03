@@ -34,40 +34,81 @@ export async function maintView(ctx) {
       const hint = root.querySelector('#mhint');
       const install = root.querySelector('#install');
       const recheck = root.querySelector('#recheck');
+      const signIn = root.querySelector('#maintSignIn');
+      const log = root.querySelector('#log6');
+      const list = root.querySelector('#lgl');
+      const lgttl = root.querySelector('#lgttl');
       let releaseAvailable = false;
+      let watching = false;
+      let closed = false;
+      let poll;
+      let reconnectUntil = 0;
+
+      signIn.addEventListener('click', () => {
+        const base = api.base();
+        try { sessionStorage.setItem(base + '/maintenance-sign-in', location.hash); } catch {}
+        location.assign(base + '/login');
+      });
+
+      const requireSignIn = error => {
+        if (error.status !== 401) return false;
+        if (closed || !signIn.hidden) return true;
+        clearTimeout(poll);
+        recheck.disabled = install.disabled = true;
+        log.classList.remove('run');
+        lgttl.textContent = 'Sign-in required';
+        hint.textContent = 'Your session ended. Sign in again to reconnect to the panel.';
+        signIn.hidden = false;
+        if (!document.querySelector('.cfZ.on')) signIn.focus();
+        return true;
+      };
+
       const checkUpdate = async (refresh = false) => {
         recheck.disabled = true;
         install.hidden = true;
         releaseAvailable = false;
-        next.textContent = '—';
-        hint.textContent = 'Checking for updates…';
+        next.textContent = '\u2014';
+        hint.textContent = 'Checking for updates\u2026';
         try {
           const u = await api.updateCheck(refresh, AbortSignal.timeout(25000));
+          if (closed || !signIn.hidden) return;
           if (!u.error && u.tag) {
             next.textContent = u.tag;
             releaseAvailable = !!u.available;
-            install.disabled = !releaseAvailable;
+            install.disabled = watching || !releaseAvailable;
             install.hidden = false;
             install.textContent = 'Install ' + u.tag;
           }
-          hint.textContent = u.summary || 'Release information is unavailable.';
+          if (!watching) hint.textContent = u.summary || 'Release information is unavailable.';
         } catch (e) {
-          hint.textContent = 'Could not reach the release list.';
+          if (!closed && !requireSignIn(e) && signIn.hidden && !watching) {
+            hint.textContent = 'Could not reach the release list.';
+          }
         } finally {
+          recheck.disabled = watching || !signIn.hidden;
+        }
+      };
+
+      const reconnect = () => {
+        log.hidden = false;
+        log.classList.remove('run');
+        if (!reconnectUntil) reconnectUntil = Date.now() + 60000;
+        if (Date.now() < reconnectUntil) {
+          lgttl.textContent = 'Reconnecting';
+          hint.textContent = 'Waiting for the panel to respond\u2026';
+          poll = setTimeout(drain, 1000);
+        } else {
+          lgttl.textContent = 'Status unavailable';
+          hint.textContent = 'The panel has not responded. Check the update status again.';
+          recheck.textContent = 'Check status';
           recheck.disabled = false;
         }
       };
-      recheck.addEventListener('click', () => checkUpdate(true));
-      checkUpdate(from === 'health');
-
-      const log = root.querySelector('#log6');
-      const list = root.querySelector('#lgl');
-      const lgttl = root.querySelector('#lgttl');
-      let poll = null;
 
       const drain = async () => {
         try {
-          const st = await api.updateStatus();
+          const st = await api.updateStatus(AbortSignal.timeout(6000));
+          if (closed || !signIn.hidden) return;
           log.hidden = false;
           log.classList.toggle('run', st.running);
           lgttl.textContent = st.running ? 'Installing' : 'Finished';
@@ -78,26 +119,58 @@ export async function maintView(ctx) {
             return `<li class="${cls}"><span>${esc(l)}</span></li>`;
           }).join('');
           list.scrollTop = list.scrollHeight;
-          if (!st.running) {
-            clearInterval(poll); poll = null;
-            install.disabled = !releaseAvailable;
-            if (st.error) toast(st.error, true);
+          if (st.restarting) return reconnect();
+          reconnectUntil = 0;
+          if (st.running) {
+            hint.textContent = 'Following the installation\u2026';
+            poll = setTimeout(drain, 900);
+            return;
           }
-        } catch (e) { clearInterval(poll); oops(e); }
+          watching = false;
+          recheck.textContent = 'Check again';
+          recheck.disabled = false;
+          install.disabled = !releaseAvailable;
+          hint.textContent = st.error || 'Maintenance finished.';
+        } catch (e) {
+          if (!closed && !requireSignIn(e) && signIn.hidden) reconnect();
+        }
       };
 
-      install?.addEventListener('click', async () => {
-        if (!await confirmBox({
-          title: 'Install the update?',
-          body: 'A restore point is saved first, and rolled back if the tunnels don’t return.',
-          go: 'Install',
-        })) return;
-        install.disabled = true;
-        try { await api.updateStart(); }
-        catch (e) { install.disabled = false; return oops(e); }
-        poll = setInterval(drain, 900);
+      recheck.addEventListener('click', () => {
+        if (!watching) return checkUpdate(true);
+        recheck.disabled = true;
+        reconnectUntil = 0;
         drain();
       });
+
+      const startJob = async submit => {
+        if (watching || closed || !signIn.hidden) return;
+        watching = true;
+        install.disabled = recheck.disabled = true;
+        try { await submit(); }
+        catch (e) {
+          watching = false;
+          if (!closed && !requireSignIn(e) && signIn.hidden) {
+            install.disabled = !releaseAvailable;
+            recheck.disabled = false;
+            oops(e);
+          }
+          return;
+        }
+        if (closed || !signIn.hidden) return;
+        root.querySelector('.tabs [data-t6="upd"]')?.click();
+        drain();
+      };
+
+      install.addEventListener('click', async () => {
+        if (!await confirmBox({
+          title: 'Install the update?',
+          body: 'A restore point is saved first, and rolled back if the tunnels don\u2019t return.',
+          go: 'Install',
+        })) return;
+        await startJob(api.updateStart);
+      });
+      checkUpdate(from === 'health');
 
       /* ---- restore points ----
          Each one can be rolled back to now — Update → Restore Points in the
@@ -109,6 +182,10 @@ export async function maintView(ctx) {
         let pts;
         try { pts = await api.restorePoints(); }
         catch (e) {
+          if (requireSignIn(e)) {
+            rpBox.textContent = 'Sign in again to view restore points.';
+            return;
+          }
           rpBox.innerHTML = '<div class="note6">Could not load restore points.</div>';
           return;
         }
@@ -132,17 +209,13 @@ export async function maintView(ctx) {
       drawPoints();
       rpBox?.addEventListener('click', async ev => {
         const b = ev.target.closest('[data-roll]');
-        if (!b) return;
+        if (!b || watching || !signIn.hidden) return;
         if (!await confirmBox({
           title: `Roll back to ${esc(b.dataset.ver)}?`,
           body: `Binary and configs return to ${esc(b.dataset.roll)}. All tunnels and this panel restart.`,
           go: 'Roll back', danger: true,
         })) return;
-        try { await api.rollback(b.dataset.roll); } catch (e) { return oops(e); }
-        toast('Rolling back — follow it under Update.');
-        root.querySelector('.tabs [data-t6="upd"]')?.click();
-        poll = setInterval(drain, 900);
-        drain();
+        await startJob(() => api.rollback(b.dataset.roll));
       });
 
       /* tabs */
@@ -153,7 +226,11 @@ export async function maintView(ctx) {
         panes.forEach(p => { p.hidden = p.dataset.p !== b.dataset.t6; });
       }));
 
-      ctx.setTeardown(() => { if (poll) clearInterval(poll); close(); });
+      ctx.setTeardown(() => {
+        closed = true;
+        clearTimeout(poll);
+        close();
+      });
     },
   }).catch(oops);
 }

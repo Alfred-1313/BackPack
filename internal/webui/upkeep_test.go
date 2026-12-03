@@ -11,11 +11,14 @@ func TestBackPackUpdatePreservesRunningProgress(t *testing.T) {
 	if record.tryStart() {
 		t.Fatal("started a second update")
 	}
-	running, lines, _ := record.snapshot()
-	if !running || len(lines) != 1 || lines[0] != "Checking signature" {
+	running, restarting, lines, _ := record.snapshot()
+	if !running || restarting || len(lines) != 1 || lines[0] != "Checking signature" {
 		t.Fatalf("running progress was replaced: %v, %v", running, lines)
 	}
-	record.finish(nil)
+	record.finish(nil, true)
+	if running, restarting, _, _ := record.snapshot(); running || !restarting {
+		t.Fatal("the completed update did not report its pending panel restart")
+	}
 	if !record.tryStart() {
 		t.Fatal("could not start after the first update finished")
 	}

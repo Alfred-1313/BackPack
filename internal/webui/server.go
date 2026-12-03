@@ -903,17 +903,13 @@ func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		writeJSON(w, updateAnswer.get(r.URL.Query().Get("refresh") == "1"))
 	case http.MethodPost:
-		if !updateProgress.tryStart() {
+		if !runUpkeep(func(logf func(string)) error {
+			_, err := manage.ApplyUpdate(logf)
+			return err
+		}) {
 			http.Error(w, "Another BackPack update or restore is running.", http.StatusConflict)
 			return
 		}
-		go func() {
-			_, err := manage.ApplyUpdate(updateProgress.log)
-			updateProgress.finish(err)
-			// The panel's own unit restarts last, after the outcome is recorded
-			// (the restart ends this process).
-			manage.FinishDeferredRestarts()
-		}()
 		writeJSON(w, map[string]string{"status": "started"})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -966,10 +962,11 @@ func (c *updateCache) get(refresh bool) map[string]any {
 var updateProgress = &updateRecord{}
 
 type updateRecord struct {
-	mu      sync.Mutex
-	running bool
-	lines   []string
-	err     string
+	mu         sync.Mutex
+	running    bool
+	restarting bool
+	lines      []string
+	err        string
 }
 
 func (u *updateRecord) tryStart() bool {
@@ -978,7 +975,7 @@ func (u *updateRecord) tryStart() bool {
 	if u.running {
 		return false
 	}
-	u.running, u.lines, u.err = true, nil, ""
+	u.running, u.restarting, u.lines, u.err = true, false, nil, ""
 	return true
 }
 
@@ -993,25 +990,25 @@ func (u *updateRecord) log(line string) {
 	u.lines = append(u.lines, line)
 }
 
-func (u *updateRecord) finish(err error) {
+func (u *updateRecord) finish(err error, restarting bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.running = false
+	u.running, u.restarting = false, restarting
 	if err != nil {
 		u.err = err.Error()
 	}
 }
 
-func (u *updateRecord) snapshot() (bool, []string, string) {
+func (u *updateRecord) snapshot() (bool, bool, []string, string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.running, append([]string(nil), u.lines...), u.err
+	return u.running, u.restarting, append([]string(nil), u.lines...), u.err
 }
 
 // handleUpdateStatus reports the progress of a running or finished update.
 func (s *server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
-	running, lines, errMsg := updateProgress.snapshot()
-	writeJSON(w, map[string]any{"running": running, "log": lines, "error": errMsg})
+	running, restarting, lines, errMsg := updateProgress.snapshot()
+	writeJSON(w, map[string]any{"running": running, "restarting": restarting, "log": lines, "error": errMsg})
 }
 
 // handlePanelPort moves the web panel itself to a new port. The response is

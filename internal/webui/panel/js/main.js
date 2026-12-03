@@ -322,6 +322,14 @@ document.addEventListener('DOMContentLoaded', () => {
     .catch(() => {});
 
   mountStrip();
+  try {
+    const key = api.base() + '/maintenance-sign-in';
+    const target = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+    if (!location.hash && /^#\/maintenance(?:\?from=(?:health|settings))?$/.test(target || '')) {
+      history.replaceState(null, '', target);
+    }
+  } catch {}
   router.start(path => {
     /* A page you can come back to is remembered; a dialog is not, or closing
        one would try to return to the one before it. */

@@ -144,6 +144,13 @@ func (d *deferredUnits) take() []string {
 	return out
 }
 
+// DeferredRestartPending reports whether a unit will be restarted after the update outcome is recorded.
+func DeferredRestartPending(unit string) bool {
+	deferred.mu.Lock()
+	defer deferred.mu.Unlock()
+	return slices.Contains(deferred.units, unit)
+}
+
 // FinishDeferredRestarts restarts the units RestartForNewBinary left for last
 // because the caller runs inside them. The caller calls it after it has
 // reported how the update went; it returns, and the process ends shortly after.

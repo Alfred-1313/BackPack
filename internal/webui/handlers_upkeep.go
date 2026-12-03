@@ -21,6 +21,7 @@ import (
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage"
+	"github.com/backpack/backpack/internal/manage/core"
 )
 
 // --- setup link --------------------------------------------------------------
@@ -235,7 +236,8 @@ func runUpkeep(job func(logf func(string)) error) bool {
 		return false
 	}
 	go func() {
-		updateProgress.finish(job(updateProgress.log))
+		err := job(updateProgress.log)
+		updateProgress.finish(err, core.DeferredRestartPending(app.WebUIService))
 		manage.FinishDeferredRestarts()
 	}()
 	return true
