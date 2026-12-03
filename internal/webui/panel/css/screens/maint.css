@@ -41,13 +41,13 @@ body[data-t="light"]{--field:#ffffff}
   background:var(--s1);transition:transform .26s var(--spring)}
 .dlg .sw6.on{background:var(--tx)}
 .dlg .sw6.on::after{transform:translateX(16px);background:var(--bg)}
-.dlg .ver6{display:flex;align-items:center;gap:13px;padding:15px 18px;border-bottom:1px solid var(--ln)}
+.dlg .ver6{display:flex;flex-wrap:wrap;align-items:center;gap:13px;padding:15px 18px;border-bottom:1px solid var(--ln)}
 .dlg .ver6 .now6{font-size:22px;font-weight:600;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
 .dlg .ver6 .arw{color:var(--dim);display:grid;place-items:center}
 .dlg .ver6 .arw svg{width:15px;height:15px}
 .dlg .ver6 .new6{font-size:22px;font-weight:600;letter-spacing:-.035em;color:var(--ok);
   font-variant-numeric:tabular-nums}
-.dlg .ver6 .sp{flex:1}
+.dlg .ver6 .actions6{display:flex;flex-wrap:wrap;gap:13px;margin-inline-start:auto}
 .dlg .ver6 small{display:block;font-size:10.5px;color:var(--dim);font-weight:500;letter-spacing:0;margin-top:1px}
 .dlg .log6{margin-top:12px;border:1px solid var(--ln);border-radius:13px;background:var(--field);
   overflow:hidden}

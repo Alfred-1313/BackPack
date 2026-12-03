@@ -34,16 +34,20 @@ export async function maintView(ctx) {
       const hint = root.querySelector('#mhint');
       const install = root.querySelector('#install');
       const recheck = root.querySelector('#recheck');
+      let releaseAvailable = false;
       const checkUpdate = async (refresh = false) => {
         recheck.disabled = true;
         install.hidden = true;
+        releaseAvailable = false;
         next.textContent = '—';
         hint.textContent = 'Checking for updates…';
         try {
           const u = await api.updateCheck(refresh, AbortSignal.timeout(25000));
           if (!u.error && u.tag) {
             next.textContent = u.tag;
-            install.hidden = !u.available;
+            releaseAvailable = !!u.available;
+            install.disabled = !releaseAvailable;
+            install.hidden = false;
             install.textContent = 'Install ' + u.tag;
           }
           hint.textContent = u.summary || 'Release information is unavailable.';
@@ -76,7 +80,7 @@ export async function maintView(ctx) {
           list.scrollTop = list.scrollHeight;
           if (!st.running) {
             clearInterval(poll); poll = null;
-            install.disabled = false;
+            install.disabled = !releaseAvailable;
             if (st.error) toast(st.error, true);
           }
         } catch (e) { clearInterval(poll); oops(e); }
@@ -158,7 +162,7 @@ export async function maintView(ctx) {
           box.innerHTML = `<div class="lfh"><b>Install from a file</b>
               <span>No route to GitHub? Download <code>${esc(v.asset)}</code> (and its <code>SHA256SUMS</code>) on any computer and drop them here.</span></div>
             ${f ? `<div class="row6"><div class="t6"><b>${esc(f.version || 'Unknown version')} is ready</b>
-                <span>${esc(f.path)} · ${(f.size / 1048576).toFixed(1)} MB · ${f.verified ? 'checksum will be verified' : 'no SHA256SUMS — installed unverified'}</span></div>
+                <span>${esc(f.path)} · ${(f.size / 1048576).toFixed(1)} MB · ${f.verified ? 'checksum will be verified' : 'no SHA256SUMS — checksum unavailable'}</span></div>
                 <button class="btn6 solid" id="lfgo">Install it</button></div>` : ''}
             <div class="drop6 sm" id="lfdrop"><b>${f ? 'Replace it — drop' : 'Drop'} the archive here, or choose files</b>
               <span>${esc(v.asset)} · SHA256SUMS optional · up to 256 MB</span></div>`;

@@ -638,7 +638,13 @@ func ApplyUpdate(logf func(string)) error {
 		return nil
 	}
 
-	archive, err := downloadVerifiedUpdate(tag, app.InstallDir, logf)
+	// Keep automatic downloads outside the locations searched by Install from a file.
+	work, err := os.MkdirTemp("", "backpack-update-")
+	if err != nil {
+		return fmt.Errorf("could not prepare the update download: %w", err)
+	}
+	defer os.RemoveAll(work)
+	archive, err := downloadVerifiedUpdate(tag, work, logf)
 	if err != nil {
 		return err
 	}
