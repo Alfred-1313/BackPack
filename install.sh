@@ -30,6 +30,7 @@ warn() { echo -e "${GRAY}[!]${NC} $*"; }
 err()  { echo -e "${RED}[x]${NC} $*" >&2; }
 
 REPO="Alfred-1313/BackPack"
+UPSTREAM_REPO="AminMGMT/BackPack"
 BIN_PATH="/usr/local/bin/backpack"
 INSTALL_DIR="/root/BackPack"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-/tmp}")" 2>/dev/null && pwd || echo /tmp)"
@@ -1962,9 +1963,13 @@ install_release() {
   #    that cannot be verified is not installed: this binary runs as root, and
   #    the offline install in the README is always available as a way out.
   if ! fetch "https://github.com/${REPO}/releases/latest/download/SHA256SUMS" "$sums"; then
-    if (( working_backpack )); then
+    if (( working_backpack && ! upgrading_upstream )); then
       install_step Present 'Could not check the latest release. Using the installed BackPack for core installation.'
       return 0
+    fi
+    if (( upgrading_upstream )); then
+      err 'Could not check the fork release. The original BackPack is still installed.'
+      return 1
     fi
     err "Could not fetch SHA256SUMS, so the download cannot be verified."
     err "Refusing to install it. Install offline instead — see the README."
@@ -2194,30 +2199,87 @@ ensure_source_dependencies() {
   command -v curl >/dev/null || { err "curl is required to build BackPack."; return 1; }
 }
 
+backup_upstream_installation() (
+  local candidate="$1" version config backup unit
+  version="$("$candidate" -v)" || return 1
+  if ! grep -Fqx "https://github.com/$REPO" <<<"$version"; then
+    err "The replacement binary does not identify itself as $REPO."
+    return 1
+  fi
+
+  install_step Verifying 'Checking existing tunnel configurations with the fork'
+  for config in /etc/backpack/*.toml; do
+    [[ -f "$config" ]] || continue
+    if ! "$candidate" check -c "$config" >/dev/null 2>&1; then
+      err "The fork could not validate ${config##*/}. The original BackPack is still installed."
+      return 1
+    fi
+  done
+
+  umask 077
+  backup="$(mktemp -d "$INSTALL_DIR/backups/pre-fork.XXXXXX")" || return 1
+  if ! cp -p -- "$BIN_PATH" "$backup/backpack" ||
+     ! cp -a -- /etc/backpack "$backup/config" ||
+     ! mkdir -- "$backup/units"; then
+    err "Could not back up the original BackPack in $backup."
+    return 1
+  fi
+  for unit in /etc/systemd/system/backpack-*.service /etc/systemd/system/backpack-*.service.d; do
+    [[ -e "$unit" || -L "$unit" ]] || continue
+    cp -a -- "$unit" "$backup/units/" || return 1
+  done
+  install_step Installing "Original BackPack backed up in $backup"
+)
+
 install_backpack_binary() (
-  local stage panel_active=0
+  local stage update_lock panel_active=0 pending_restart=0 interrupted=0
   install_step Installing 'Installing BackPack and updating the active web panel'
   stage="$(mktemp -d "${BIN_PATH%/*}/.backpack-install.XXXXXX")" || return 1
-  trap 'rm -f -- "$stage/backpack" "$stage/previous"; rmdir -- "$stage"' EXIT
+  finish_binary_install() {
+    if (( pending_restart )) && [[ ! -e "$stage/backpack" ]]; then
+      err 'The web panel did not finish restarting. Restoring the previous BackPack binary.'
+      mv -fT -- "$stage/previous" "$BIN_PATH" || return 1
+      if (( interrupted )); then
+        systemctl --no-block restart backpack-webui.service
+      else
+        systemctl restart backpack-webui.service
+      fi || warn 'The previous panel could not be restarted. Check its service log.'
+    fi
+    rm -f -- "$stage/backpack" "$stage/previous"
+    rmdir -- "$stage"
+  }
+  trap finish_binary_install EXIT
+  trap 'interrupted=1; exit 130' HUP INT
+  trap 'interrupted=1; exit 143' TERM
   install -m 0755 "$1" "$stage/backpack" || return 1
+  if (( upgrading_upstream )); then
+    if command -v flock >/dev/null; then
+      exec {update_lock}>>/etc/backpack/.update.lock || return 1
+      flock -n "$update_lock" || { err 'Another BackPack update is in progress.'; return 1; }
+    fi
+    backup_upstream_installation "$stage/backpack" || return 1
+  else
+    printf '%s\n' "$INSTALL_DIR" > /etc/backpack/install_path || return 1
+  fi
   if [[ -x "$BIN_PATH" ]] && command -v systemctl >/dev/null &&
      systemctl is-active --quiet backpack-webui.service; then
     panel_active=1
-    cp -p -- "$BIN_PATH" "$stage/previous" || return 1
+    cp -a -- "$BIN_PATH" "$stage/previous" || return 1
+    pending_restart=1
   fi
-  printf '%s\n' "$INSTALL_DIR" > /etc/backpack/install_path || return 1
   # Publish only the checked binary and leave the old inode available to
   # tunnel processes. Staging beside the target keeps the rename atomic.
   mv -fT -- "$stage/backpack" "$BIN_PATH" || return 1
   if (( panel_active )); then
     info 'Restarting the web panel on the installed build...'
-    if ! systemctl restart backpack-webui.service ||
-       ! systemctl is-active --quiet backpack-webui.service; then
-      err 'The web panel did not restart. Restoring the previous BackPack binary.'
-      mv -fT -- "$stage/previous" "$BIN_PATH" || return 1
-      systemctl restart backpack-webui.service || warn 'The previous panel could not be restarted. Check its service log.'
+    if ! systemctl restart backpack-webui.service; then
       return 1
     fi
+    if (( upgrading_upstream )); then sleep 1; fi
+    if ! systemctl is-active --quiet backpack-webui.service; then
+      return 1
+    fi
+    pending_restart=0
     info 'The web panel is running on the installed build. Refresh your browser.'
   fi
 )
@@ -2282,11 +2344,17 @@ record_backpack() {
   output="$("$BIN_PATH" -v)" || return 1
   report_status[backpack]="$1"
   report_detail[backpack]="${output%%$'\n'*}"
+  installed_backpack_source="${output#*$'\n'}"
+  installed_backpack_source="${installed_backpack_source%%$'\n'*}"
 }
 
 # Select the engine build independently of optional helper installation.
+upgrading_upstream=0
 if [[ -x "$BIN_PATH" ]] && record_backpack Present 2>/dev/null; then
   install_existing=1
+  if [[ "${installed_backpack_source,,}" == "https://github.com/${UPSTREAM_REPO,,}" ]]; then
+    upgrading_upstream=1
+  fi
 fi
 working_backpack="$install_existing"
 if [[ "${BP_HELPERS_ONLY:-0}" == 1 ]]; then
@@ -2358,10 +2426,13 @@ if [[ "${BP_BUILD_FROM_SOURCE:-0}" == 1 ]]; then
 elif (( release_is_local )); then
   engine_phase=Installing
 fi
-if (( resumed )) && [[ -s "$resume_dir/backpack.sha256" ]] &&
+if (( upgrading_upstream )); then
+  info 'Original BackPack detected. Keeping the existing tunnels and panel settings.'
+fi
+if (( resumed && ! upgrading_upstream )) && [[ -s "$resume_dir/backpack.sha256" ]] &&
    [[ "$(helper_sha256 "$BIN_PATH" 2>/dev/null)" == "$(cat "$resume_dir/backpack.sha256")" ]] && record_backpack Present; then
   info 'BackPack already finished in the previous run.'
-elif (( working_backpack && ${#BP_ARGS[@]} == 0 )) &&
+elif (( working_backpack && ! upgrading_upstream && ${#BP_ARGS[@]} == 0 )) &&
      [[ -n "${BP_HELPERS:-}" && "${BP_BUILD_FROM_SOURCE:-0}" == 0 ]]; then
   info 'BackPack is already installed. Using it for the selected cores.'
 else
@@ -2395,6 +2466,11 @@ if [[ ${#BP_ARGS[@]} -gt 0 ]]; then
   echo
   info "Setting up the tunnel from the setup link..."
   exec "$BIN_PATH" "${BP_ARGS[@]}"
+fi
+
+if (( upgrading_upstream )); then
+  info 'The fork is installed. Open its menu with: sudo backpack'
+  exit 0
 fi
 
 if [ -t 0 ]; then

@@ -82,6 +82,20 @@ Backups live in `/root/BackPack/backups` and tunnel configs in `/etc/backpack`. 
 
 Rerun the same command to retry or update a source installation.
 
+### Switching from the original BackPack
+
+Run the normal fork installer on the same server. It detects a standard
+installation from `AminMGMT/BackPack` and validates the tunnel configurations
+with the fork before replacing the binary. If a configuration fails validation,
+the installer names the file and keeps the original build installed.
+
+The installer saves the original executable, configuration, and systemd unit
+files under `/root/BackPack/backups/pre-fork.*`. The fork uses the existing
+tunnel files and panel settings in `/etc/backpack`. The active web panel
+restarts on the new build. The running tunnel processes pick up the fork at
+their next restart. The installer restores the old executable if the panel
+fails to start.
+
 ---
 
 ## GOST v3 helper

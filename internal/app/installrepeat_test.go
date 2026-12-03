@@ -43,6 +43,7 @@ func TestInstallerCanRunAgainAfterSuccess(t *testing.T) {
 		"/usr/local/bin/backpack", binary,
 		"/usr/local/lib/backpack", filepath.Join(dir, "lib"),
 		"/etc/backpack", filepath.Join(dir, "etc"),
+		"/etc/systemd/system", filepath.Join(dir, "units"),
 		"/var/log/backpack/install.log", filepath.Join(dir, "log", "install.log"),
 	).Replace(string(source))
 	const naiveStem = "naiveproxy-v154.0.8037.49-5-linux-x64"
@@ -63,7 +64,10 @@ func TestInstallerCanRunAgainAfterSuccess(t *testing.T) {
 	write(scriptPath, script, 0600)
 	write(filepath.Join(payload, "backpack"), `#!/usr/bin/env bash
 case "$*" in
-  -v) echo v2.0.11-test ;;
+  -v)
+    echo v2.0.11-test
+    if [[ "${TEST_FORK_SOURCE:-}" == 1 ]]; then echo https://github.com/Alfred-1313/BackPack; fi ;;
+  'check -c '*) [[ ! -e "$TEST_BAD_CONFIG" ]] ;;
   'omni bundled'|*' supported') exit 0 ;;
   'gost-3 installed') [[ -f "$INSTALLED_CORE" ]] ;;
   'gost-2 installed') [[ -f "$SECOND_CORE" ]] ;;
@@ -127,7 +131,9 @@ while [[ "$1" == -* ]]; do
 done
 printf '%s\n' "${1##*/}" >> "$FETCH_EVENTS"
 case "$1" in
-  */SHA256SUMS) cp "$TEST_SUMS" "$3" ;;
+  */SHA256SUMS)
+    [[ "${TEST_NO_RELEASE:-}" != 1 ]] || exit 22
+    cp "$TEST_SUMS" "$3" ;;
   */naiveproxy-*.tar.xz) cp "$NAIVE_ARCHIVE" "$3" ;;
   *) cp "$TEST_ARCHIVE" "$3" ;;
 esac
@@ -138,8 +144,9 @@ case "$*" in
   'is-active --quiet backpack-webui.service') [[ -f "$TEST_PANEL_ACTIVE" ]] ;;
   'restart backpack-webui.service')
     version="$("$TEST_BINARY" -v)"
+    version="${version%%$'\n'*}"
     printf '%s\n' "$version" >> "$TEST_RESTART_LOG"
-    [[ ! -f "$TEST_FAIL_RESTART" || "$version" == v2.0.11-previous ]] ;;
+    [[ ! -f "$TEST_FAIL_RESTART" || "$version" == v2.0.11-previous || "$version" == v2.0.0 ]] ;;
   *) exit 3 ;;
 esac
 `, 0700)
@@ -163,14 +170,16 @@ esac
 		"TEST_PANEL_ACTIVE=" + filepath.Join(dir, "panel-active"),
 		"TEST_RESTART_LOG=" + filepath.Join(dir, "panel-restarts"),
 		"TEST_FAIL_RESTART=" + filepath.Join(dir, "restart-fails"),
+		"TEST_BAD_CONFIG=" + filepath.Join(dir, "bad-config"),
 	}
-	run := func(path, cores string, success bool) string {
+	run := func(path, cores string, success bool, extraEnv ...string) string {
 		t.Helper()
 		cmd := exec.Command("bash", path)
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
 		if cores != "" {
 			cmd.Env = append(cmd.Env, "BP_HELPERS="+cores)
 		}
+		cmd.Env = append(cmd.Env, extraEnv...)
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != success {
 			t.Fatalf("installer returned %v\n%s", err, out)
@@ -341,6 +350,77 @@ esac
 	}
 	if got, err := os.ReadFile(localAsset); err != nil || string(got) != string(archiveBytes) {
 		t.Fatalf("offline release was changed or removed: %v", err)
+	}
+
+	original := "#!/usr/bin/env bash\n[[ \"$1\" == -v ]] && printf 'v2.0.0\\nhttps://github.com/AminMGMT/BackPack\\n'\n"
+	configPath := filepath.Join(dir, "etc", "original-tunnel.toml")
+	installPath := filepath.Join(dir, "etc", "install_path")
+	unitDir := filepath.Join(dir, "units")
+	if err := os.Mkdir(unitDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	unitPath := filepath.Join(unitDir, "backpack-original-tunnel.service")
+	tunnel := "[server]\nbind_addr = \":1234\"\ntoken = \"keep-this-token\"\n"
+	unit := "[Service]\nExecStart=/usr/local/bin/backpack -c /etc/backpack/original-tunnel.toml\n"
+	write(configPath, tunnel, 0600)
+	write(unitPath, unit, 0644)
+	write(installPath, "/existing/install/path\n", 0644)
+	write(filepath.Join(dir, "panel-active"), "", 0600)
+	write(binary, original, 0700)
+	checkFile := func(path, want string) {
+		t.Helper()
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Fatalf("%s did not retain its expected contents: %v", filepath.Base(path), err)
+		}
+	}
+	out = run(scriptPath, "gost", false, "TEST_FORK_SOURCE=1", "TEST_NO_RELEASE=1")
+	if !strings.Contains(out, "Could not check the fork release") {
+		t.Fatalf("missing fork release was not reported\n%s", out)
+	}
+	checkFile(binary, original)
+	write(filepath.Join(dir, "bad-config"), "", 0600)
+	out = run(scriptPath, "gost", false, "TEST_FORK_SOURCE=1")
+	if !strings.Contains(out, "could not validate original-tunnel.toml") {
+		t.Fatalf("incompatible original config was not reported\n%s", out)
+	}
+	checkFile(binary, original)
+	if err := os.Remove(filepath.Join(dir, "bad-config")); err != nil {
+		t.Fatal(err)
+	}
+	write(restarts, "", 0600)
+	write(filepath.Join(dir, "restart-fails"), "", 0600)
+	run(scriptPath, "gost", false, "TEST_FORK_SOURCE=1")
+	checkFile(binary, original)
+	checkFile(restarts, "v2.0.11-test\nv2.0.0\n")
+	if err := os.Remove(filepath.Join(dir, "restart-fails")); err != nil {
+		t.Fatal(err)
+	}
+	write(restarts, "", 0600)
+	out = run(scriptPath, "gost", true, "TEST_FORK_SOURCE=1")
+	if !strings.Contains(out, "Original BackPack detected") || !strings.Contains(out, "Original BackPack backed up") {
+		t.Fatalf("the install with selected cores did not adopt the original BackPack\n%s", out)
+	}
+	if installed, err := exec.Command(binary, "-v").CombinedOutput(); err != nil || !strings.HasPrefix(string(installed), "v2.0.11-test\n") {
+		t.Fatalf("the fork was not installed: %v\n%s", err, installed)
+	}
+	checkFile(configPath, tunnel)
+	checkFile(installPath, "/existing/install/path\n")
+	checkFile(unitPath, unit)
+	checkFile(restarts, "v2.0.11-test\n")
+	backups, err := filepath.Glob(filepath.Join(installDir, "backups", "pre-fork.*"))
+	if err != nil || len(backups) != 2 {
+		t.Fatalf("expected recovery backups for both attempts: %v, %v", backups, err)
+	}
+	for _, backup := range backups {
+		checkFile(filepath.Join(backup, "backpack"), original)
+		checkFile(filepath.Join(backup, "config", "original-tunnel.toml"), tunnel)
+		checkFile(filepath.Join(backup, "units", "backpack-original-tunnel.service"), unit)
+		if mode, err := os.Stat(backup); err != nil || mode.Mode().Perm() != 0700 {
+			t.Fatalf("the migration backup is not private: %v", err)
+		}
+	}
+	if err := os.Remove(filepath.Join(dir, "panel-active")); err != nil {
+		t.Fatal(err)
 	}
 
 	if scriptTool, err := exec.LookPath("script"); err == nil {
