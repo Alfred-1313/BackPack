@@ -249,13 +249,13 @@ esac
 		if err := os.Remove(binary); err != nil {
 			t.Fatal(err)
 		}
-		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 25 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
+		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 26 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
 		cmd.Stdin = strings.NewReader("wrong\n1\nwrong\n12\n0,13\n0\n")
 		picker, err := cmd.CombinedOutput()
 		if err != nil || strings.Count(string(picker), "Invalid selection") != 3 ||
 			!strings.Contains(string(picker), "Enter 0, 1, 2, or 3.") ||
-			!strings.Contains(string(picker), "Choose cores") || !strings.Contains(string(picker), "0/19 installed") ||
+			!strings.Contains(string(picker), "Choose cores") || !strings.Contains(string(picker), "0/20 installed") ||
 			!strings.Contains(string(picker), "[ 1 ]") ||
 			strings.Count(string(picker), "\x1b[2J") != 3 ||
 			!strings.Contains(string(picker), "Installation complete.") {
@@ -279,16 +279,16 @@ esac
 		}
 		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 21 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
-		cmd.Stdin = strings.NewReader("1\n21\n0,9\n")
+		cmd.Stdin = strings.NewReader("1\n22\n0,9\n")
 		picker, err = cmd.CombinedOutput()
 		greenStatus := "\x1b[38;2;96;211;148m[Installed]"
 		if err != nil || !strings.Contains(string(picker), "Select cores:") ||
 			!strings.Contains(string(picker), greenStatus) || !strings.Contains(string(picker), "[ 10 ]  GOST 2") ||
-			!strings.Contains(string(picker), "[ 21 ] Next") || !strings.Contains(string(picker), "Page 2/2") ||
+			!strings.Contains(string(picker), "[ 22 ] Next") || !strings.Contains(string(picker), "Page 2/2") ||
 			strings.Count(string(picker), "\x1b[2J") != 4 ||
 			!strings.Contains(string(picker), "NaiveProxy") ||
 			strings.Contains(string(picker), "[ 12 ]  sing-box") || strings.Contains(string(picker), "[ 13 ]  NaiveProxy") ||
-			!strings.Contains(string(picker), "[ 19 ]  All optional cores") || !strings.Contains(string(picker), "[Missing]") {
+			!strings.Contains(string(picker), "[ 20 ]  All optional cores") || !strings.Contains(string(picker), "[Missing]") {
 			t.Fatalf("the paged picker must mark installed cores and accept 0 with an optional core: %v\n%s", err, picker)
 		}
 		if log, err := os.ReadFile(filepath.Join(dir, "log", "install.log")); err != nil ||
@@ -297,10 +297,10 @@ esac
 		}
 		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 13 cols 34; bash %q </dev/null", scriptPath), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color", "NO_COLOR=1")
-		cmd.Stdin = strings.NewReader("1\n\x1b[6~\x1b[5~20\n0\n")
+		cmd.Stdin = strings.NewReader("1\n\x1b[6~\x1b[5~21\n0\n")
 		picker, err = cmd.CombinedOutput()
-		if err != nil || strings.Count(string(picker), "Page 1/8") != 2 ||
-			!strings.Contains(string(picker), "Page 2/8  21 Next  22 Prev") ||
+		if err != nil || strings.Count(string(picker), "Page 1/9") != 2 ||
+			!strings.Contains(string(picker), "Page 2/9  22 Next  23 Prev") ||
 			strings.Contains(string(picker), "Installation complete.") {
 			t.Fatalf("the narrow picker must page in both directions and return without installing: %v\n%s", err, picker)
 		}
@@ -467,9 +467,9 @@ esac
 			{name: "resume-option-3", existing: true, resume: true, saved: "dagger-free", input: "wrong\n\n3\n1\n", events: "daggerconnect\n", screens: 3},
 			{name: "back-to-menu-then-resume", existing: true, resume: true, saved: "dagger-free", input: "0\n1\n1\n", events: "daggerconnect\n", backToMenu: true, screens: 5},
 			{name: "back-to-menu-then-exit", existing: true, resume: true, saved: "dagger-free", input: "0\n0\n", backToMenu: true, exitFromMenu: true, screens: 3},
-			{name: "fresh-core-picker-back", input: "20\n0\n", backToMenu: true, exitFromMenu: true, screens: 3},
-			{name: "core-picker-back-to-resume", existing: true, resume: true, saved: "dagger-free", input: "2\n20\n1\n", events: "daggerconnect\n", screens: 5},
-			{name: "core-picker-back-preserves-plan", existing: true, resume: true, saved: "dagger-free", input: "2\n20\n0\n0\n", backToMenu: true, exitFromMenu: true, screens: 5},
+			{name: "fresh-core-picker-back", input: "21\n0\n", backToMenu: true, exitFromMenu: true, screens: 3},
+			{name: "core-picker-back-to-resume", existing: true, resume: true, saved: "dagger-free", input: "2\n21\n1\n", events: "daggerconnect\n", screens: 5},
+			{name: "core-picker-back-preserves-plan", existing: true, resume: true, saved: "dagger-free", input: "2\n21\n0\n0\n", backToMenu: true, exitFromMenu: true, screens: 5},
 			{name: "replace-saved-selection", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n3\n", events: "daggerconnect\n"},
 			{name: "replace-with-backpack-only", existing: true, resume: true, saved: "gost,gost-v2", input: "2\n0\n"},
 			{name: "resume-backpack-only", existing: true, resume: true, input: "1\n"},

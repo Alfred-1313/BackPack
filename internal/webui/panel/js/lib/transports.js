@@ -25,6 +25,8 @@ export function transportDisplay(id, label) {
     const names = {'easy-faketcp': 'Easy FakeTCP', faketcp: 'FakeTCP', udp: 'Raw UDP', icmp: 'ICMP'};
     if (names[mode]) return {name: names[mode], source: 'udp2raw'};
   }
+  if (id === 'eztunnel-parallax-stream' || id === 'eztunnel/stream') return {name: 'Parallax Stream', source: 'EZTunnel'};
+  if (id === 'eztunnel-parallax-packet' || id === 'eztunnel/packet') return {name: 'Parallax Packet', source: 'EZTunnel'};
   if (id === 'wattunnel-grpc' || id === 'wattunnel/grpc') return { name: 'gRPC / TLS', source: 'WatTunnel' };
   if (id === 'wattunnel-h2c' || id === 'wattunnel/h2c') return { name: 'HTTP/2 (h2c)', source: 'WatTunnel' };
   if (id === 'ctunnel-udpmux' || id === 'ctunnel/udpmux') return { name: 'UDP Mux', source: 'C-Tunnel' };

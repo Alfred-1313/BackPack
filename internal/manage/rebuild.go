@@ -41,6 +41,8 @@ type RebuildInfo struct {
 	Paqet           *config.PaqetConfig `json:"paqet,omitempty"`
 	Pahlavi         *PahlaviRebuild     `json:"pahlavi,omitempty"`
 	UDP2RawSettings *udp2rawSettings    `json:"udp2rawSettings,omitempty"`
+	EZTunnelLanes   int                 `json:"ezTunnelLanes,omitempty"`
+	EZTunnelUDP     bool                `json:"ezTunnelUDP,omitempty"`
 	CTunnelProfile  string              `json:"ctunnelProfile,omitempty"`
 }
 
@@ -81,6 +83,11 @@ func readRebuild(name string) (RebuildInfo, error) {
 		case cfg.CTunnel.Present():
 			info.Direction, info.Port = cfg.CTunnel.Direction, linkPort(cfg.CTunnel.Port)
 			info.CTunnelProfile = cfg.CTunnel.Profile
+		case cfg.EZTunnel.Present():
+			c := cfg.EZTunnel
+			info.Direction, info.Port, info.Preset = c.Direction, linkPort(c.Port), c.Profile
+			info.Transport = "eztunnel-parallax-" + c.Method
+			info.EZTunnelLanes, info.EZTunnelUDP = c.Lanes, c.AcceptUDP
 		case cfg.WatTunnel.Present():
 			info.Direction, info.Port = cfg.WatTunnel.Direction, linkPort(cfg.WatTunnel.Port)
 			info.Preset = cfg.WatTunnel.Profile

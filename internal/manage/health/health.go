@@ -3,16 +3,17 @@ package health
 import (
 	"context"
 	"fmt"
-	"github.com/backpack/backpack/internal/ctunnelcore"
-	"github.com/backpack/backpack/internal/wattunnelcore"
 	"strings"
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/enginectl"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
 	"github.com/backpack/backpack/internal/metrics"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 )
 
 // Health describes how a single tunnel is doing right now.
@@ -95,6 +96,13 @@ func tunnelHealthWith(t core.Tunnel, pairs [][2]string) Health {
 			h.State, h.Detail = "online", "C-Tunnel reports an authenticated peer"
 		} else {
 			h.State, h.Detail = "offline", "C-Tunnel is waiting for an authenticated peer"
+		}
+	case strings.HasPrefix(t.Transport, "eztunnel/"):
+		h.Connected = eztunnelcore.Connected(t.Name)
+		if h.Connected {
+			h.State, h.Detail = "online", "EZTunnel reports an authenticated session"
+		} else {
+			h.State, h.Detail = "offline", "EZTunnel is waiting for an authenticated session"
 		}
 	case strings.HasPrefix(t.Transport, "udp2raw/"):
 		h.State, h.Detail = "unknown", "udp2raw service is active. Use Connection Test to verify traffic."

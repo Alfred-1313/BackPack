@@ -13,6 +13,7 @@ import (
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/gostcore"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/matrix"
@@ -112,6 +113,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			}
 			if engines[i].Name == wattunnelcore.Label && wattunnelcore.Supported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "wattunnel"
+			}
+			if engines[i].Name == eztunnelcore.Label && eztunnelcore.Supported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "eztunnel"
 			}
 			if engines[i].Name == udppadder.Label && udppadder.UpdatesSupported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "udp-padder"

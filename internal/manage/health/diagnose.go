@@ -15,6 +15,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/ctunnelcore"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/manage/backup"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/host"
@@ -416,6 +417,17 @@ func tunnelChecksFor(t core.Tunnel, pairs [][2]string) []Check {
 		}
 		return append(out, Check{Group: g, Name: "Config", Level: CheckOK,
 			Detail: "WatTunnel, " + wattunnelcore.LabelFor(cfg.WatTunnel.Method) + ", " + cfg.WatTunnel.Profile})
+	}
+	if strings.HasPrefix(t.Transport, "eztunnel/") {
+		cfg, err := core.LoadTunnelConfig(t.Name)
+		if err == nil {
+			err = eztunnelcore.Validate(cfg.EZTunnel)
+		}
+		if err != nil {
+			return append(out, Check{Group: g, Name: "Config", Level: CheckFail, Detail: err.Error()})
+		}
+		return append(out, Check{Group: g, Name: "Config", Level: CheckOK,
+			Detail: "EZTunnel, " + eztunnelcore.LabelFor(cfg.EZTunnel.Method) + ", " + cfg.EZTunnel.Profile})
 	}
 	if strings.HasPrefix(t.Transport, "pahlavi/") {
 		cfg, err := core.LoadTunnelConfig(t.Name)

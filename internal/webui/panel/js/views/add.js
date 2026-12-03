@@ -72,7 +72,7 @@ export function addView(ctx, replaceName = '') {
         return !message;
       };
 
-      const [omniChoices, backhaulChoices, daggerChoices, penguChoices, cTunnelChoices, watTunnelChoices, udp2rawChoices] = await Promise.all([
+      const [omniChoices, backhaulChoices, daggerChoices, penguChoices, cTunnelChoices, watTunnelChoices, udp2rawChoices, ezTunnelChoices] = await Promise.all([
         api.omniOptions().catch(e => { oops(e); return []; }),
         api.backhaulOptions().catch(e => { oops(e); return []; }),
         api.daggerOptions().catch(e => { oops(e); return []; }),
@@ -80,6 +80,7 @@ export function addView(ctx, replaceName = '') {
         api.cTunnelOptions().catch(e => { oops(e); return []; }),
         api.watTunnelOptions().catch(e => { oops(e); return []; }),
         api.udp2rawOptions().catch(e => { oops(e); return []; }),
+        api.ezTunnelOptions().catch(() => []),
       ]);
       const omniEntries = direction => omniChoices.filter(item => item.direction === direction).map(item => {
         const value = 'omni-' + item.value;
@@ -106,6 +107,11 @@ export function addView(ctx, replaceName = '') {
         value: id, mode: id.slice('ctunnel-'.length), label, ctunnel: true,
         port: true, forward: true, secret: false, setupFamilies: ['ipv4'],
       }]);
+      const ezTunnelEntries = ezTunnelChoices.map(({id, label}) => [id, {
+        value: id, mode: id.slice('eztunnel-parallax-'.length), label, ezTunnel: true,
+        port: true, forward: true, secret: false, setupFamilies: ['ipv4', 'ipv6'],
+        desc: id.endsWith('-packet') ? 'KCP over replaceable TCP lanes' : 'Separate TCP lanes for upload and download',
+      }]);
       const watTunnelEntries = watTunnelChoices.map(({id, label}) => [id, {
         value: id, mode: id.slice('wattunnel-'.length), label, wattunnel: true,
         port: true, forward: true, secret: false, setupFamilies: ['ipv4'],
@@ -121,6 +127,7 @@ export function addView(ctx, replaceName = '') {
         ...penguEntries('reverse'),
         ...cTunnelEntries,
         ...watTunnelEntries,
+        ...ezTunnelEntries,
         matrixEntry('reverse'),
         ['easytier-reverse', { value: 'easytier-reverse', mode: 'easytier', label: easyMeshName,
           port: true, forward: true, udp: true, setupFamilies: ['ipv4', 'ipv6'],
@@ -133,6 +140,7 @@ export function addView(ctx, replaceName = '') {
         ...penguEntries('direct'),
         ...cTunnelEntries,
         ...watTunnelEntries,
+        ...ezTunnelEntries,
         ...udp2rawChoices.map(({id, label}) => [id, {
           value: id, mode: id.slice('udp2raw-'.length), label, udp2raw: true,
           port: true, forward: true, secret: false, needsRoot: true, setupFamilies: ['ipv4'],
@@ -186,7 +194,7 @@ export function addView(ctx, replaceName = '') {
       const directSetup = () => chosen.direction === 'direct' && managedDirect.get(chosen.carrier);
       const cTunnelSetup = () => {
         const choice = directSetup() || reverseSetup();
-        return choice?.ctunnel || choice?.wattunnel || choice?.udp2raw ? choice : null;
+        return choice?.ctunnel || choice?.wattunnel || choice?.ezTunnel || choice?.udp2raw ? choice : null;
       };
       function mtProxyModes() {
         if (chosen.direction === 'direct') {
@@ -299,10 +307,13 @@ export function addView(ctx, replaceName = '') {
         ['gretap', 'l2tpv3', 'easytier', 'waterwall-packet'].includes(chosen.carrier);
       const greSelected = () => chosen.direction === 'direct' && ['gre', 'ip6gre', 'gretap'].includes(chosen.carrier);
       const routedGRE = () => greSelected() && chosen.carrier !== 'gretap';
-      const setupProfile = () => opts.setupPerformance?.[chosen.direction === 'direct' ? chosen.carrier : chosen.transport];
+      const ezTunnelProfile = {label: 'Tunnel connections', overrideLabel: 'Tunnel connections',
+        values: {balance: 2, turbo: 3, aggressive: 6}};
+      const setupProfile = () => cTunnelSetup()?.ezTunnel
+        ? ezTunnelProfile : opts.setupPerformance?.[currentSetupID()];
       const setupChoices = new Map();
       let paqetFields;
-      let cTunnelSecret, cTunnelProfile, cTunnelSecretRow, cTunnelPerformance, udp2rawFields;
+      let cTunnelSecret, cTunnelProfile, cTunnelSecretRow, cTunnelPerformance, udp2rawFields, ezTunnelFields;
       let setupGroups, lastSetupProfile, daggerFields, penguFields, pahlaviGroup, pahlaviSync, pahlaviAuto;
       const addressChoice = el('select', { id: 'setupAddressFamily' }, [
         el('option', { value: 'ipv4', text: 'IPv4', selected: true }),
@@ -1719,7 +1730,10 @@ export function addView(ctx, replaceName = '') {
         if (!setupGroups) return;
         if (cTunnelSecretRow) {
           const setup = cTunnelSetup();
-          cTunnelSecretRow.hidden = !setup;
+          cTunnelSecretRow.hidden = !setup || !!setup.ezTunnel;
+          ezTunnelFields.keyRow.hidden = !setup?.ezTunnel;
+          ezTunnelFields.udpRow.hidden = !setup?.ezTunnel;
+          ezTunnelFields.lanesRow.hidden = !setup?.ezTunnel || setup.mode !== 'packet';
           cTunnelPerformance.hidden = !setup?.ctunnel;
           if (udp2rawFields) {
             const {group, seqRow, manualRow} = udp2rawFields;
@@ -1731,12 +1745,14 @@ export function addView(ctx, replaceName = '') {
             const direct = chosen.direction === 'direct';
             const port = direct ? directPort : reversePort;
             const protocol = setup.ctunnel ? 'UDP' : 'TCP';
-            port.closest('.f3').querySelector('.hint').textContent = direct
+            const portHint = port.closest('.f3').querySelector('.hint');
+            if (portHint) portHint.textContent = direct
               ? `Kharej listens on this ${protocol} port.` : `This server listens on this ${protocol} port.`;
             const forward = direct ? directForward : reverseForward;
             forward.closest('.f3').querySelector('.hint').textContent =
               setup.ctunnel ? 'Enter 443 or 443=8443. C-Tunnel forwards TCP and UDP to Kharej.'
-                : 'Enter 443 or 443=8443. WatTunnel forwards TCP to the target port on Kharej.';
+                : setup.ezTunnel ? 'Enter 443 or 443=8443. This forwards to a port on Kharej.'
+                  : 'Enter 443 or 443=8443. WatTunnel forwards TCP to the target port on Kharej.';
             if (setup.udp2raw) {
               const icmp = setup.mode === 'icmp';
               port.closest('.f3').querySelector('label').textContent = icmp ? 'ICMP identifier' : 'Tunnel port';
@@ -1788,7 +1804,7 @@ export function addView(ctx, replaceName = '') {
           ? 'Leave blank to use the preset. The Setup command shares the starting MTU with Kharej.'
           : 'Leave blank for automatic MTU. The Setup command shares a custom value with Kharej.';
         waterWallFields.hidden = !waterWall;
-        value.row.hidden = waterWall;
+        value.row.hidden = waterWall || profile === ezTunnelProfile;
         optional.hidden = !profile || nativeMux ||
           (valueInPerformance && !profile.restart && !profile.mtu && !(showAddress && !hasDaggerRoute));
         optional.style.display = '';
@@ -1801,6 +1817,9 @@ export function addView(ctx, replaceName = '') {
         if (!profile) {
           lastSetupProfile = null;
           return;
+        }
+        if (profile === ezTunnelProfile) {
+          group.parentElement.querySelectorAll('[data-mode]').forEach(standard => { standard.hidden = true; });
         }
         if (greSelected() || pairedDirect() || officialDagger() === 'tun' || directSetup()?.mode === 'matrix' || directSetup()?.pengu || directSetup()?.paqet) {
           const standard = group.parentElement.querySelector('[data-mode="dir"]');
@@ -2118,6 +2137,15 @@ export function addView(ctx, replaceName = '') {
           el('div', {class: 'f3'}, el('label', {for: cTunnelProfile.id, text: 'C-Tunnel performance profile'}), cTunnelProfile));
         perf.append(cTunnelPerformance);
         udp2rawFields = addUDP2RawFields(perf);
+        const key = el('input', {id: 'eztunnel-key', type: 'text', autocomplete: 'off', maxlength: 64, placeholder: 'Automatically generated'});
+        const keyRow = el('div', {class: 'f3 full', hidden: true}, el('label', {for: key.id, text: 'EZTunnel key'}), key);
+        details.append(keyRow);
+        const lanes = el('input', {id: 'eztunnel-lanes', type: 'number', min: 1, max: 16, placeholder: '2 (default)'});
+        const lanesRow = el('div', {class: 'f3', hidden: true}, el('label', {for: lanes.id, text: 'TCP lanes per connection'}), lanes);
+        const udp = el('input', {id: 'eztunnel-udp', type: 'checkbox'});
+        const udpRow = el('div', {class: 'f3 full', hidden: true}, el('label', {for: udp.id, class: 'ck3'}, udp, ' Forward UDP as well as TCP'));
+        setupGroups.performanceFields.append(lanesRow, udpRow);
+        ezTunnelFields = {key, keyRow, lanes, lanesRow, udp, udpRow};
         const sync = tuningField('pahlaviSyncPort', 'Sync port');
         pahlaviSync = sync.input;
         pahlaviSync.value = '7001';
@@ -2323,6 +2351,12 @@ export function addView(ctx, replaceName = '') {
           paqetFields.paint(); paintSetupTuning();
         }
         if (replacement.ctunnelProfile) cTunnelProfile.value = replacement.ctunnelProfile;
+        if (cTunnelSetup()?.ezTunnel) {
+          setupChoices.set(currentSetupID(), preset || 'turbo');
+          ezTunnelFields.lanes.value = replacement.ezTunnelLanes || '';
+          ezTunnelFields.udp.checked = !!replacement.ezTunnelUDP;
+          paintSetupTuning();
+        }
         if (replacement.udp2rawSettings) {
           for (const [key, value] of Object.entries(replacement.udp2rawSettings)) {
             const input = udp2rawFields[key];
@@ -2443,7 +2477,7 @@ export function addView(ctx, replaceName = '') {
           ports: relevant(input) ? input.value.trim() : '',
           proxy: mtProxyMapping(),
           tcp: !udpOnly,
-          udp: udpOnly || !!cTunnelSetup()?.ctunnel || checked('tune.acceptUDP') || checked('routedAcceptUdp'),
+          udp: udpOnly || !!cTunnelSetup()?.ctunnel || !!cTunnelSetup()?.ezTunnel && ezTunnelFields.udp.checked || checked('tune.acceptUDP') || checked('routedAcceptUdp'),
           tunnelPort: !direct && relevant(reversePort) ? reversePort.value.trim() : '',
           tunnelTransport: !direct ? chosen.transport || '' : '',
         };
@@ -2549,6 +2583,16 @@ export function addView(ctx, replaceName = '') {
         if (cTunnel) {
           const port = Number(payload.tunnelPort);
           const wattunnel = cTunnel.wattunnel;
+          if (cTunnel.ezTunnel) {
+            if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a tunnel port from 1 to 65535.');
+            const {key, lanes, udp} = ezTunnelFields;
+            const packet = cTunnel.mode === 'packet';
+            if (packet && !lanes.checkValidity()) throw new Error('Enter 1 to 16 TCP lanes.');
+            const profile = tuning.preset;
+            return createDestination('eztunnel', {name: payload.name, method: cTunnel.mode, direction: chosen.direction,
+              port, secret: key.value, ports: payload.ports || '', profile, setupFamily,
+              lanes: packet ? Number(lanes.value) : 0, acceptUDP: udp.checked}, api.ezTunnelCreate);
+          }
           if (cTunnel.udp2raw) {
             if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a tunnel port or ICMP identifier from 1 to 65535.');
             if (!cTunnelSecret.checkValidity()) throw new Error('Enter a 64-character hexadecimal key.');

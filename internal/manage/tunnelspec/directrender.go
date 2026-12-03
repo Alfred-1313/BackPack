@@ -512,6 +512,9 @@ func TunnelDirection(t Tunnel) string {
 	if t.CTunnelDirection != "" {
 		return t.CTunnelDirection
 	}
+	if t.EZTunnelDirection != "" {
+		return t.EZTunnelDirection
+	}
 	if t.WatTunnelDirection != "" {
 		return t.WatTunnelDirection
 	}

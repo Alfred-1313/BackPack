@@ -12,6 +12,7 @@ import (
 
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/easytier"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
@@ -54,6 +55,9 @@ func ctName(tr string) string {
 	}
 	if wattunnelMode(tr) {
 		return wattunnelcore.LabelFor(tr)
+	}
+	if ezTunnelMode(tr) {
+		return eztunnelcore.LabelFor(tr)
 	}
 	if mode, _, ok := ctPenguMode(tr); ok {
 		return mode.Label

@@ -14,6 +14,7 @@ import (
 	"github.com/backpack/backpack/internal/client"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/nativebackhaul"
 	"github.com/backpack/backpack/internal/pahlavi"
@@ -126,6 +127,12 @@ func Run(configPath string, ctx context.Context) {
 	if cfg.UDP2Raw.Present() {
 		if err := udp2rawcore.Run(ctx, tunnelNameFromPath(configPath), cfg.UDP2Raw); err != nil {
 			logger.Errorf("udp2raw stopped: %v", err)
+		}
+		return
+	}
+	if cfg.EZTunnel.Present() {
+		if err := eztunnelcore.Run(ctx, tunnelNameFromPath(configPath), cfg.EZTunnel); err != nil {
+			logger.Errorf("EZTunnel stopped: %v", err)
 		}
 		return
 	}

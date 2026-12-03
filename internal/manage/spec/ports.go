@@ -9,6 +9,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/ctunnelcore"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
@@ -119,6 +120,17 @@ func ValidateConfigFile(path string) []string {
 		return []string{Unparsable + ": " + err.Error()}
 	}
 
+	if cfg.EZTunnel.Present() {
+		if cfg.UDP2Raw.Present() || cfg.CTunnel.Present() || cfg.WatTunnel.Present() || cfg.Paqet.Present() ||
+			cfg.Pahlavi.Present() || cfg.Pengu.Present() || cfg.Matrix.Present() || cfg.Backhaul.Present() || cfg.Dagger.Present() ||
+			cfg.Server.BindAddr != "" || cfg.Client.RemoteAddr != "" || cfg.L3.Enabled() || cfg.Direct.Present() {
+			return []string{"[eztunnel] must be the only tunnel in the file"}
+		}
+		if err := eztunnelcore.Validate(cfg.EZTunnel); err != nil {
+			return []string{err.Error()}
+		}
+		return nil
+	}
 	if cfg.UDP2Raw.Present() {
 		if cfg.CTunnel.Present() || cfg.WatTunnel.Present() || cfg.Paqet.Present() || cfg.Pahlavi.Present() ||
 			cfg.Pengu.Present() || cfg.Matrix.Present() || cfg.Backhaul.Present() || cfg.Dagger.Present() ||

@@ -12,6 +12,7 @@ import (
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/gostcore"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
@@ -116,11 +117,17 @@ func EngineChecks(parent context.Context) []EngineCheck {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		wt.Detail = err.Error()
 	}
+	ez := EngineCheck{Group: group, Name: eztunnelcore.Label, Level: "fail", Detail: "EZTunnel core not installed", GitHubRepository: eztunnelcore.Repository}
+	if version, err := eztunnelcore.InstalledVersion(); err == nil {
+		ez.Level, ez.Version, ez.Detail = "ok", version, "Installed from "+eztunnelcore.Repository
+	} else if !errors.Is(err, os.ErrNotExist) {
+		ez.Detail = err.Error()
+	}
 	raw := EngineCheck{Group: group, Name: udp2rawcore.Label, Level: "fail", Detail: "udp2raw core not installed", GitHubRepository: udp2rawcore.Repository}
 	if version, err := udp2rawcore.InstalledVersion(); err == nil {
 		raw.Level, raw.Version, raw.Detail = "ok", version, "Installed from "+udp2rawcore.Repository
 	}
-	checks = append(checks, wt, raw)
+	checks = append(checks, wt, raw, ez)
 	padding := EngineCheck{Group: group, Name: udppadder.Label, Level: "fail", Detail: "Verified UDP Padder binaries missing"}
 	if version, source, err := udppadder.InstalledVersion(); err == nil {
 		padding.Level, padding.Version, padding.Detail = "ok", version, source

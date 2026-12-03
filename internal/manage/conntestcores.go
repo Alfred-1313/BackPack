@@ -10,6 +10,7 @@ import (
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/gostcore"
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/matrix"
@@ -35,6 +36,8 @@ func ctCoreID(tr string) string {
 		return "udp2raw"
 	case wattunnelMode(tr):
 		return "wattunnel"
+	case ezTunnelMode(tr):
+		return "eztunnel"
 	case tr == paqetcore.Transport:
 		return "paqet"
 	case tr == pahlavi.Transport:
@@ -77,6 +80,9 @@ func ctInstalledTestCore(ctx context.Context, id string) string {
 		return v
 	case "wattunnel":
 		v, _ := wattunnelcore.InstalledVersion()
+		return v
+	case "eztunnel":
+		v, _ := eztunnelcore.InstalledVersion()
 		return v
 	case "paqet":
 		v, _, err := paqetcore.InstalledVersion()
@@ -159,6 +165,11 @@ func ctInstallTestCore(ctx context.Context, id, version string) error {
 			return wattunnelcore.InstallUpdate(ctx, version)
 		}
 		return wattunnelcore.Ensure(ctx)
+	case "eztunnel":
+		if version != "" {
+			return eztunnelcore.InstallUpdate(ctx, version)
+		}
+		return eztunnelcore.Ensure(ctx)
 	case "paqet":
 		if version != "" {
 			return paqetcore.InstallUpdate(ctx, version)

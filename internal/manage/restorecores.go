@@ -76,6 +76,8 @@ func restoredCore(t Tunnel, cfg config.Config) (name, binary string) {
 		return "OmniTunnel", ""
 	case strings.HasPrefix(transport, "pahlavi/"):
 		return "Pahlavi", ""
+	case strings.HasPrefix(transport, "eztunnel/"):
+		return "EZTunnel", ""
 	case strings.HasPrefix(transport, "udp2raw/"):
 		return "udp2raw", ""
 	case strings.HasPrefix(transport, "paqet/"):

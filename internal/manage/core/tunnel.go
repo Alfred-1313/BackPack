@@ -27,6 +27,7 @@ type Tunnel struct {
 	PenguDirection     string
 	CTunnelDirection   string
 	WatTunnelDirection string
+	EZTunnelDirection  string
 	Addr               string   // listener or dial target visible to the peer
 	Ports              []string // server only
 	Service            string
@@ -45,7 +46,7 @@ func (t Tunnel) IsDagger() bool { return strings.HasPrefix(t.Transport, "dagger/
 
 // UsesExternalHelper is true when the data plane has its own health and counters.
 func (t Tunnel) UsesExternalHelper() bool {
-	return strings.HasPrefix(t.Transport, "paqet/") || strings.HasPrefix(t.Transport, "pahlavi/") || strings.HasPrefix(t.Transport, "ctunnel/") || strings.HasPrefix(t.Transport, "wattunnel/") || strings.HasPrefix(t.Transport, "udp2raw/") || t.IsDagger() || strings.HasPrefix(t.Transport, "backhaul/") || strings.HasPrefix(t.Transport, "pengu/")
+	return strings.HasPrefix(t.Transport, "paqet/") || strings.HasPrefix(t.Transport, "pahlavi/") || strings.HasPrefix(t.Transport, "ctunnel/") || strings.HasPrefix(t.Transport, "wattunnel/") || strings.HasPrefix(t.Transport, "eztunnel/") || strings.HasPrefix(t.Transport, "udp2raw/") || t.IsDagger() || strings.HasPrefix(t.Transport, "backhaul/") || strings.HasPrefix(t.Transport, "pengu/")
 }
 
 // List scans the config directory and returns all tunnels, sorted by name.
@@ -97,6 +98,16 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 	case cfg.WatTunnel.Present():
 		c := cfg.WatTunnel
 		t.Role, t.Transport, t.WatTunnelDirection = "server", "wattunnel/"+c.Method, c.Direction
+		peer := c.KharejHost
+		if c.Side == "iran" {
+			t.Ports = c.Ports
+		} else {
+			t.Role, peer = "client", c.IranHost
+		}
+		t.Addr = net.JoinHostPort(peer, strconv.Itoa(int(c.Port)))
+	case cfg.EZTunnel.Present():
+		c := cfg.EZTunnel
+		t.Role, t.Transport, t.EZTunnelDirection = "server", "eztunnel/"+c.Method, c.Direction
 		peer := c.KharejHost
 		if c.Side == "iran" {
 			t.Ports = c.Ports

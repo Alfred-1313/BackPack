@@ -65,6 +65,12 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		}
 		return importedSetupLink(wattunnelShare(name, cfg.WatTunnel))
 	}
+	if cfgErr == nil && cfg.EZTunnel.Present() {
+		if cfg.EZTunnel.Side != "iran" {
+			return SetupLinkInfo{}, fmt.Errorf("open EZTunnel Setup on Iran")
+		}
+		return importedSetupLink(eztunnelShare(name, cfg.EZTunnel))
+	}
 	if cfg.UDP2Raw.Present() && cfg.UDP2Raw.Side == "iran" {
 		return udp2rawSetupLink(name, cfg.UDP2Raw)
 	}

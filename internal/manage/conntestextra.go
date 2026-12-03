@@ -19,6 +19,7 @@ import (
 
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/easytier"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
@@ -60,6 +61,11 @@ func ctExtraCases() []*connTestCase {
 		cases = append(cases, &connTestCase{kind: "direct", tr: choice.ID, extra: true, udp: true})
 	}
 	for _, choice := range wattunnelcore.Options() {
+		for _, direction := range []string{"direct", "reverse"} {
+			cases = append(cases, &connTestCase{kind: direction, tr: choice.ID, extra: true})
+		}
+	}
+	for _, choice := range eztunnelcore.Options() {
 		for _, direction := range []string{"direct", "reverse"} {
 			cases = append(cases, &connTestCase{kind: direction, tr: choice.ID, extra: true})
 		}
@@ -274,7 +280,7 @@ func (w *ctExtraWorker) perform(ctx context.Context, link ConnTestLink, job ctEx
 	}
 	switch job.Action {
 	case "port":
-		if job.Mode == paqetcore.Transport || ctunnelMode(job.Mode) || wattunnelMode(job.Mode) || udp2rawMode(job.Mode) {
+		if job.Mode == paqetcore.Transport || ctunnelMode(job.Mode) || wattunnelMode(job.Mode) || ezTunnelMode(job.Mode) || udp2rawMode(job.Mode) {
 			return w.ports.take(job.Mode)
 		}
 		if _, _, ok := ctPenguMode(job.Mode); ok {
@@ -337,6 +343,9 @@ func (w *ctExtraInstance) join(ctx context.Context, link ConnTestLink, job ctExt
 	}
 	if wattunnelMode(job.Mode) {
 		return w.joinWatTunnel(ctx, link, job)
+	}
+	if ezTunnelMode(job.Mode) {
+		return w.joinEZTunnel(ctx, link, job)
 	}
 	if job.Mode == paqetcore.Transport {
 		return w.joinPaqet(ctx, link, job)
@@ -578,6 +587,9 @@ func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode str
 	}
 	if wattunnelMode(mode) {
 		return s.setupWatTunnel(ctx, c)
+	}
+	if ezTunnelMode(mode) {
+		return s.setupEZTunnel(ctx, c)
 	}
 	if mode == paqetcore.Transport {
 		return s.setupPaqet(ctx, c)

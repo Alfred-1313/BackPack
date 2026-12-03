@@ -59,6 +59,8 @@ func ctTerminalCore(tr string) string {
 		return "udp2raw"
 	case "wattunnel":
 		return "WatTunnel"
+	case "eztunnel":
+		return "EZTunnel"
 	case "matrix":
 		return "Tinc"
 	case "gost-2":

@@ -60,6 +60,14 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 		if c.Listens() {
 			binds[helperBind{"tcp", ":" + linkPort(c.Port)}] = true
 		}
+	case cfg.EZTunnel.Present():
+		c := cfg.EZTunnel
+		if c.Side == "iran" {
+			rules, acceptUDP = c.Ports, c.AcceptUDP
+		}
+		if c.Listens() {
+			binds[helperBind{"tcp", ezTunnelListen(c.IranHost, c.Port)}] = true
+		}
 	case cfg.Paqet.Present():
 		c := cfg.Paqet
 		if c.Side == "iran" {

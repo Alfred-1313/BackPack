@@ -637,6 +637,7 @@ type Config struct {
 	Paqet     PaqetConfig     `toml:"paqet"`
 	CTunnel   CTunnelConfig   `toml:"ctunnel"`
 	WatTunnel WatTunnelConfig `toml:"wattunnel"`
+	EZTunnel  EZTunnelConfig  `toml:"eztunnel"`
 	UDP2Raw   UDP2RawConfig   `toml:"udp2raw"`
 	// Server is the reverse tunnel's Iran end: it listens for the client and
 	// exposes the forwarded ports. Present only in a configuration that asks for

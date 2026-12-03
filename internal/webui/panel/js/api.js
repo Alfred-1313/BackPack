@@ -440,3 +440,8 @@ export const udp2rawCreate = form => post('/api/udp2raw',form);
 export const udp2rawUpdateCheck = () => get('/api/udp2raw/update');
 export const udp2rawCoreStatus = id => get('/api/udp2raw/core'+(id?'?id='+encodeURIComponent(id):''));
 export const udp2rawCoreUpdate = version => post('/api/udp2raw/core',{version});
+export const ezTunnelOptions = () => get('/api/eztunnel');
+export const ezTunnelCreate = form => post('/api/eztunnel',form);
+export const ezTunnelUpdateCheck = () => get('/api/eztunnel/update');
+export const ezTunnelCoreStatus = id => get('/api/eztunnel/core'+(id?'?id='+encodeURIComponent(id):''));
+export const ezTunnelCoreUpdate = version => post('/api/eztunnel/core',{version});
