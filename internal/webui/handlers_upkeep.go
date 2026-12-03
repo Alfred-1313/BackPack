@@ -157,13 +157,11 @@ func (s *server) handleBackups(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer f.Close()
-		res, err := manage.Restore(f)
+		res, err := manage.RestoreFromPanel(f)
 		if err != nil {
 			http.Error(w, "restore failed: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		s.sessions.clear()
-		s.pending.clear() // the archive may have carried another password
 		writeJSON(w, map[string]any{"status": "ok", "files": res.Files, "tunnels": res.Tunnels,
 			"started": res.Started, "failed": res.Failed, "warnings": res.Warnings, "missingCores": res.MissingCores})
 	case "delete":

@@ -110,7 +110,7 @@ func TestBadArchivesLeaveTheLiveConfigurationAlone(t *testing.T) {
 			before := snapshot(t, live)
 
 			stage := t.TempDir()
-			_, err := stageRestore(bytes.NewReader(tt.archive(t)), live, stage)
+			_, err := stageRestore(bytes.NewReader(tt.archive(t)), live, stage, false)
 			if err == nil {
 				t.Fatal("a bad archive was staged without complaint")
 			}
@@ -139,7 +139,7 @@ func TestRestoreStagesAMergeOfTheArchiveAndWhatIsThere(t *testing.T) {
 		entry{name: "certs/server.key", body: "key material", mode: 0600},
 	)
 
-	contents, err := stageRestore(bytes.NewReader(archive), live, stage)
+	contents, err := stageRestore(bytes.NewReader(archive), live, stage, false)
 	if err != nil {
 		t.Fatalf("staging a good archive: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestArchivedInstallPathIsUsedWhenThereIsNoLocalOne(t *testing.T) {
 	stage := t.TempDir()
 
 	archive := archiveOf(t, entry{name: "install_path", body: "/opt/backpack"})
-	if _, err := stageRestore(bytes.NewReader(archive), live, stage); err != nil {
+	if _, err := stageRestore(bytes.NewReader(archive), live, stage, false); err != nil {
 		t.Fatalf("staging: %v", err)
 	}
 	assertStaged(t, stage, "install_path", "/opt/backpack")
@@ -232,7 +232,7 @@ func TestRestoreRefusesToSwapOverSomethingItCannotCopy(t *testing.T) {
 	}
 
 	archive := archiveOf(t, entry{name: "existing.toml", body: "x"})
-	_, err := stageRestore(bytes.NewReader(archive), live, t.TempDir())
+	_, err := stageRestore(bytes.NewReader(archive), live, t.TempDir(), false)
 	if err == nil {
 		t.Fatal("a restore would have silently deleted a symlink in the config directory")
 	}

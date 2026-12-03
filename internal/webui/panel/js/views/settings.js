@@ -9,7 +9,7 @@ import * as store from '../store.js';
 import { openScreen } from '../ui/screen.js';
 import { oops, toast } from '../ui/toast.js';
 import { confirmBox } from '../ui/confirm.js';
-import { showBackupCoreWarnings } from '../ui/backup-warning.js';
+import { backupError, showBackupRestore } from '../ui/backup-warning.js';
 import { isUp } from '../lib/tstate.js';
 import { go } from '../router.js';
 
@@ -846,15 +846,14 @@ export function settingsView(ctx) {
           if (!file) return;
           if (!await confirmBox({
             title: 'Restore from this backup?',
-            body: 'Replaces this server’s tunnels, panel password and bot settings, then restarts the tunnels.',
+            body: 'Restores tunnel and bot settings, then restarts the tunnels. This panel keeps its current address and sign-in settings.',
             lines: [{ text: file.name }],
             go: 'Restore', danger: true,
           })) return;
           try {
-            const result = await api.backupImport(file);
-            if (!await showBackupCoreWarnings(result)) toast('Restored — the tunnels are coming back up.');
+            await showBackupRestore(await api.backupImport(file));
           }
-          catch (e) { oops(e); }
+          catch (e) { backupError(e); }
           pick.remove();
         });
         pick.click();

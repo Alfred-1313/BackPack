@@ -103,7 +103,7 @@ func TestRestore(path string) (RestoreReport, error) {
 
 	// The raw file: stageRestore decompresses for itself, which is what makes
 	// this the same path a real restore takes rather than a similar one.
-	contents, err := stageRestore(f, empty, stage)
+	contents, err := stageRestore(f, empty, stage, false)
 	if err != nil {
 		return rep, fmt.Errorf("this backup would be refused: %w", err)
 	}

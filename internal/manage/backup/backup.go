@@ -369,7 +369,7 @@ func syncDir(dir string) {
 //
 // The caller is responsible for (re)starting the web-panel service afterwards —
 // that lives in the webui package to avoid an import cycle.
-func Restore(r io.Reader, missingCore func(core.Tunnel) string) (RestoreResult, error) {
+func Restore(r io.Reader, keepPanelAccess bool, missingCore func(core.Tunnel) string) (RestoreResult, error) {
 	var res RestoreResult
 
 	if err := os.MkdirAll(app.ConfigDir, 0755); err != nil {
@@ -385,7 +385,7 @@ func Restore(r io.Reader, missingCore func(core.Tunnel) string) (RestoreResult, 
 	}
 	defer os.RemoveAll(stage)
 
-	contents, err := stageRestore(r, app.ConfigDir, stage)
+	contents, err := stageRestore(r, app.ConfigDir, stage, keepPanelAccess)
 	if err != nil {
 		// Staging failed, so the live directory was never touched.
 		return res, err

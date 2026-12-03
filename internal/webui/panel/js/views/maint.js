@@ -9,7 +9,7 @@ import * as store from '../store.js';
 import { openScreen } from '../ui/screen.js';
 import { oops, toast } from '../ui/toast.js';
 import { confirmBox } from '../ui/confirm.js';
-import { showBackupCoreWarnings } from '../ui/backup-warning.js';
+import { backupError, showBackupRestore } from '../ui/backup-warning.js';
 import { svg } from '../lib/icons.js';
 import { go } from '../router.js';
 
@@ -173,7 +173,6 @@ export function backupView(ctx) {
 function bindBackupPane(root) {
   const download = root.querySelector('#dlbtn');
   download.href = api.backupExportURL();
-  root.querySelector('#bklogin').href = api.base() + '/login';
 
   const drop = root.querySelector('#drop6');
   if (drop) {
@@ -191,20 +190,14 @@ function bindBackupPane(root) {
       try {
         if (!await confirmBox({
           title: `Restore from <q>${esc(f.name)}</q>?`,
-          body: 'This restores tunnel configurations and panel settings. You will be signed out.',
+          body: 'Restores tunnel configurations and restarts the tunnels. This panel keeps its current address and sign-in settings.',
           go: 'Restore', danger: true,
         })) return;
         drop.disabled = true;
         drop.setAttribute('aria-busy', 'true');
         drop.querySelector('b').textContent = 'Restoring backup…';
-        const r = await api.backupImport(f);
-        if (await showBackupCoreWarnings(r)) return;
-        root.querySelector('#rres').hidden = false;
-        root.querySelector('#rrestxt').textContent =
-          `${r.files} files written · ${(r.tunnels || []).length} tunnels re-registered · ` +
-          `${r.started} started · ${r.failed} failed. Sessions cleared; sign in again.`;
-        root.querySelector('#rres').scrollIntoView({ block: 'nearest' });
-      } catch (e) { oops(e); }
+        await showBackupRestore(await api.backupImport(f));
+      } catch (e) { backupError(e); }
       finally {
         importing = false;
         drop.disabled = false;
@@ -244,7 +237,7 @@ function bindBackupPane(root) {
     const on = !ab.classList.contains('on');
     ab.disabled = true;
     try { await api.setAutoBackup(on); showAutoBackup(on); toast(on ? 'Weekly backups on.' : 'Weekly backups off.'); }
-    catch (e) { oops(e); }
+    catch (e) { backupError(e); }
     finally { ab.disabled = false; }
   });
 
@@ -312,21 +305,19 @@ function bindBackupPane(root) {
       if (b.dataset.b === 'restore') {
         if (!await confirmBox({
           title: `Restore <q>${esc(name)}</q>?`,
-          body: 'Replaces current tunnels and settings; you will be signed out.',
+          body: 'Restores tunnel configurations and restarts the tunnels. This panel keeps its current address and sign-in settings.',
           go: 'Restore', danger: true,
         })) return;
-        const r = await api.backupRestoreSaved(name);
-        if (await showBackupCoreWarnings(r)) return;
-        toast(`Restored: ${r.files} files, ${(r.tunnels || []).length} tunnels. Signing you out…`);
-        setTimeout(() => { location.href = api.base() + '/login'; }, 1800);
-        return;
+        b.disabled = true;
+        await showBackupRestore(await api.backupRestoreSaved(name));
+        return drawSaved();
       }
       if (b.dataset.b === 'delete') {
         if (!await confirmBox({ title: `Delete <q>${esc(name)}</q>?`, body: 'The archive is removed from this server.', go: 'Delete', danger: true })) return;
         await api.backupDelete(name);
         return drawSaved();
       }
-    } catch (e) { oops(e); b.disabled = false; }
+    } catch (e) { backupError(e); b.disabled = false; }
   });
 }
 

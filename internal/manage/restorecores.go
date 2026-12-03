@@ -15,8 +15,17 @@ import (
 // Restore commits the backup first, keeping tunnels that need an additional
 // core registered but stopped until the operator installs it.
 func Restore(r io.Reader) (backup.RestoreResult, error) {
+	return restoreBackup(r, false)
+}
+
+// RestoreFromPanel keeps the panel reachable at the destination's address.
+func RestoreFromPanel(r io.Reader) (backup.RestoreResult, error) {
+	return restoreBackup(r, true)
+}
+
+func restoreBackup(r io.Reader, keepPanelAccess bool) (backup.RestoreResult, error) {
 	var available map[string]bool
-	return backup.Restore(r, func(t Tunnel) string {
+	return backup.Restore(r, keepPanelAccess, func(t Tunnel) string {
 		cfg, err := LoadTunnelConfig(t.Name)
 		if err != nil {
 			return ""

@@ -68,7 +68,7 @@ type restoreContents struct {
 // files a newer one added, and the commit replaces the directory wholesale —
 // so without the seed, restoring an old archive would silently delete
 // everything that came after it.
-func stageRestore(r io.Reader, configDir, stage string) (restoreContents, error) {
+func stageRestore(r io.Reader, configDir, stage string, keepPanelAccess bool) (restoreContents, error) {
 	var contents restoreContents
 
 	if err := seedStage(configDir, stage); err != nil {
@@ -96,6 +96,12 @@ func stageRestore(r io.Reader, configDir, stage string) (restoreContents, error)
 		total += hdr.Size
 		if total > maxRestoreBytes {
 			return fmt.Errorf("archive expands to more than %d bytes", maxRestoreBytes)
+		}
+
+		// An import through a running panel keeps the destination's listener,
+		// credentials and certificates so the same browser can keep using it.
+		if keepPanelAccess && panelAccessFile(name) && (hdr.Typeflag == tar.TypeReg || hdr.Typeflag == tar.TypeDir) {
+			return nil
 		}
 
 		// Sidecar: parse for out-of-tree settings, never write it to disk.
@@ -147,6 +153,14 @@ func stageRestore(r io.Reader, configDir, stage string) (restoreContents, error)
 		return nil
 	})
 	return contents, err
+}
+
+func panelAccessFile(name string) bool {
+	switch name {
+	case filepath.Base(app.WebUIConfig), "api-tokens.json", "certs/webui.crt", "certs/webui.key", "acme":
+		return true
+	}
+	return strings.HasPrefix(name, "acme/")
 }
 
 func readBackupEntries(r io.Reader, visit func(*tar.Header, io.Reader) error) error {

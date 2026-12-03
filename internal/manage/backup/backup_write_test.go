@@ -84,15 +84,44 @@ func TestZIPRestoresThroughTheStagingPath(t *testing.T) {
 	live := t.TempDir()
 	writeTree(t, live, map[string]os.FileMode{"webui.json": 0600})
 	stage := t.TempDir()
-	restored, err := stageRestore(bytes.NewReader(archive.Bytes()), live, stage)
+	restored, err := stageRestore(bytes.NewReader(archive.Bytes()), live, stage, false)
 	if err != nil || restored.Files != 2 || !restored.WebUIConfig {
 		t.Fatalf("staging ZIP: %+v, %v", restored, err)
 	}
 	assertFileSays(t, filepath.Join(stage, "certs", "server.key"), "certs/server.key contents")
-	if _, err := stageRestore(bytes.NewReader(archive.Bytes()[:archive.Len()-10]), live, t.TempDir()); err == nil {
+	if _, err := stageRestore(bytes.NewReader(archive.Bytes()[:archive.Len()-10]), live, t.TempDir(), false); err == nil {
 		t.Fatal("a truncated ZIP reached the commit stage")
 	}
 	assertFileSays(t, filepath.Join(live, "webui.json"), "webui.json contents")
+}
+
+func TestPanelImportKeepsDestinationAccess(t *testing.T) {
+	source, destination, stage := t.TempDir(), t.TempDir(), t.TempDir()
+	destinationFiles := map[string]os.FileMode{"webui.json": 0600, "api-tokens.json": 0600, "certs/webui.key": 0600, "acme/account": 0600}
+	writeTree(t, destination, destinationFiles)
+	for name, mode := range destinationFiles {
+		path := filepath.Join(source, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("source panel"), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTree(t, source, map[string]os.FileMode{"tunnel.toml": 0600, "certs/tunnel.key": 0600})
+	var archive bytes.Buffer
+	if err := writeBackupTree(&archive, source); err != nil {
+		t.Fatal(err)
+	}
+	got, err := stageRestore(&archive, destination, stage, true)
+	if err != nil || got.WebUIConfig || got.Files != 2 || !got.SawTunnelConfig {
+		t.Fatalf("staging backup from another panel: %+v, %v", got, err)
+	}
+	for name := range destinationFiles {
+		assertFileSays(t, filepath.Join(stage, name), name+" contents")
+	}
+	assertFileSays(t, filepath.Join(stage, "tunnel.toml"), "tunnel.toml contents")
+	assertFileSays(t, filepath.Join(stage, "certs/tunnel.key"), "certs/tunnel.key contents")
 }
 
 // A symlink produced a header with no target recorded and no content behind
