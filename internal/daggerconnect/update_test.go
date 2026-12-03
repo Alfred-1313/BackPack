@@ -26,7 +26,7 @@ type releaseTransportFunc func(*http.Request) (*http.Response, error)
 func (f releaseTransportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestFreeReleaseDownloadActivation(t *testing.T) {
-	for _, tag := range []string{"v5.0.0-free", "v4.3.1-free"} {
+	for _, tag := range []string{"v5.0.0", "v5.0.0-free", "v4.3.1-free"} {
 		t.Run(tag, func(t *testing.T) { testFreeReleaseDownloadActivation(t, tag) })
 	}
 }
@@ -42,6 +42,9 @@ func testFreeReleaseDownloadActivation(t *testing.T, tag string) {
 	binary := make([]byte, 128)
 	copy(binary, "\x7fELF\x02\x01")
 	binary[18] = 62
+	if tag == "v5.0.0" {
+		binary = []byte("#!/usr/bin/env bash\n# BEGIN DAGGERCONNECT_DISPLAY_METADATA_V1\nexit 0\n#CP_CORE:fixture\n#CP_CORE_END\n")
+	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(binary))
 	sums := []byte(digest + "  " + freeAsset + "\n")
 	payload := map[string][]byte{freeAsset: binary}
@@ -125,6 +128,34 @@ func testFreeReleaseDownloadActivation(t *testing.T, tag string) {
 	}
 	if _, err := releaseDigests("v5.1.0-free", sums, []byte(signature)); err == nil {
 		t.Fatal("release signature accepted with a different tag")
+	}
+}
+
+func TestDaggerLatestAcceptsStableVersionAndKeepsPreviousSelectable(t *testing.T) {
+	for _, tag := range []string{"v5.0.0", "v4.3.1-free"} {
+		if UpdateCommand(tag) == "" {
+			t.Fatalf("valid release %s cannot be selected", tag)
+		}
+	}
+	for _, tag := range []string{"v5.0.0/../../other", "v5.0.0;id", "v5.0.0-beta", ""} {
+		if UpdateCommand(tag) != "" {
+			t.Fatalf("invalid release %q accepted", tag)
+		}
+	}
+	oldClient := releaseClient
+	t.Cleanup(func() { releaseClient = oldClient })
+	releaseClient = &http.Client{Transport: releaseTransportFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != releasePath+"/latest" {
+			t.Fatalf("initial install did not request latest: %s", req.URL)
+		}
+		final, _ := http.NewRequest(http.MethodGet, releaseURL+"/tag/v5.0.0", nil)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header), Request: final}, nil
+	})}
+	if ForkUpdatesSupported() {
+		result, err := CheckUpdate(context.Background())
+		if err != nil || result.Latest != "v5.0.0" {
+			t.Fatalf("latest release = %+v, error %v", result, err)
+		}
 	}
 }
 

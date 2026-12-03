@@ -13,14 +13,14 @@ func runDaggerConnect(args []string) Result {
 		if daggerconnect.ForkUpdatesSupported() {
 			return ok("")
 		}
-		return fail(CodeFailed, "DaggerConnect Free requires Linux amd64\n")
+		return fail(CodeFailed, "DaggerConnect requires Linux amd64\n")
 	}
 	if len(args) == 1 && args[0] == "installed" {
 		version, managed := daggerconnect.InstalledFreeVersion()
 		if version == "" {
-			return fail(CodeNotFound, "DaggerConnect Free is not installed\n")
+			return fail(CodeNotFound, "DaggerConnect is not installed\n")
 		}
-		source := "Supplied Free core"
+		source := "Supplied core"
 		if managed {
 			source = "Installed from Alfred-1313/DaggerConnect"
 		}
@@ -36,7 +36,7 @@ func runDaggerConnect(args []string) Result {
 	switch {
 	case len(args) == 1 && args[0] == "install":
 		if _, managed := daggerconnect.InstalledFreeVersion(); managed {
-			return ok("DaggerConnect Free is already installed from Alfred-1313/DaggerConnect.\n")
+			return ok("DaggerConnect is already installed from Alfred-1313/DaggerConnect.\n")
 		}
 		release, err := daggerconnect.CheckUpdate(ctx)
 		if err != nil {
@@ -51,5 +51,5 @@ func runDaggerConnect(args []string) Result {
 	if err := daggerconnect.InstallUpdate(ctx, version); err != nil {
 		return fail(CodeFailed, "%v\n", err)
 	}
-	return ok(fmt.Sprintf("DaggerConnect %s installed from Alfred-1313/DaggerConnect.\nFree tunnels use this release the next time they start.\n", version))
+	return ok(fmt.Sprintf("DaggerConnect %s installed from Alfred-1313/DaggerConnect.\nTunnels use this release the next time they start.\n", version))
 }

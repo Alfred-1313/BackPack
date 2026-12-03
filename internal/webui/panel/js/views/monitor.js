@@ -243,8 +243,8 @@ function coreDialogConfig(core) {
       releases: api.penguUpdateCheck, coreStatus: api.penguCoreStatus, update: api.penguCoreUpdate,
     },
     dagger: {
-      name: 'DaggerConnect Free', source: 'Alfred-1313/DaggerConnect',
-      restartNote: 'DaggerConnect Free tunnels use this release the next time they start.',
+      name: 'DaggerConnect', source: 'Alfred-1313/DaggerConnect',
+      restartNote: 'DaggerConnect tunnels use this release the next time they start.',
       releases: api.daggerUpdateCheck, coreStatus: api.daggerCoreStatus, update: api.daggerCoreUpdate,
     },
   }[core];

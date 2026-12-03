@@ -142,6 +142,33 @@ func requiresCompatibilityRuntime() bool {
 	return true
 }
 
+func bundledWrapper(binary string) bool {
+	file, err := os.Open(binary)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	var header [128]byte
+	n, _ := file.Read(header[:])
+	return bytes.HasPrefix(header[:n], []byte("#!/usr/bin/env bash\n# BEGIN DAGGERCONNECT_DISPLAY_METADATA_V1\n"))
+}
+
+func coreCommand(ctx context.Context, binary string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.Env = os.Environ()
+	loader := filepath.Join(filepath.Dir(binary), "lib", runtimeLoader)
+	if _, err := os.Stat(loader); err == nil && requiresCompatibilityRuntime() {
+		if bundledWrapper(binary) {
+			cmd.Env = append(cmd.Env, "DAGGER_RUNTIME_DIR="+filepath.Dir(loader))
+		} else {
+			args = append([]string{"--library-path", filepath.Dir(loader), binary}, args...)
+			cmd = exec.CommandContext(ctx, loader, args...)
+			cmd.Env = os.Environ()
+		}
+	}
+	return cmd
+}
+
 func ensureRuntimeDependencies(ctx context.Context, dir string) error {
 	loader := "/lib64/ld-linux-x86-64.so.2"
 	arguments := []string{"--list", filepath.Join(dir, "DaggerConnect")}
@@ -151,6 +178,9 @@ func ensureRuntimeDependencies(ctx context.Context, dir string) error {
 	}
 	check := func() error {
 		cmd := exec.CommandContext(ctx, loader, arguments...)
+		if bundledWrapper(filepath.Join(dir, "DaggerConnect")) {
+			cmd = coreCommand(ctx, filepath.Join(dir, "DaggerConnect"), "--help")
+		}
 		cmd.WaitDelay = time.Second
 		output, err := cmd.CombinedOutput()
 		if err != nil {
@@ -171,11 +201,11 @@ if command -v apt-get >/dev/null && command -v apt-cache >/dev/null; then
   else
     pcap=libpcap0.8
   fi
-  apt-get install -y --no-install-recommends "$pcap" iproute2 iptables
+  apt-get install -y --no-install-recommends "$pcap" iproute2 iptables python3 ca-certificates
 elif command -v dnf >/dev/null; then
-  dnf install -y libpcap iproute iptables
+  dnf install -y libpcap iproute iptables python3 ca-certificates
 elif command -v yum >/dev/null; then
-  yum install -y libpcap iproute iptables
+  yum install -y libpcap iproute iptables python3 ca-certificates
 else
   printf '%s\n' 'Install libpcap, iproute2 and iptables before updating DaggerConnect.' >&2
   exit 1

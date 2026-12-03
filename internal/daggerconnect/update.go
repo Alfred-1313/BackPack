@@ -1,6 +1,7 @@
 package daggerconnect
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -18,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/assetfetch"
 )
 
 const (
@@ -31,7 +32,7 @@ const (
 
 var (
 	updateMu      sync.Mutex
-	freeTag       = regexp.MustCompile(`^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-free$`)
+	freeTag       = regexp.MustCompile(`^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(?:-free)?$`)
 	releaseClient = &http.Client{
 		Timeout: 90 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -66,7 +67,7 @@ func UpdateCommand(tag string) string {
 
 func CheckUpdate(ctx context.Context) (UpdateCheck, error) {
 	if !ForkUpdatesSupported() {
-		return UpdateCheck{}, errors.New("DaggerConnect Free updates require Linux amd64")
+		return UpdateCheck{}, errors.New("DaggerConnect updates require Linux amd64")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseURL+"/latest", nil)
 	if err != nil {
@@ -80,7 +81,7 @@ func CheckUpdate(ctx context.Context) (UpdateCheck, error) {
 	u := res.Request.URL
 	tag, ok := strings.CutPrefix(u.Path, releasePath+"/tag/")
 	if res.StatusCode != http.StatusOK || u.Scheme != "https" || u.Host != "github.com" || !ok || !freeTag.MatchString(tag) {
-		return UpdateCheck{}, errors.New("could not find a stable Free release in Alfred-1313/DaggerConnect")
+		return UpdateCheck{}, errors.New("could not find a stable DaggerConnect release in Alfred-1313/DaggerConnect")
 	}
 	version, managed := InstalledFreeVersion()
 	return UpdateCheck{version, tag, freeAsset, !managed}, nil
@@ -139,10 +140,10 @@ func releaseDigests(tag string, sums, signature []byte) (map[string]string, erro
 
 func InstallUpdate(ctx context.Context, tag string) error {
 	if !ForkUpdatesSupported() || os.Geteuid() != 0 {
-		return errors.New("DaggerConnect Free updates require root on Linux amd64")
+		return errors.New("DaggerConnect updates require root on Linux amd64")
 	}
 	if UpdateCommand(tag) == "" {
-		return errors.New("invalid DaggerConnect Free release tag")
+		return errors.New("invalid DaggerConnect release tag")
 	}
 	updateMu.Lock()
 	defer updateMu.Unlock()
@@ -172,8 +173,7 @@ func downloadAndActivate(ctx context.Context, root, tag string) error {
 	if err != nil {
 		return err
 	}
-	if fmt.Sprintf("%x", sha256.Sum256(binary)) != digests[freeAsset] || len(binary) < 64 ||
-		string(binary[:6]) != "\x7fELF\x02\x01" || binary[18] != 62 || binary[19] != 0 {
+	if fmt.Sprintf("%x", sha256.Sum256(binary)) != digests[freeAsset] || !supportedExecutable(binary) {
 		return errors.New("DaggerConnect release is not the verified Linux amd64 executable")
 	}
 	payload := map[string][]byte{freeAsset: binary}
@@ -190,6 +190,17 @@ func downloadAndActivate(ctx context.Context, root, tag string) error {
 		}
 	}
 	return installVerifiedRelease(ctx, root, tag, payload, sums, signature, digests[freeAsset])
+}
+
+func supportedExecutable(binary []byte) bool {
+	if len(binary) < 64 {
+		return false
+	}
+	if string(binary[:6]) == "\x7fELF\x02\x01" && binary[18] == 62 && binary[19] == 0 {
+		return true
+	}
+	return bytes.HasPrefix(binary, []byte("#!/usr/bin/env bash\n# BEGIN DAGGERCONNECT_DISPLAY_METADATA_V1\n")) &&
+		bytes.Contains(binary, []byte("\n#CP_CORE:")) && bytes.Contains(binary, []byte("\n#CP_CORE_END\n"))
 }
 
 func installVerifiedRelease(ctx context.Context, root, tag string, payload map[string][]byte, sums, signature []byte, digest string) error {

@@ -52,7 +52,8 @@ var omniCore = releaseCore{
 }
 
 var daggerCore = releaseCore{
-	name: "DaggerConnect Free", repo: "Alfred-1313/DaggerConnect", jobKind: "dagger-core",
+	name: "DaggerConnect", repo: "Alfred-1313/DaggerConnect", jobKind: "dagger-core",
+	installTimeout: 5 * time.Minute,
 	check: func(ctx context.Context) (releaseCoreCheck, error) {
 		c, err := daggerconnect.CheckUpdate(ctx)
 		return releaseCoreCheck{Installed: c.Installed, Latest: c.Latest, Asset: c.Asset, NeedsInstall: c.NeedsInstall}, err

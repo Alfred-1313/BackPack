@@ -175,16 +175,12 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		return err
 	}
 
-	offline := c.Free && (binary == FreeCorePath || filepath.Base(filepath.Dir(binary)) == "release-amd64-v4.3.1-free")
-	args := []string{"-c", f.Name()}
+	cmd := exec.CommandContext(ctx, binary, "-c", f.Name())
+	cmd.Env = os.Environ()
 	if c.Free {
-		loader := filepath.Join(filepath.Dir(binary), "lib", runtimeLoader)
-		if _, err := os.Stat(loader); err == nil && requiresCompatibilityRuntime() {
-			args = append([]string{"--library-path", filepath.Dir(loader), binary}, args...)
-			binary = loader
-		}
+		cmd = coreCommand(ctx, binary, "-c", f.Name())
 	}
-	env := os.Environ()
+	env := cmd.Env
 	if c.Flavor == "tun" {
 		firewall, cleanup, err := firewallEnvironment()
 		if err != nil {
@@ -193,15 +189,16 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		defer cleanup()
 		env = append(env, firewall...)
 	}
-	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Env = env
 	cmd.WaitDelay = 5 * time.Second
 	if c.Free {
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-		if offline {
-			cmd.Env = append(env, "DC_CHANNEL=offline", "DC_VERSION=v4.3.1",
-				"DC_SERVER_PUBLIC_IP="+c.IranIP)
+		version := FreeVersion
+		if tag, ok := strings.CutPrefix(filepath.Base(filepath.Dir(binary)), "release-amd64-"); ok {
+			version = tag
 		}
+		cmd.Env = append(env, "DC_CHANNEL=offline", "DC_VERSION="+strings.TrimSuffix(version, "-free"),
+			"DC_SERVER_PUBLIC_IP="+c.IranIP)
 	} else {
 		cmd.Env = append(env, "DC_CHANNEL=release", "DC_VERSION="+CoreVersion,
 			"DC_SERVER_PUBLIC_IP="+c.IranIP)
