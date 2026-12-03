@@ -77,7 +77,7 @@ const usage = `backpack — non-interactive commands
   backpack tunnel reset-usage <name> | --all
                                         set what a tunnel has carried back to zero (restarts it)
   backpack check -c <file>              validate a config without starting it
-  backpack link apply [--name N] [--host IP] '<setup link>'
+  backpack link apply [--name N] [--host IP] [--move-peer] '<setup link>'
   backpack link remove [--name N] '<removal link>'
   backpack link update [--name N] '<edit link>'
                                         build and start the tunnel a setup link describes
@@ -607,6 +607,8 @@ func runLink(args []string) Result {
 	rest := args[1:]
 	for i := 0; i < len(rest); i++ {
 		switch a := rest[i]; {
+		case a == "--move-peer":
+			o.MovePeer = true
 		case a == "--name" || a == "--host":
 			if i+1 >= len(rest) {
 				return fail(CodeUsage, "%s needs a value\n", a)
@@ -633,6 +635,9 @@ func runLink(args []string) Result {
 		return fail(CodeUsage, "link apply needs the setup link: backpack link apply 'backpack://…'\n")
 	}
 	if manage.IsConnTestLink(link) {
+		if o.MovePeer {
+			return fail(CodeUsage, "--move-peer requires an Iran GRE setup link\n")
+		}
 		// A Connection Test link from the Iran server: nothing is installed,
 		// the test tunnels run for a few minutes and the verdict is printed.
 		if !runConnTest(link) {

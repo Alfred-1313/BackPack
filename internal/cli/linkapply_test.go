@@ -30,13 +30,16 @@ func TestLinkApplyTakesTheLinkAndSaysWhetherItConnected(t *testing.T) {
 	if r.Code != CodeOK {
 		t.Fatalf("exit %d: %s", r.Code, r.Err)
 	}
-	if gotLink != "backpack://abcdef" || gotOpts.Name != "k1" || gotOpts.Host != "198.51.100.4" {
+	if gotLink != "backpack://abcdef" || gotOpts.Name != "k1" || gotOpts.Host != "198.51.100.4" || gotOpts.MovePeer {
 		t.Errorf("applied %q with %+v", gotLink, gotOpts)
 	}
 	for _, want := range []string{`"client-443"`, "203.0.113.7:443", "iran.example.com:443", "every 6 hours at :17 UTC", "Connected"} {
 		if !strings.Contains(r.Out, want) {
 			t.Errorf("the report does not say %q:\n%s", want, r.Out)
 		}
+	}
+	if r := Run([]string{"link", "apply", "--move-peer", "backpack://abc"}); r.Code != CodeOK || !gotOpts.MovePeer {
+		t.Fatalf("--move-peer was not applied: %+v, %+v", r, gotOpts)
 	}
 
 	// Not connected within the wait is reported as such, with an exit a

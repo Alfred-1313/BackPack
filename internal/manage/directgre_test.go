@@ -239,7 +239,7 @@ func TestGREPeerMoveRequiresTheSameKeyAndTunnelAddresses(t *testing.T) {
 		Kind: "direct", From: "iran", Tr: l3.CarrierGRE, Name: "DE", Host: "192.0.2.11",
 		GREKey: old.GREKey, LocalIP: "10.10.0.1/30", PeerIP: "10.10.0.2",
 	}).ToNewDirectTunnel()
-	if link.Name != "DE-kharej" || !matchesGREPeer(old, link) {
+	if link.Name != "DE-kharej" || !matchesGREMove(old, link) {
 		t.Fatal("link from restored Iran did not match the existing listener")
 	}
 	for name, change := range map[string]func(*NewDirectTunnel){
@@ -252,18 +252,14 @@ func TestGREPeerMoveRequiresTheSameKeyAndTunnelAddresses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			different := link
 			change(&different)
-			if matchesGREPeer(old, different) {
+			if matchesGREMove(old, different) {
 				t.Fatal("unrelated tunnel matched the existing listener")
 			}
 		})
 	}
 	old.GREKey, link.GREKey = 0, 0
-	if matchesGREPeer(old, link) {
+	if matchesGREMove(old, link) {
 		t.Fatal("keyless tunnel could replace a peer at a different address")
-	}
-	link.PeerAddr, link.GREKey = old.Addr, 123
-	if !matchesGREPeer(old, link) {
-		t.Fatal("existing peer should still accept a new key at the same address")
 	}
 }
 

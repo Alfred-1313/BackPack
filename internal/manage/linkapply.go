@@ -31,6 +31,8 @@ type LinkApplyOptions struct {
 	// Host is the Iran server's address, for a link made where it could not
 	// be found, or to dial another one.
 	Host string
+	// MovePeer explicitly transfers an existing GRE listener to a new address.
+	MovePeer bool
 }
 
 // LinkApplied is what was built.
@@ -118,11 +120,13 @@ func isCompleteSetupLink(raw string) bool {
 // side it was made for.
 func ApplySetupLink(raw string, o LinkApplyOptions) (LinkApplied, error) {
 	raw = FindSetupLink(raw)
-	if strings.HasPrefix(raw, rebuildScheme) {
-		return applyRebuildLink(raw, o)
-	}
-	if strings.HasPrefix(raw, peerJoinScheme) {
-		return applyPeerJoin(raw, o)
+	if !o.MovePeer {
+		if strings.HasPrefix(raw, rebuildScheme) {
+			return applyRebuildLink(raw, o)
+		}
+		if strings.HasPrefix(raw, peerJoinScheme) {
+			return applyPeerJoin(raw, o)
+		}
 	}
 	link, err := DecodeShareLink(raw)
 	if err != nil {
@@ -131,6 +135,9 @@ func ApplySetupLink(raw string, o LinkApplyOptions) (LinkApplied, error) {
 	if !strings.EqualFold(link.From, "iran") {
 		return LinkApplied{}, fmt.Errorf("this link was made on a kharej server and is for the Iran side: " +
 			"paste it there, under sudo backpack → Setup from a link")
+	}
+	if o.MovePeer && (link.Kind != "direct" || !l3.KernelCarrier(link.Tr)) {
+		return LinkApplied{}, errors.New("--move-peer requires an Iran GRE setup link")
 	}
 	if !importedLink(link.Tr) {
 		if existing := tunnelWithToken(link.Tok); existing != "" {
@@ -306,7 +313,7 @@ func applyDirectLink(link ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 		form.ServerAddr = host
 	}
 	if n := form.ToNewDirectTunnel(); n.isGREPeer() {
-		done, err := applyGREPeer(n, true)
+		done, err := applyGREPeer(n, true, o.MovePeer)
 		done.Peer = n.PeerAddr
 		return done, err
 	} else if n.Carrier == l3.CarrierWaterWall {

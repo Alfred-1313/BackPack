@@ -180,6 +180,12 @@ one to the same — and the setup link carries the key and this server's address
 to the kharej. On kharej, **Manual** asks the Iran server's address, the two
 tunnel addresses and the GRE key from the Iran server. [GRE](l3-direct-tunnel.md#kernel-gre)
 
+After restoring a keyed GRE tunnel on a new Iran server, start it there and
+generate its setup link. On Kharej, run `sudo backpack link apply --move-peer '<setup link>'`.
+Add `--name` if the existing Kharej tunnel uses a different name. The existing
+tunnel must have the same GRE type, key and private addresses. Kharej restores
+the previous peer if the new one fails the connectivity check.
+
 **IP Spoofing** and **SNI Spoofing** keep the classic wizard: no setup link,
 both ends set up by hand, the **kharej** side suggests the token and the Iran
 side pastes it (left blank, Iran generates one to carry over), and both are
