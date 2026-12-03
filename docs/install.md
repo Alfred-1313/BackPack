@@ -32,10 +32,12 @@ Use the arrow keys or Tab to move, Enter to select, and Esc to go back. The
 numbered shortcuts also work. Press G to open the optional Gum picker if
 `gum` is already on your PATH. Set `NO_COLOR=1` for a color-free display.
 
-The core selector lists BackPack first. Enter `0` for the default set or select
-one or more optional core numbers separated by commas or spaces. Regular online
-installs include BackPack, sing-box and NaiveProxy where supported. Use the
-listed number for all supported cores. Invalid input returns to the selector.
+The core selector shows BackPack under **Included cores**, together with
+sing-box and NaiveProxy on supported online installs. Included cores have no
+individual shortcuts. Enter `0` to install the included set, or enter optional
+core numbers separated by commas or spaces to install them alongside it.
+**All optional cores** adds every supported optional core. Invalid input
+returns to the selector.
 Ctrl+C stops the installation.
 On smaller terminals, use the numbered Next and Back options to browse the list.
 Selecting NaiveProxy in helper-only mode also installs sing-box if it is

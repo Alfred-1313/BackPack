@@ -725,48 +725,26 @@ base_core_label() {
   fi
 }
 
-core_picker_option() {
-  local index="$1" width="$2" tool= label row prefix label_width status_width=13
-  local tone="$install_text" status='Not installed' status_tone="$install_muted"
-  if (( width < 48 )); then status_width=7; status=Missing; fi
-  if (( index == 0 )); then
-    tool=backpack
-    label="$(base_core_label)"
-    tone="$install_accent"
-  elif (( index == ${#report_order[@]} )); then
-    label='All supported cores'
-    tone="$install_accent"
-    status=
-  else
-    tool="${report_order[$index]}"
-    label="${report_names[$tool]}"
+core_picker_row() {
+  local width="$1" index="$2" label="$3" status="$4" tone="$5"
+  local row prefix='          ' label_width status_width=13 status_tone="$install_muted"
+  if [[ -n "$index" ]]; then printf -v prefix '  %-6s  ' "[ $index ]"; fi
+  if (( width < 48 )); then
+    status_width=7
+    case "$status" in
+      'Not installed') status=Missing ;;
+      'Will install') status=Pending ;;
+      Installed) status=Ready ;;
+      Unavailable) status='N/A' ;;
+    esac
   fi
-  if [[ -n "$tool" ]]; then
-    if [[ -v "picker_installed[$tool]" ]]; then
-      tone="$install_success"
-      status=Installed
-      (( width >= 48 )) || status=Ready
-      status_tone="$tone"
-    elif ! helper_platform_supported "$tool"; then
-      tone="$install_muted"
-      status=Unavailable
-      (( width >= 48 )) || status='N/A'
-    fi
-  fi
-  if [[ -z "$tool" || "$status" != Unavailable && "$status" != 'N/A' ]]; then
-    picker_choices+=("$index|$label")
-  fi
-  printf -v prefix '  %-6s  ' "[ $index ]"
-  label_width=$((width - ${#prefix}))
-  if (( width >= 32 )); then label_width=$((label_width - status_width - 2)); fi
-  if [[ -n "$tool" ]] && default_panel_core "$tool" && (( label_width >= ${#label} + 10 )); then
-    label+=' (default)'
-  fi
-  if (( width < 32 )); then
+  if [[ "$tone" == "$install_success" ]]; then status_tone="$tone"; fi
+  if [[ -z "$status" ]] || (( width < 32 )); then
     row="$prefix$label"
     install_line "${row:0:width}" "$tone"
     return
   fi
+  label_width=$((width - ${#prefix} - status_width - 2))
   printf -v row '%s%-*.*s' "$prefix" "$label_width" "$label_width" "$label"
   if (( install_colors )); then
     if [[ -n "$tone" ]]; then printf '\033[38;2;%sm' "$tone"; fi
@@ -776,32 +754,53 @@ core_picker_option() {
   fi
 }
 
-draw_core_picker() {
-  local height width capacity first last index row right label_width status_width=13 reserved=15
-  local default_hint=
-  if default_panel_core naive; then
-    default_hint='  Included in every install: sing-box, NaiveProxy'
-  elif default_panel_core sing-box; then
-    default_hint='  Included in every install: sing-box'
+core_picker_option() {
+  local index="$1" width="$2" tool label
+  local tone="$install_text" status='Not installed'
+  if (( index == 0 )); then
+    label='Install included cores'
+    tone="$install_accent"
+    status=
+  elif (( index == ${#report_order[@]} )); then
+    label='All optional cores'
+    tone="$install_accent"
+    status=
+  else
+    tool="${report_order[$index]}"
+    label="${report_names[$tool]}"
+    if [[ -v "picker_installed[$tool]" ]]; then
+      tone="$install_success"
+      status=Installed
+    elif ! helper_platform_supported "$tool"; then
+      tone="$install_muted"
+      status=Unavailable
+    fi
   fi
-  [[ -z "$default_hint" ]] || reserved=16
+  if [[ "$status" != Unavailable ]]; then picker_choices+=("$index|$label"); fi
+  core_picker_row "$width" "$index" "$label" "$status" "$tone"
+}
+
+draw_core_picker() {
+  local height width capacity first last index row right tool status tone
+  local optional_count=${#picker_optional[@]} reserved=$((13 + ${#picker_included[@]}))
+  local all=${#report_order[@]}
   read -r height width < <(stty size </dev/tty 2>/dev/null || printf '24 80\n') || true
   [[ "${width:-}" =~ ^[0-9]+$ ]] && (( width > 1 )) || width=80
   [[ "${height:-}" =~ ^[0-9]+$ ]] && (( height > 0 )) || height=24
   (( width <= 68 )) || width=68
-  capacity=$((${#report_order[@]} - 1))
+  if (( width < 48 )); then reserved=$((reserved + 2)); fi
+  capacity=$optional_count
   if (( install_live && height > reserved && width >= 32 )); then
     # Leave room for the fixed choices, prompt and, on short screens, paging.
-    if (( capacity + reserved - 3 > height )); then capacity=$((height - reserved)); fi
+    if (( capacity + reserved - (width < 48 ? 3 : 1) > height )); then capacity=$((height - reserved)); fi
   fi
-  install_picker_pages=$(( (${#report_order[@]} - 2 + capacity) / capacity ))
+  install_picker_pages=$(( (optional_count + capacity - 1) / capacity ))
   (( install_picker_page < install_picker_pages )) || install_picker_page=$((install_picker_pages - 1))
-  first=$((install_picker_page * capacity + 1))
+  first=$((install_picker_page * capacity))
   last=$((first + capacity))
-  (( last <= ${#report_order[@]} )) || last=${#report_order[@]}
+  (( last <= optional_count )) || last=$optional_count
 
   clear_install_screen
-  install_line ''
   right="Linux $ARCH"
   if (( width >= 48 )); then
     printf -v row '  %-*s%s' "$((width - 3 - ${#right}))" 'BackPack / Installation' "$right"
@@ -812,24 +811,31 @@ draw_core_picker() {
   right="${#picker_installed[@]}/${#report_order[@]} installed"
   printf -v row '  %-*s%s' "$((width - 3 - ${#right}))" 'Choose cores' "$right"
   install_line "${row:0:width-1}" "$install_accent"
-  if [[ -n "$default_hint" ]]; then install_line "${default_hint:0:width-1}" "$install_muted"; fi
   install_rule "$((width - 1))" "$install_muted"
-  (( width >= 48 )) || status_width=7
-  label_width=$((width - 13 - status_width))
-  printf -v row '  %-6s  %-*s  %s' 'OPTION' "$label_width" 'CORE' 'STATUS'
-  install_line "${row:0:width-1}" "$install_muted"
-  core_picker_option 0 "$((width - 1))"
-  for (( index=first; index<last; index++ )); do
-    core_picker_option "$index" "$((width - 1))"
+  install_line '  Included cores' "$install_accent"
+  for tool in "${picker_included[@]}"; do
+    status='Will install'; tone="$install_muted"
+    if [[ -v "picker_installed[$tool]" ]]; then status=Installed; tone="$install_success"; fi
+    core_picker_row "$((width - 1))" '' "${report_names[$tool]}" "$status" "$tone"
   done
-  core_picker_option "${#report_order[@]}" "$((width - 1))"
-  picker_choices+=("$((${#report_order[@]} + 1))|Back")
-  install_line "  [ $((${#report_order[@]} + 1)) ]  Back" "$install_muted"
+  core_picker_option 0 "$((width - 1))"
+  install_line '  Optional cores' "$install_accent"
+  for (( index=first; index<last; index++ )); do
+    core_picker_option "${picker_optional[$index]}" "$((width - 1))"
+  done
+  core_picker_option "$all" "$((width - 1))"
+  picker_choices+=("$((all + 1))|Back")
+  install_line "  [ $((all + 1)) ]  Back" "$install_muted"
   if (( install_picker_pages > 1 )); then
-    install_line "  Page $((install_picker_page + 1))/$install_picker_pages" "$install_muted"
-    install_line "  [ $((${#report_order[@]} + 2)) ]  Next page" "$install_muted"
-    install_line "  [ $((${#report_order[@]} + 3)) ]  Previous page" "$install_muted"
-    picker_choices+=("$((${#report_order[@]} + 2))|Next page" "$((${#report_order[@]} + 3))|Previous page")
+    row="  Page $((install_picker_page + 1))/$install_picker_pages"
+    if (( width >= 48 )); then
+      install_line "$row   [ $((all + 2)) ]  Next page   [ $((all + 3)) ]  Prev" "$install_muted"
+    else
+      install_line "$row" "$install_muted"
+      install_line "  [ $((all + 2)) ]  Next page" "$install_muted"
+      install_line "  [ $((all + 3)) ]  Previous page" "$install_muted"
+    fi
+    picker_choices+=("$((all + 2))|Next page" "$((all + 3))|Previous page")
   fi
   install_rule "$((width - 1))" "$install_muted"
   row='  Choose numbers, e.g. 1,3,5. Ctrl+C exits.'
@@ -891,10 +897,11 @@ parse_core_selection() {
     if (( index == count )); then all=1; continue; fi
     (( index < count )) || return 1
     tool="${report_order[$index]}"
-    helper_platform_supported "$tool" || return 1
+    if default_panel_core "$tool" || ! helper_platform_supported "$tool"; then return 1; fi
     selected[$tool]=1
   done
-  for tool in "${report_order[@]:1}"; do
+  for index in "${picker_optional[@]}"; do
+    tool="${report_order[$index]}"
     if [[ -n "${selected[$tool]:-}" ]] || { (( all )) && helper_platform_supported "$tool"; }; then
       selection+=("$tool")
     fi
@@ -904,11 +911,19 @@ parse_core_selection() {
 }
 
 pick_install_cores() {
-  local input menu_input tool all="${#report_order[@]}"
-  local -a picker_choices=()
+  local input menu_input tool index all="${#report_order[@]}"
+  local -a picker_choices=() picker_included=(backpack) picker_optional=()
   [[ -n "${install_console:-}" && -z "${BP_HELPERS+x}" &&
       "${BP_HELPERS_ONLY:-0}" != 1 && ${#BP_ARGS[@]} == 0 ]] || return 0
   if ! { exec {menu_input}</dev/tty; } 2>/dev/null; then return 0; fi
+  for (( index=1; index<all; index++ )); do
+    tool="${report_order[$index]}"
+    if default_panel_core "$tool"; then
+      picker_included+=("$tool")
+    else
+      picker_optional+=("$index")
+    fi
+  done
   if (( install_existing )); then
     picker_installed[backpack]=1
     for tool in "${report_order[@]:1}"; do

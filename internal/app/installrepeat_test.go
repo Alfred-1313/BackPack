@@ -251,9 +251,9 @@ esac
 		}
 		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 24 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
-		cmd.Stdin = strings.NewReader("wrong\n1\nwrong\n0\n")
+		cmd.Stdin = strings.NewReader("wrong\n1\nwrong\n12\n0,13\n0\n")
 		picker, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(picker), "Invalid selection") ||
+		if err != nil || strings.Count(string(picker), "Invalid selection") != 3 ||
 			!strings.Contains(string(picker), "Enter 0, 1, 2, or 3.") ||
 			!strings.Contains(string(picker), "Choose cores") || !strings.Contains(string(picker), "0/16 installed") ||
 			!strings.Contains(string(picker), "[ 1 ]") ||
@@ -264,11 +264,19 @@ esac
 		if strings.Contains(string(picker), "DaggerConnect Free") || strings.Contains(string(picker), "itsFLoKi/daggerConnect") {
 			t.Fatalf("the picker must not offer a second legacy DaggerConnect core\n%s", picker)
 		}
-		first := strings.Index(string(picker), "[ 0 ]   BackPack + defaults")
+		first := strings.Index(string(picker), "Included cores")
+		included := strings.Index(string(picker), "[ 0 ]   Install included cores")
+		optional := strings.Index(string(picker), "Optional cores")
 		backhaul := strings.Index(string(picker), "[ 1 ]   Backhaul")
 		waterwall := strings.Index(string(picker), "[ 2 ]   WaterWall")
-		if first < 0 || backhaul <= first || waterwall <= backhaul || !strings.Contains(string(picker)[backhaul:waterwall], "\n") {
-			t.Fatalf("BackPack must be first, with each core on its own line\n%s", picker)
+		if first < 0 || included <= first || optional <= included || backhaul <= optional || waterwall <= backhaul {
+			t.Fatalf("included cores must appear above the numbered optional cores\n%s", picker)
+		}
+		defaults := string(picker)[first:included]
+		for _, name := range []string{"BackPack", "sing-box", "NaiveProxy"} {
+			if !strings.Contains(defaults, "          "+name) {
+				t.Fatalf("missing unnumbered included core %s\n%s", name, picker)
+			}
 		}
 		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 24 cols 80; bash %q </dev/null", scriptPath), "/dev/null")
 		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
@@ -279,12 +287,22 @@ esac
 			!strings.Contains(string(picker), greenGOST) || !strings.Contains(string(picker), "[ 10 ]  GOST 2") ||
 			!strings.Contains(string(picker), "[ 18 ]  Next page") || !strings.Contains(string(picker), "Page 2/2") ||
 			strings.Count(string(picker), "\x1b[2J") != 4 ||
-			!strings.Contains(string(picker), "NaiveProxy (default)") || !strings.Contains(string(picker), "Not installed") {
+			!strings.Contains(string(picker), "\x1b[38;2;96;211;148m          NaiveProxy") ||
+			strings.Contains(string(picker), "[ 12 ]  sing-box") || strings.Contains(string(picker), "[ 13 ]  NaiveProxy") ||
+			!strings.Contains(string(picker), "[ 16 ]  All optional cores") || !strings.Contains(string(picker), "Not installed") {
 			t.Fatalf("the paged picker must mark installed cores and accept 0 with an optional core: %v\n%s", err, picker)
 		}
 		if log, err := os.ReadFile(filepath.Join(dir, "log", "install.log")); err != nil ||
 			!strings.Contains(string(log), "Optional cores selected: gost\n") {
 			t.Fatalf("selecting 0 with GOST 3 must keep the optional selection: %v\n%s", err, log)
+		}
+		cmd = exec.Command(scriptTool, "-qec", fmt.Sprintf("stty rows 35 cols 45; bash %q </dev/null", localScript), "/dev/null")
+		cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color", "NO_COLOR=1")
+		cmd.Stdin = strings.NewReader("1\n0\n")
+		picker, err = cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(picker), "[ 12 ]  sing-box") ||
+			!strings.Contains(string(picker), "[ 13 ]  NaiveProxy") || strings.Contains(string(picker), "\x1b[38;2;") {
+			t.Fatalf("an offline install must keep these cores optional, with readable uncolored choices: %v\n%s", err, picker)
 		}
 	}
 	installedBytes, err := os.ReadFile(filepath.Join(payload, "backpack"))
