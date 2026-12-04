@@ -48,6 +48,8 @@ body[data-t="light"]{background:#f2f2f2;color:#0a0a0a;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   transition:background .16s ease,color .16s ease}
 .dlg .selopt:hover{background:var(--sunk);color:var(--tx)}
+.dlg .selopt:has(.transport-key){white-space:normal}
+.dlg .selopt .transport-key{margin-inline-start:6px}
 
 /* A phone: the tabs scroll sideways as one row instead of wrapping their
    labels in two ("Fine-/tune") and pushing History off the edge. */

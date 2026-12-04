@@ -203,9 +203,11 @@ body:not([data-accent]) .c7 .qm.ok .qm-bar i{background:var(--tx2)}
 .c7 .dot.off{background:var(--faint);animation:none}
 @keyframes bp{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 45%,transparent)}
   70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
-.c7 .kind{display:flex;gap:6px;height:22px;margin-top:11px;overflow:hidden}
+.c7 .kind{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-height:22px;margin-top:11px}
 .c7 .kind span{font-size:12px;font-weight:620;letter-spacing:0;
   padding:3px 8px;border-radius:6px;background:var(--sunk);color:var(--mu)}
+.c7 .kind .carrier{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;overflow-wrap:anywhere}
+.c7 .kind .transport-key{font-size:10px;font-weight:400;padding:1px 4px;background:var(--bg);color:var(--dim)}
 /* min-width:0 so the ports chip can actually give way. A flex item will not
    shrink below its content without it, so a tunnel forwarding several ports
    would push the window control off the row instead of ellipsising itself. */

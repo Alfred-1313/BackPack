@@ -18,6 +18,7 @@ import { go } from '../router.js';
 import { setupLinkHTML, bindSetupLink } from '../ui/setuplink.js';
 import { addView } from './add.js';
 import { coreError, markCoreAvailability } from '../lib/core-availability.js';
+import { transportOption } from '../lib/transports.js';
 
 /* The Iran end of a reverse tunnel: the one whose edits the kharej follows. */
 const tunnelIsIranEnd = (t, settings) => (settings.role || t?.role) === 'server';
@@ -433,7 +434,10 @@ async function wireControls(root, given) {
       list.forEach(c => {
         const b = el('button', { type: 'button', class: 'selopt', text: c.label });
         b.dataset.value = c.value;
-        if (name === 'transport' || name === 'carrier') markCoreAvailability(b, c.value, opts.cores);
+        if (name === 'transport' || name === 'carrier') {
+          b.innerHTML = transportOption(c.value, c.label);
+          markCoreAvailability(b, c.value, opts.cores);
+        }
         b.addEventListener('click', ev => {
           ev.stopPropagation();
           if (b.dataset.coreError) { oops(new Error(b.dataset.coreError)); return; }

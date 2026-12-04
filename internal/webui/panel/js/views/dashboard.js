@@ -17,7 +17,7 @@ import { confirmBox } from '../ui/confirm.js';
 import { go } from '../router.js';
 import { statsOf, trendText, NEUTRAL_PCT } from '../lib/trend.js';
 import { svg } from '../lib/icons.js';
-import { easyMeshName } from '../lib/transports.js';
+import { transportDisplay, transportKey } from '../lib/transports.js';
 
 /* ---- the rate chart behind a card ---------------------------------------- */
 /* The preview drew a fixed path; this is the same shape from real samples. */
@@ -207,8 +207,8 @@ function card(t, idx) {
   const hasPing = t.ping !== undefined && t.ping >= 0;
   const dir = t.direction === 'direct' ? 'Direct' : t.transport === 'matrix' && !t.direction ? '' : 'Reverse';
   const id = t.carrier || t.transport || '';
-  const carrier = t.transport === 'matrix' ? 'Tinc' : t.transport === 'udp-padder' ? 'UDP Padder' :
-    id === 'easytier' ? easyMeshName : id.toUpperCase();
+  const { name: carrier, source: engine } = transportDisplay(t.transport || id,
+    t.transport === 'udp-padder' ? 'UDP Padder' : id.toUpperCase());
   // ports arrives as one ", "-joined string, not a list — an empty one is
   // falsy and so used to fall through to a harmless [], which is why only a
   // tunnel that actually forwards a port ever hit this.
@@ -252,7 +252,7 @@ ${field(t, idx)}
   </div>
 
   <div class="kind">
-    ${dir ? `<span>${dir}</span>` : ''}<span>${esc(carrier)}</span>
+    ${dir ? `<span>${dir}</span>` : ''}<span class="carrier">${esc(carrier)}${engine !== carrier ? transportKey(engine) : ''}</span>
     ${t.preset ? `<span class="pr" title="Performance preset">${esc(t.preset)}</span>` : ''}
     ${ports ? `<span class="q">${esc(ports)}</span>` : ''}
     ${st ? `<button type="button" class="per" data-per-open aria-haspopup="true"

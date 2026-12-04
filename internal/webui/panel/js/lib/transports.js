@@ -3,14 +3,17 @@ import { esc } from './dom.js';
 export const easyMeshName = 'Easy-Mesh v2';
 
 const sources = new Map([
-  ['anytls', 'Backhaul'],
-  ['native-xtcpmux', 'Backhaul'],
-  ['native-xwsmux', 'Backhaul'],
-  ['native-tun-tcp', 'Backhaul'],
-  ['backhaul-tun-ipx', 'Backhaul'],
-  ['gretap', 'Gretap'],
-  ['l2tpv3', 'VortexL2'],
+  ['anytls', 'sing-box'],
+  ['naive', 'sing-box / NaiveProxy'],
+  ['xhttp', 'Xray'],
+  ['reality', 'Xray'],
+  ['udp-padder', 'UDP Padder'],
   ['waterwall-packet', 'WaterWall'],
+]);
+
+const builtIn = new Set([
+  'tcp', 'tcpmux', 'stealth', 'pck', 'udp', 'kcp', 'quic', 'ws', 'wss', 'wsmux', 'wssmux',
+  'xdi', 'xdi+fec', 'spoof', 'sni', 'gre', 'ip6gre', 'gretap', 'l2tpv3',
 ]);
 
 const gostNames = new Map([
@@ -19,7 +22,8 @@ const gostNames = new Map([
   ['gost-direct-v2', 'GOST 2'],
 ]);
 
-export function transportDisplay(id, label) {
+export function transportDisplay(id = '', label = id) {
+  id = (id || '').replace(/^(?:l3|direct)\//, '').replace(/^native\//, 'native-');
   if (id.startsWith('udp2raw-') || id.startsWith('udp2raw/')) {
     const mode = id.slice('udp2raw-'.length);
     const names = {'easy-faketcp': 'Easy FakeTCP', faketcp: 'FakeTCP', udp: 'Raw UDP', icmp: 'ICMP'};
@@ -50,8 +54,8 @@ export function transportDisplay(id, label) {
   if (id === 'matrix-direct') return { name: 'Matrix', source: 'Tinc · Direct' };
   if (id === 'matrix-reverse') return { name: 'Matrix', source: 'Tinc · Reverse' };
   const gostName = gostNames.get(id);
-  if (gostName) return { name: gostName, source: '' };
-  const nativeDagger = id?.match(/^native[-/]dagger-(http|https|xhttp)$/);
+  if (gostName) return { name: gostName, source: 'GOST' };
+  const nativeDagger = id.match(/^native-dagger-(http|https|xhttp)$/);
   if (nativeDagger) return { name: nativeDagger[1], source: 'BackPack' };
   // Use the original transport name even for results saved by an older panel.
   const dagger = id?.match(/^dagger[-/](tcp|ws|wss|http|https|xhttp|xhttps|quantum-gaming|quantum\+?|nova|dc6|tun(?:-(tcp|udp|icmp|gre|ipip|bip))?)$/);
@@ -61,20 +65,20 @@ export function transportDisplay(id, label) {
       ['tcp', 'ws', 'wss', 'tun'].includes(mode) ? mode.toUpperCase() : mode;
     return { name, source: 'DaggerConnect' };
   }
-  if (id?.startsWith('native-')) return { name: label, source: sources.get(id) || 'BackPack' };
-  if (id?.startsWith('backhaul-')) return { name: label, source: 'Backhaul' };
+  if (id.startsWith('native-') || builtIn.has(id)) return { name: label, source: 'BackPack' };
+  if (/^backhaul[-/]/.test(id)) return { name: label, source: 'Backhaul' };
   if (id?.startsWith('dagger-')) {
     return { name: label.replace(/^((?:Reverse|Direct) )?Dagger /, '$1'), source: 'DaggerConnect' };
   }
-  return { name: label, source: id?.startsWith('omni-') ? 'OmniTunnel' : sources.get(id) };
+  return { name: label, source: /^omni[-/]/.test(id) ? 'OmniTunnel' : sources.get(id) };
 }
 
 export function transportKey(label) {
   return label ? '<span class="key2 transport-key">' + esc(label) + '</span>' : '';
 }
 
-export function transportOption(id, label, key = id) {
+export function transportOption(id, label) {
   if (id === 'waterwall-packet') return '<b>WaterWall</b>' + transportKey('Packet Tunnel');
   const { name, source } = transportDisplay(id, label);
-  return '<b>' + esc(name) + '</b>' + transportKey(source ?? key);
+  return '<b>' + esc(name) + '</b>' + transportKey(source);
 }
