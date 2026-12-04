@@ -23,6 +23,7 @@ type CTunnelForm struct {
 	Secret      string `json:"secret"`
 	Ports       string `json:"ports"`
 	Profile     string `json:"profile"`
+	SNI         string `json:"sni"`
 	SetupFamily string `json:"setupFamily"`
 }
 
@@ -45,6 +46,7 @@ func CreateCTunnel(ctx, lifetime context.Context, f CTunnelForm) (SetupLinkInfo,
 	}
 	c := config.CTunnelConfig{Side: "iran", Direction: f.Direction, Method: f.Method, Port: f.Port, IranHost: host,
 		Token: strings.ToLower(strings.TrimSpace(f.Secret)), Profile: orDefault(f.Profile, "turbo"),
+		SNI:   strings.ToLower(strings.TrimSpace(f.SNI)),
 		Ports: parsePorts(strings.ReplaceAll(f.Ports, "\n", ","))}
 	if c.Token == "" {
 		c.Token, err = ctunnelSecret()
@@ -66,7 +68,7 @@ func CreateCTunnel(ctx, lifetime context.Context, f CTunnelForm) (SetupLinkInfo,
 		if !canStageRebuild(lifetime, f.Name) && fileExists(app.ConfigPath(f.Name)) {
 			return SetupLinkInfo{}, errors.New("a tunnel with this name already exists")
 		}
-		return beginPeerJoinAt(lifetime, host, f.Name, "direct", func(joinCtx context.Context, _, peer string) (peerJoinResult, error) {
+		setup, err := beginPeerJoinAt(lifetime, host, f.Name, "direct", func(joinCtx context.Context, _, peer string) (peerJoinResult, error) {
 			joined := c
 			joined.KharejHost = peer
 			if _, _, err := installCTunnel(joinCtx, f.Name, joined); err != nil {
@@ -75,6 +77,11 @@ func CreateCTunnel(ctx, lifetime context.Context, f CTunnelForm) (SetupLinkInfo,
 			raw, err := ctunnelShare(f.Name, joined).Encode()
 			return peerJoinResult{Link: raw}, err
 		})
+		if err != nil {
+			return SetupLinkInfo{}, err
+		}
+		setup.Host = host
+		return setup, nil
 	}
 	setup, err := importedSetupLink(ctunnelShare(f.Name, c))
 	if err != nil {
@@ -98,7 +105,7 @@ func installCTunnel(ctx context.Context, name string, c config.CTunnelConfig) (s
 
 func ctunnelShare(name string, c config.CTunnelConfig) ShareLink {
 	return ShareLink{Name: name, Kind: c.Direction, From: "iran", Tr: ctunnelcore.Prefix + c.Method, Host: c.IranHost,
-		PeerHost: c.KharejHost, Port: linkPort(c.Port), Tok: c.Token, Profile: c.Profile}
+		PeerHost: c.KharejHost, Port: linkPort(c.Port), Tok: c.Token, Profile: c.Profile, SNI: c.SNI}
 }
 
 func applyCTunnelPeer(ctx context.Context, l ShareLink, port uint16) (LinkApplied, error) {
@@ -106,7 +113,7 @@ func applyCTunnelPeer(ctx context.Context, l ShareLink, port uint16) (LinkApplie
 		return LinkApplied{}, errors.New("invalid C-Tunnel Setup link")
 	}
 	c := config.CTunnelConfig{Side: "kharej", Direction: l.Kind, Method: strings.TrimPrefix(l.Tr, ctunnelcore.Prefix),
-		IranHost: l.Host, KharejHost: l.PeerHost, Port: port, Token: l.Tok, Profile: l.Profile}
+		IranHost: l.Host, KharejHost: l.PeerHost, Port: port, Token: l.Tok, Profile: l.Profile, SNI: l.SNI}
 	if err := ctunnelcore.Validate(c); err != nil {
 		return LinkApplied{}, err
 	}

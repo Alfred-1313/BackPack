@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
 )
@@ -39,7 +40,7 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 		c := cfg.CTunnel
 		rules, acceptUDP = c.Ports, true
 		if c.Listens() {
-			binds[helperBind{"udp", ":" + linkPort(c.Port)}] = true
+			binds[helperBind{ctunnelcore.Transport(c.Method).Network, ":" + linkPort(c.Port)}] = true
 		}
 	case cfg.UDP2Raw.Present():
 		c := cfg.UDP2Raw

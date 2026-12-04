@@ -178,7 +178,7 @@ export function mtProxyView(ctx) {
         const info = await api.mtProxySetup(name, requested);
         if (sequence !== loading || !root.isConnected) return;
         settings = info;
-        mode.querySelector('option[value="web"]').disabled = !!info.samePort;
+        mode.querySelector('option[value="web"]').disabled = !!info.nativeOnly;
         destination.readOnly = !!info.samePort;
         field('mtpRandomDestination').hidden = !!info.samePort;
         proxy = null;
@@ -314,7 +314,8 @@ export function mtProxyView(ctx) {
       }));
       try {
         const port = Number(ctx.query?.get('port'));
-        await load(validPort(port) ? { port } : undefined);
+        const peerPort = Number(ctx.query?.get('destination'));
+        await load(validPort(port) ? { port, destination: validPort(peerPort) ? peerPort : 0 } : undefined);
       } catch (e) { setStatus(e.message, true); }
     },
   }).catch(oops);

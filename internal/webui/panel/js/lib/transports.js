@@ -33,8 +33,11 @@ export function transportDisplay(id = '', label = id) {
   if (id === 'eztunnel-parallax-packet' || id === 'eztunnel/packet') return {name: 'Parallax Packet', source: 'EZTunnel'};
   if (id === 'wattunnel-grpc' || id === 'wattunnel/grpc') return { name: 'gRPC / TLS', source: 'WatTunnel' };
   if (id === 'wattunnel-h2c' || id === 'wattunnel/h2c') return { name: 'HTTP/2 (h2c)', source: 'WatTunnel' };
-  if (id === 'ctunnel-udpmux' || id === 'ctunnel/udpmux') return { name: 'UDP Mux', source: 'C-Tunnel' };
-  if (id === 'ctunnel-game-kcp' || id === 'ctunnel/game-kcp') return { name: 'Gaming KCP', source: 'C-Tunnel' };
+  const cTunnel = id.match(/^ctunnel[-/](tcp|tcpmux|pck|ws|wsmux|wss|wssmux|udp|udpmux|game-kcp)$/);
+  if (cTunnel) {
+    const names = {tcpmux: 'TCP Mux', wsmux: 'WS Mux', wssmux: 'WSS Mux', udpmux: 'UDP Mux', 'game-kcp': 'Gaming KCP'};
+    return { name: names[cTunnel[1]] || cTunnel[1].toUpperCase(), source: 'C-Tunnel' };
+  }
   if (id === 'paqet-kcp' || id === 'paqet/kcp') return { name: 'KCP', source: 'Paqet' };
   if (id === 'pahlavi-tcp' || id === 'pahlavi/tcp') return { name: 'TCP', source: 'Pahlavi' };
   const pengu = id?.match(/^pengu(?:[-/])(?:(?:direct|reverse)-)?(tcpfwd|tls|ws|wss|xhttp|xhttps|tcp|udp|tcp-dualway|udp-dualway|dns|ssh|num[123]|icmp|ipip|ospf|gre|ah|esp)$/);

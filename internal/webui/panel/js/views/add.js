@@ -104,8 +104,9 @@ export function addView(ctx, replaceName = '') {
         return [value, { value, mode: 'matrix', label: 'Matrix', port: true,
           forward: true, udp: true, needsRoot: true, setupFamilies: ['ipv4', 'ipv6'] }];
       };
-      const cTunnelEntries = cTunnelChoices.map(({id, label}) => [id, {
+      const cTunnelEntries = cTunnelChoices.map(({id, label, network}) => [id, {
         value: id, mode: id.slice('ctunnel-'.length), label, ctunnel: true,
+        network: network?.toUpperCase() || 'UDP', needsRoot: id === 'ctunnel-pck',
         port: true, forward: true, secret: false, setupFamilies: ['ipv4'],
       }]);
       const ezTunnelEntries = ezTunnelChoices.map(({id, label}) => [id, {
@@ -198,6 +199,7 @@ export function addView(ctx, replaceName = '') {
         return choice?.ctunnel || choice?.wattunnel || choice?.ezTunnel || choice?.udp2raw ? choice : null;
       };
       function mtProxyModes() {
+        if (cTunnelSetup()?.ctunnel) return ['native'];
         if (chosen.direction === 'direct') {
           if (directSetup() && chosen.carrier !== 'easytier') return [];
           return chosen.carrier === 'pck' ? ['native', 'web'] : ['native'];
@@ -227,8 +229,8 @@ export function addView(ctx, replaceName = '') {
         }
         mtHint.textContent = !modes.length
           ? 'This transport has no supported TCP forwarding rule for MTProxy.'
-          : mtMode.value === 'web'
-            ? 'Uses a loopback forwarding rule. The public HTTPS endpoint needs a domain and a certificate on port 443.'
+          : cTunnelSetup()?.ctunnel ? 'The proxy uses a TCP forward through C-Tunnel.'
+            : mtMode.value === 'web' ? 'Uses a loopback forwarding rule. The public HTTPS endpoint needs a domain and a certificate on port 443.'
             : modes.includes('web')
               ? 'Reserve a TCP port to set up MTProxy after the tunnel is created.'
               : 'This routed tunnel can forward native MTProto to the private Kharej address.';
@@ -326,7 +328,7 @@ export function addView(ctx, replaceName = '') {
         ? ezTunnelProfile : opts.setupPerformance?.[currentSetupID()];
       const setupChoices = new Map();
       let paqetFields;
-      let cTunnelSecret, cTunnelProfile, cTunnelSecretRow, cTunnelPerformance, udp2rawFields, ezTunnelFields;
+      let cTunnelSecret, cTunnelProfile, cTunnelSNI, cTunnelSecretRow, cTunnelPerformance, udp2rawFields, ezTunnelFields;
       let setupGroups, lastSetupProfile, daggerFields, backhaulFields, penguFields, pahlaviGroup, pahlaviSync, pahlaviAuto;
       const addressChoice = el('select', { id: 'setupAddressFamily' }, [
         el('option', { value: 'ipv4', text: 'IPv4', selected: true }),
@@ -920,7 +922,8 @@ export function addView(ctx, replaceName = '') {
           ? 'Enter one TCP forward. For example, 443=8443 sends Iran port 443 to Kharej port 8443.'
           : ipx ? 'Optional. Forwards TCP to the Kharej tunnel address.'
             : isMatrix ? 'Optional. Enter local ports, or use a peer private address such as 443=10.203.42.1:8443.' : forwardPortsHint;
-        directPort.closest('.f3').querySelector('label').textContent = 'Tunnel port';
+        directPort.closest('.f3').querySelector('label').textContent = routed?.ctunnel
+          ? `Tunnel port (${routed.network})` : 'Tunnel port';
         directForward.placeholder = gost ? '443=8443' : routed ? '443, 2053=8443' : '2087';
         const udpAnchor = (reverseMatrix || reverseEasyTier ? reverseForward : directForward).closest('.f3');
         if (forwardUDP.previousElementSibling !== udpAnchor) udpAnchor.after(forwardUDP);
@@ -962,11 +965,13 @@ export function addView(ctx, replaceName = '') {
         }
         reversePort.closest('.f3').hidden = !!setup && !setup.port;
         reversePort.placeholder = reverseEasyTier ? '2090' : reverseMatrix ? '2097' : setup ? '1–65535' : '4443 or 85.10.11.51:4443';
-        reversePort.closest('.f3').querySelector('label').textContent = setup?.pahlavi ? 'Bridge port' : 'Tunnel port';
+        reversePort.closest('.f3').querySelector('label').textContent = setup?.pahlavi ? 'Bridge port'
+          : setup?.ctunnel ? `Tunnel port (${setup.network})` : 'Tunnel port';
         if (reversePortHint) reversePortHint.textContent = setup?.pahlavi
           ? 'Kharej connects to this TCP port on Iran.' : reverseMatrix
           ? 'Tinc listens on Iran over TCP and UDP. Blank uses 2097.'
-          : reverseEasyTier ? 'Iran listens on this port. Blank uses 2090.' : standardReversePortHint;
+          : reverseEasyTier ? 'Iran listens on this port. Blank uses 2090.'
+          : setup?.ctunnel ? `Iran listens on this ${setup.network} port.` : standardReversePortHint;
         reverseForward.closest('.f3').querySelector('label').textContent =
           setup && !setup.dagger && !setup.pengu && !reverseMatrix && !reverseEasyTier ? 'Forwarded TCP ports' : 'Forwarded ports';
         reverseForward.placeholder = setup?.pengu ? '443, 8443=443, udp:51820' : 'e.g. 443, 8443';
@@ -1034,6 +1039,30 @@ export function addView(ctx, replaceName = '') {
          finishes it there is nothing left to carry anywhere — the only question
          is whether it came up, so that side watches it come up. The side that
          still has work to do gets the handoff instead. */
+      async function showSetupProxy(result, name, mode, host, port, destination) {
+        const query = new URLSearchParams({ mode });
+        if (port) query.set('port', port);
+        if (destination) query.set('destination', destination);
+        const button = el('button', { type: 'button', class: 'nb', text: 'Set up MTProxy' });
+        button.addEventListener('click', () => go(`/t/${encodeURIComponent(name)}/mtproxy?${query}`));
+        result.append(button);
+        if (!port) return;
+        const status = el('p', { class: 'hint', role: 'status', text: 'Preparing MTProxy…' });
+        result.append(status);
+        try {
+          const draft = await api.mtProxyAction(name, {
+            action: 'create', host, port, destination, domain: 'www.google.com',
+          }, mode);
+          status.textContent = 'MTProxy is ready to set up on Kharej.';
+          button.textContent = 'View MTProxy setup';
+          const copy = el('button', { type: 'button', class: 'nb', text: 'Copy Telegram link' });
+          copy.addEventListener('click', async () => flashCopied(copy, await copyText(draft.link)));
+          result.append(copy);
+        } catch (e) {
+          status.textContent = e.message || 'MTProxy setup could not be prepared.';
+        }
+      }
+
       function finish() {
         if (!requireCore(chosen.direction === 'direct' ? chosen.carrier : chosen.transport)) return;
         const steps = [...root.querySelectorAll('.step[data-s]')];
@@ -1139,7 +1168,22 @@ export function addView(ctx, replaceName = '') {
           if (result) {
             result.innerHTML = setupLinkHTML(r);
             bindSetupLink(result);
-            if (mtMode.value) result.append(el('p', { class: 'hint', text: 'After Kharej joins, open MTProxy from the tunnel card.' }));
+            if (mtMode.value && cTunnelSetup()?.ctunnel && !replacement) {
+              const mode = mtMode.value, port = Number(mtEntry.value), destination = Number(mtExit.value);
+              const waiting = el('p', { class: 'hint', text: 'MTProxy setup will appear after Kharej joins.' });
+              result.append(waiting);
+              let prepared = false;
+              const unsubscribe = store.subscribe(({ tunnels }) => {
+                if (prepared || !tunnels.some(t => t.name === name && t.mtproxy)) return;
+                prepared = true;
+                waiting.remove();
+                void showSetupProxy(result, name, mode, r.host, port, destination);
+              });
+              stopSetupStatus = unsubscribe;
+              store.loadTunnels();
+            } else if (mtMode.value) {
+              result.append(el('p', { class: 'hint', text: 'After Kharej joins, open MTProxy from the tunnel card.' }));
+            }
           }
           if (waterWallSelected() && !replacement) {
             let closed = false;
@@ -1190,28 +1234,11 @@ export function addView(ctx, replaceName = '') {
           }
         }
         if (result && mtMode.value) {
-          const query = new URLSearchParams({ mode: mtMode.value });
-          const proxy = el('button', { type: 'button', class: 'nb', text: 'Set up MTProxy' });
-          proxy.addEventListener('click', () => go(`/t/${encodeURIComponent(name)}/mtproxy?${query}`));
-          result.append(proxy);
-          if (reverseSetup()?.pahlavi && !replacement && up) {
-            const port = Number(mtEntry.value);
-            query.set('port', port);
-            const status = el('p', { class: 'hint', role: 'status', text: 'Preparing MTProxy?' });
-            result.append(status);
-            try {
-              const draft = await api.mtProxyAction(name, {
-                action: 'create', host: r.host, port, destination: port, domain: 'www.google.com',
-              }, 'native');
-              status.textContent = 'MTProxy is ready to set up on Kharej.';
-              proxy.textContent = 'View MTProxy setup';
-              const copy = el('button', { type: 'button', class: 'nb', text: 'Copy Telegram link' });
-              copy.addEventListener('click', async () => flashCopied(copy, await copyText(draft.link)));
-              result.append(copy);
-            } catch (e) {
-              status.textContent = e.message || 'MTProxy setup could not be prepared.';
-            }
-          }
+          const pahlavi = !!reverseSetup()?.pahlavi;
+          const prepare = (pahlavi || cTunnelSetup()?.ctunnel) && !replacement && up;
+          const port = prepare ? Number(mtEntry.value) : 0;
+          const destination = pahlavi ? port : Number(mtExit.value);
+          await showSetupProxy(result, name, mtMode.value, r.host, port, prepare ? destination : 0);
         }
         building = false;
       }
@@ -1768,6 +1795,7 @@ export function addView(ctx, replaceName = '') {
           ezTunnelFields.udpRow.hidden = !setup?.ezTunnel;
           ezTunnelFields.lanesRow.hidden = !setup?.ezTunnel || setup.mode !== 'packet';
           cTunnelPerformance.hidden = !setup?.ctunnel;
+          cTunnelSNI.closest('.f3').hidden = !setup?.ctunnel || !setup.mode.startsWith('ws');
           if (udp2rawFields) {
             const {group, seqRow, manualRow} = udp2rawFields;
             group.hidden = !setup?.udp2raw;
@@ -2234,7 +2262,10 @@ export function addView(ctx, replaceName = '') {
         cTunnelSecretRow = el('div', {class: 'f3 full', hidden: true},
           el('label', {for: cTunnelSecret.id, text: 'Security token'}),
           el('div', {class: 'withb'}, cTunnelSecret, cTunnelRandom));
-        details.append(cTunnelSecretRow);
+        cTunnelSNI = el('input', {id: 'ctunnelSNI', type: 'text', maxlength: 253,
+          autocomplete: 'off', spellcheck: 'false', placeholder: 'Peer IP (default)'});
+        details.append(cTunnelSecretRow, el('div', {class: 'f3 full', hidden: true},
+          el('label', {for: cTunnelSNI.id, text: 'Host / SNI'}), cTunnelSNI));
         cTunnelProfile = el('select', {id: 'ctunnelProfile'}, ['Eco', 'Turbo', 'Hyper'].map(text =>
           el('option', {text, value: text.toLowerCase(), selected: text === 'Turbo'})));
         cTunnelPerformance = el('div', {class: 'grp3', hidden: true},
@@ -2455,6 +2486,7 @@ export function addView(ctx, replaceName = '') {
           paqetFields.paint(); paintSetupTuning();
         }
         if (replacement.ctunnelProfile) cTunnelProfile.value = replacement.ctunnelProfile;
+        if (replacement.ctunnelSNI) cTunnelSNI.value = replacement.ctunnelSNI;
         if (replacement.dagger && officialDagger()) {
           const { connectionPool, ...fields } = replacement.dagger;
           for (const [key, value] of Object.entries(fields)) {
@@ -2582,6 +2614,7 @@ export function addView(ctx, replaceName = '') {
         const valid = port => /^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535;
         if (!valid(entry)) return '';
         if (reverseSetup()?.pahlavi) return entry;
+        if (cTunnelSetup()?.ctunnel) return entry + '=' + mtExit.value.trim();
         return (mtMode.value === 'web' ? '127.0.0.1:' : '') + entry + '=' + mtExit.value.trim();
       }
 
@@ -2747,7 +2780,9 @@ export function addView(ctx, replaceName = '') {
           const preset = ['balance', 'turbo', 'aggressive'].includes(chosen.preset) ? chosen.preset : 'turbo';
           return createDestination(wattunnel ? 'wattunnel' : 'ctunnel',
             {name: payload.name, method: cTunnel.mode, direction: chosen.direction, port, secret: cTunnelSecret.value,
-              ports: payload.ports || '', profile: wattunnel ? preset : cTunnelProfile.value, setupFamily},
+              ports: payload.ports || '', profile: wattunnel ? preset : cTunnelProfile.value,
+              ...(cTunnel.ctunnel && cTunnel.mode.startsWith('ws') ? {sni: cTunnelSNI.value.trim()} : {}),
+              setupFamily},
             wattunnel ? api.watTunnelCreate : api.cTunnelCreate);
         }
         if (directSetup()?.paqet) {

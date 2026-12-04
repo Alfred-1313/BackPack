@@ -77,7 +77,7 @@ type ShareLink struct {
 	// the same one — each is only telling the box in front of it what to
 	// think, but two different names on one tunnel is a thing to remember for
 	// no benefit.
-	SNI  string `json:"sni,omitempty"` // direct, sni carrier only
+	SNI  string `json:"sni,omitempty"` // SNI carrier or C-Tunnel WebSocket hostname
 	Port string `json:"p"`             // the tunnel port
 	Host string `json:"h,omitempty"`   // the producing side's real address
 

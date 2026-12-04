@@ -78,3 +78,19 @@ func TestMTProxyPortPlanKeepsExistingServicesAndAcceptsIndependentPorts(t *testi
 		t.Fatalf("independent forward: %+v %q %v", p, rule, err)
 	}
 }
+
+func TestCTunnelMTProxyForwardUsesEnginePortPairs(t *testing.T) {
+	for _, direction := range []string{"direct", "reverse"} {
+		tunnel := manage.Tunnel{Role: "server", Transport: "ctunnel/tcp", CTunnelDirection: direction, Ports: []string{"2083=2503"}}
+		if !mtProxyEligible(tunnel) {
+			t.Fatalf("C-Tunnel %s did not offer MTProxy", direction)
+		}
+		ports := mtProxyPorts(tunnel, "127.0.0.1", "native")
+		if port, added, err := planMTProxyForward(tunnel, ports, 2083, 2503, "127.0.0.1", "native", true); err != nil || port.Destination != 2503 || added != "" {
+			t.Fatalf("existing forward: %+v %q %v", port, added, err)
+		}
+		if ports := mtProxyPorts(tunnel, "127.0.0.1", "web"); len(ports) != 0 {
+			t.Fatalf("C-Tunnel has no loopback-only forwards: %+v", ports)
+		}
+	}
+}

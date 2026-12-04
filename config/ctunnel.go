@@ -10,6 +10,7 @@ type CTunnelConfig struct {
 	Port       uint16   `toml:"port"`
 	Token      string   `toml:"token"`
 	Profile    string   `toml:"profile"`
+	SNI        string   `toml:"sni,omitempty"`
 	Ports      []string `toml:"ports,omitempty"`
 }
 

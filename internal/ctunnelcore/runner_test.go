@@ -8,14 +8,21 @@ import (
 )
 
 func TestCTunnelEnv(t *testing.T) {
-	for _, method := range []string{"udpmux", "game-kcp"} {
+	for _, option := range Options() {
+		method := strings.TrimPrefix(option.ID, Prefix)
 		for _, direction := range []string{"direct", "reverse"} {
 			c := config.CTunnelConfig{Side: "iran", Direction: direction, Method: method,
 				IranHost: "192.0.2.10", KharejHost: "198.51.100.20", Port: 25000,
 				Token: strings.Repeat("a", 64), Profile: "hyper", Ports: []string{"443=8443"}}
+			if strings.HasPrefix(method, "ws") {
+				c.SNI = "tunnel.example"
+			}
 			body, err := Build("demo", c)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !strings.Contains(body, `SNI="`+c.SNI+`"`) {
+				t.Fatalf("%s/%s lost SNI", method, direction)
 			}
 			for _, line := range []string{`KIND="` + method + `"`, `ROLE="iran"`, `REMOTE_IP="198.51.100.20"`,
 				`PROFILE="hyper"`, `FORWARDS="443=8443"`, `DIRECT_L4="` + map[string]string{"direct": "true", "reverse": "false"}[direction] + `"`} {

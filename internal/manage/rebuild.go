@@ -65,6 +65,7 @@ type RebuildInfo struct {
 	EZTunnelLanes   int                 `json:"ezTunnelLanes,omitempty"`
 	EZTunnelUDP     bool                `json:"ezTunnelUDP,omitempty"`
 	CTunnelProfile  string              `json:"ctunnelProfile,omitempty"`
+	CTunnelSNI      string              `json:"ctunnelSNI,omitempty"`
 }
 
 func ReadRebuild(name string) (RebuildInfo, error) {
@@ -103,7 +104,7 @@ func readRebuild(name string) (RebuildInfo, error) {
 				HeartbeatBytes: c.HeartbeatBytes, SequenceMode: c.SequenceMode, ManualFirewall: c.ManualFirewall, FixGRO: c.FixGRO}
 		case cfg.CTunnel.Present():
 			info.Direction, info.Port = cfg.CTunnel.Direction, linkPort(cfg.CTunnel.Port)
-			info.CTunnelProfile = cfg.CTunnel.Profile
+			info.CTunnelProfile, info.CTunnelSNI = cfg.CTunnel.Profile, cfg.CTunnel.SNI
 		case cfg.EZTunnel.Present():
 			c := cfg.EZTunnel
 			info.Direction, info.Port, info.Preset = c.Direction, linkPort(c.Port), c.Profile

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
 )
 
@@ -35,6 +36,11 @@ func CheckForwardPorts(c ForwardPortCheck) ForwardPortConflicts {
 	controlNetwork := "tcp"
 	if isDatagram(c.TunnelTransport) {
 		controlNetwork = "udp"
+	}
+	if method, ok := strings.CutPrefix(c.TunnelTransport, "ctunnel/"); ok {
+		controlNetwork = ctunnelcore.Transport(method).Network
+	} else if strings.HasPrefix(c.TunnelTransport, ctunnelcore.Prefix) {
+		controlNetwork = ctunnelcore.Transport(c.TunnelTransport).Network
 	}
 	type socket struct{ network, port string }
 	seen := map[socket][]string{}

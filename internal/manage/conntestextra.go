@@ -196,7 +196,8 @@ func (a *ctExtraPorts) take(mode string) (int, error) {
 			}
 			var l io.Closer
 			var err error
-			if pengu, _, ok := ctPenguMode(mode); ok && pengu.Network() == "udp" {
+			pengu, _, isPengu := ctPenguMode(mode)
+			if isPengu && pengu.Network() == "udp" || ctunnelMode(mode) && ctunnelcore.Transport(mode).Network == "udp" {
 				l, err = net.ListenPacket("udp", fmt.Sprintf(":%d", p+i))
 			} else {
 				l, err = net.Listen("tcp", fmt.Sprintf(":%d", p+i))

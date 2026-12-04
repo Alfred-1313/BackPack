@@ -20,6 +20,7 @@ import (
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/mtproxy"
@@ -54,12 +55,20 @@ func mtProxyEligible(t manage.Tunnel) bool {
 	if t.Role != "server" {
 		return false
 	}
+	if mtProxyCTunnel(t) {
+		return true
+	}
 	for _, carrier := range mtProxyReverseCarriers {
 		if carrier == t.Transport {
 			return true
 		}
 	}
 	return false
+}
+
+func mtProxyCTunnel(t manage.Tunnel) bool {
+	method, ok := strings.CutPrefix(t.Transport, "ctunnel/")
+	return ok && ctunnelcore.LabelFor(method) != ""
 }
 
 func mtProxyPorts(t manage.Tunnel, exit, mode string) []mtProxyPort {
@@ -224,13 +233,12 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 		note = "WEB requires a loopback TCP mapping on both servers. Use a reverse stream tunnel or direct PCK."
 	}
 	samePort := cfg.Pahlavi.Present()
-	if samePort {
-		switch {
-		case mode == mtproxy.ModeWeb:
-			note = "Pahlavi does not support a loopback-only forward for MTProto WEB."
-		case cfg.Pahlavi.AutoSync:
-			note = "Turn off Pahlavi AutoSync to reserve a TCP port for MTProxy."
-		}
+	nativeOnly := samePort || cfg.CTunnel.Present()
+	switch {
+	case mode == mtproxy.ModeWeb && nativeOnly:
+		note = "MTProto WEB needs a loopback-only forward, which this tunnel does not support."
+	case samePort && cfg.Pahlavi.AutoSync:
+		note = "Turn off Pahlavi AutoSync to reserve a TCP port for MTProxy."
 	}
 	if mtProxyHasProxyProtocol(cfg) {
 		ports = nil
@@ -240,7 +248,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 	pair, paired := manage.PairFor(name)
 	run := s.nodes.Runner()
 	managed := paired && run != nil
-	udp := (cfg.Server.BindAddr != "" && cfg.Server.ForwardsUDP()) || cfg.L3.AcceptUDP
+	udp := (cfg.Server.BindAddr != "" && cfg.Server.ForwardsUDP()) || cfg.L3.AcceptUDP || cfg.CTunnel.Present()
 	plan := func(public, destination int) (mtProxyPort, string, error) {
 		if note != "" {
 			return mtProxyPort{}, "", fmt.Errorf("%s", note)
@@ -269,7 +277,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 		locked = false
 		mtProxyMu.Unlock()
 		out := map[string]any{"ports": ports, "host": panelHost(r), "version": mtproxy.Version, "note": note,
-			"bind": exit, "managed": managed, "samePort": samePort, "active": manage.IsActive(t.Service)}
+			"bind": exit, "managed": managed, "samePort": samePort, "nativeOnly": nativeOnly, "active": manage.IsActive(t.Service)}
 		if saved {
 			out["proxy"] = draft.display(current)
 			out["quota"] = s.mtProxyTraffic.status(name, draft, mode)
@@ -544,7 +552,7 @@ func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destinatio
 	}
 	left := strings.TrimPrefix(listen, ":")
 	control := ""
-	if t.Role == "server" {
+	if t.Role == "server" && t.CTunnelDirection != "direct" {
 		control = t.Addr
 	}
 	check := manage.CheckForwardPorts(manage.ForwardPortCheck{
@@ -554,6 +562,9 @@ func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destinatio
 		return mtProxyPort{}, "", fmt.Errorf("%s", check.Ports)
 	}
 	rule := left + "=" + net.JoinHostPort(exit, strconv.Itoa(destination))
+	if mtProxyCTunnel(t) {
+		rule = left + "=" + strconv.Itoa(destination)
+	}
 	return mtProxyPort{Public: public, Destination: destination, Bind: exit, listen: net.JoinHostPort("127.0.0.1", strconv.Itoa(public))}, rule, nil
 }
 

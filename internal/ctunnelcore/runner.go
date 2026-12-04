@@ -21,23 +21,38 @@ import (
 const Prefix = "ctunnel-"
 
 var tokenPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var hostLabelPattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 
 type Option struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Network string `json:"network"`
 }
 
 func Options() []Option {
-	return []Option{{Prefix + "udpmux", "UDP Mux"}, {Prefix + "game-kcp", "Gaming KCP"}}
+	return []Option{
+		{Prefix + "udpmux", "UDP Mux", "udp"},
+		{Prefix + "game-kcp", "Gaming KCP", "udp"},
+		{Prefix + "tcp", "TCP", "tcp"},
+		{Prefix + "tcpmux", "TCP Mux", "tcp"},
+		{Prefix + "pck", "PCK", "tcp"},
+		{Prefix + "ws", "WS", "tcp"},
+		{Prefix + "wsmux", "WS Mux", "tcp"},
+		{Prefix + "wss", "WSS", "tcp"},
+		{Prefix + "wssmux", "WSS Mux", "tcp"},
+		{Prefix + "udp", "UDP", "udp"},
+	}
 }
 
-func LabelFor(id string) string {
+func LabelFor(id string) string { return Transport(id).Label }
+
+func Transport(id string) Option {
 	for _, kind := range Options() {
 		if id == kind.ID || id == strings.TrimPrefix(kind.ID, Prefix) {
-			return kind.Label
+			return kind
 		}
 	}
-	return ""
+	return Option{}
 }
 
 func Profile(preset string) string {
@@ -60,6 +75,16 @@ func Validate(c config.CTunnelConfig) error {
 	}
 	if c.Port == 0 || !tokenPattern.MatchString(c.Token) {
 		return errors.New("C-Tunnel requires a tunnel port and a 64-character hexadecimal secret")
+	}
+	if c.SNI != "" {
+		if !strings.HasPrefix(c.Method, "ws") || len(c.SNI) > 253 {
+			return errors.New("C-Tunnel Host / SNI requires a WebSocket transport and a valid hostname")
+		}
+		for _, label := range strings.Split(c.SNI, ".") {
+			if !hostLabelPattern.MatchString(label) {
+				return errors.New("enter a valid C-Tunnel Host / SNI hostname")
+			}
+		}
 	}
 	if c.Profile != "eco" && c.Profile != "turbo" && c.Profile != "hyper" {
 		return errors.New("select Eco, Turbo or Hyper for the C-Tunnel profile")
@@ -123,7 +148,7 @@ func Build(name string, c config.CTunnelConfig) (string, error) {
 		{"LOCAL_IP", local}, {"REMOTE_IP", remote}, {"PORT", strconv.Itoa(int(c.Port))},
 		{"SECRET", c.Token}, {"DIRECT_L4", strconv.FormatBool(c.Direction == "direct")},
 		{"REVERSE", strconv.FormatBool(c.Direction == "reverse")},
-		{"PROFILE", c.Profile}, {"FORWARDS", strings.Join(c.Ports, " ")},
+		{"PROFILE", c.Profile}, {"SNI", c.SNI}, {"FORWARDS", strings.Join(c.Ports, " ")},
 	}
 	var out strings.Builder
 	for _, setting := range settings {
