@@ -45,18 +45,24 @@ func TestDaggerSetupLinkOnlyCarriesPeerSettings(t *testing.T) {
 		License: "test-license", HTTPHost: "example.net", HTTPPath: "/tunnel",
 		ConnectionPool: 12,
 		CertFile:       "/local/cert.pem", KeyFile: "/local/key.pem", Ports: "4242=443"}
-	for _, free := range []bool{false, true} {
-		cfg.Free = free
-		raw, err := shareLinkOf("dagger", "", config.Config{Dagger: cfg})
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := DecodeShareLink(raw)
-		want := daggerShare("dagger", cfg)
-		want.V = 1
-		if err != nil || !reflect.DeepEqual(got, want) || got.Ports != "" || got.TunnelLanes != 12 || got.DaggerFree != free {
-			t.Fatalf("Dagger peer link lost settings or copied local settings (Free=%t): %v", free, err)
-		}
+	for _, mode := range []string{"tcp", "ws", "wss", "http", "https"} {
+		t.Run(mode, func(t *testing.T) {
+			cfg := cfg
+			cfg.Flavor = mode
+			for _, free := range []bool{false, true} {
+				cfg.Free = free
+				raw, err := shareLinkOf("dagger", "", config.Config{Dagger: cfg})
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := DecodeShareLink(raw)
+				want := daggerShare("dagger", cfg)
+				want.V = 1
+				if err != nil || !reflect.DeepEqual(got, want) || got.Ports != "" || got.TunnelLanes != 12 || got.DaggerFree != free {
+					t.Fatalf("Dagger peer link lost settings or copied local settings (Free=%t): %v", free, err)
+				}
+			}
+		})
 	}
 }
 

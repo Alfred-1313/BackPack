@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -22,11 +21,7 @@ import (
 
 // DaggerOptions lists the modes exposed by the panel and Connection Test.
 func DaggerOptions() []daggerconnect.Transport {
-	return slices.DeleteFunc(daggerconnect.Options(), func(option daggerconnect.Transport) bool {
-		// Split HTTP offers packet-up in the Dagger core. BackPack's built-in
-		// implementation uses one upload stream and a paired download.
-		return option.Value == "http" || option.Value == "https"
-	})
+	return daggerconnect.Options()
 }
 
 type DaggerForm struct {
@@ -94,8 +89,15 @@ func CreateDaggerWithSetup(ctx, lifetime context.Context, f DaggerForm) (DaggerS
 	if f.Transport == "tun" && f.Port == 0 {
 		f.Port = 8443
 	}
-	if f.Transport == "xhttps" && f.HTTPPath == "" {
-		f.HTTPPath = "/api/v2"
+	if f.HTTPPath == "" {
+		switch f.Transport {
+		case "ws", "wss":
+			f.HTTPPath = "/ws"
+		case "http", "https":
+			f.HTTPPath = "/search"
+		case "xhttp", "xhttps":
+			f.HTTPPath = "/api/v2"
+		}
 	}
 	c := config.DaggerConfig{
 		Role: "server", Flavor: f.Transport, IranIP: f.IranIP, KharejIP: f.KharejIP,

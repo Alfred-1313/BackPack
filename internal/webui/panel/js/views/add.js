@@ -1895,7 +1895,7 @@ export function addView(ctx, replaceName = '') {
       function addDaggerFields(details) {
         const reverse = details.querySelector('#atok').closest('.grp3');
         const group = el('div', { class: 'grp3', hidden: true });
-        const title = el('div', { class: 'gl3', text: 'Dagger settings' });
+        const title = el('div', { class: 'gl3', text: 'DaggerConnect settings' });
         const grid = el('div', { class: 'fgrid' });
         const rows = new Map();
         const add = (name, label, modes, attrs = {}, hint = '') => {
@@ -1935,13 +1935,16 @@ export function addView(ctx, replaceName = '') {
         const quantumModes = ['quantum', 'quantum-gaming'];
         add('quantumMTU', 'Quantum MTU', quantumModes, { type: 'number', min: 512, max: 9000, placeholder: '1350' });
         add('quantumCipher', 'Quantum header cipher', quantumModes, { choices: [['aes', 'AES'], ['salsa20', 'Salsa20'], ['none', 'None']] });
-        add('httpPath', 'HTTP path', ['xhttps'], { placeholder: '/api/v2', maxlength: 512 });
-        add('uploadMode', 'Upload mode', ['xhttps'], {
+        add('httpHost', 'HTTP hostname', ['http', 'https'], { required: true, maxlength: 253 });
+        add('httpPath', 'HTTP path', ['ws', 'wss', 'http', 'https', 'xhttp', 'xhttps'], { maxlength: 512 },
+          'The Setup link shares this path with Kharej.');
+        add('uploadMode', 'Upload mode', ['xhttp', 'xhttps'], {
           choices: [['auto', 'Auto'], ['stream-up', 'Streaming'], ['packet-up', 'Sequenced']],
         });
-        add('certFile', 'TLS certificate path on Iran', ['xhttps'], { placeholder: '/etc/ssl/certs/tunnel.pem' },
-          'The official core reads this PEM certificate from the Iran server.');
-        add('keyFile', 'TLS private key path on Iran', ['xhttps'], { placeholder: '/etc/ssl/private/tunnel.key' });
+        const tlsModes = ['wss', 'https', 'xhttps'];
+        add('certFile', 'TLS certificate path on Iran', tlsModes, { required: true, placeholder: '/etc/ssl/certs/tunnel.pem' },
+          'Use an existing PEM certificate and its matching private key on Iran.');
+        add('keyFile', 'TLS private key path on Iran', tlsModes, { required: true, placeholder: '/etc/ssl/private/tunnel.key' });
         group.append(title, grid);
         reverse.after(group);
         return { group, reverse, rows };
@@ -1957,6 +1960,12 @@ export function addView(ctx, replaceName = '') {
         if (group.previousElementSibling !== anchor) anchor.after(group);
         group.style.display = '';
         for (const { row, modes } of rows.values()) row.hidden = !!modes && !modes.includes(mode);
+        const route = rows.get('httpPath');
+        if (!route.row.hidden) {
+          const websocket = mode === 'ws' || mode === 'wss';
+          route.row.querySelector('label').textContent = websocket ? 'WebSocket path' : 'HTTP path';
+          route.input.placeholder = websocket ? '/ws' : mode.startsWith('x') ? '/api/v2' : '/search';
+        }
         const profile = rows.get('tunProfile').input.value;
         rows.get('tunPort').row.hidden = mode !== 'tun' || !['tcp', 'udp'].includes(profile);
       }
@@ -2351,6 +2360,14 @@ export function addView(ctx, replaceName = '') {
           paqetFields.paint(); paintSetupTuning();
         }
         if (replacement.ctunnelProfile) cTunnelProfile.value = replacement.ctunnelProfile;
+        if (replacement.dagger && officialDagger()) {
+          const { connectionPool, ...fields } = replacement.dagger;
+          for (const [key, value] of Object.entries(fields)) {
+            const field = daggerFields.rows.get(key);
+            if (field) field.input.value = value;
+          }
+          if (connectionPool) setupGroups.value.input.value = connectionPool;
+        }
         if (cTunnelSetup()?.ezTunnel) {
           setupChoices.set(currentSetupID(), preset || 'turbo');
           ezTunnelFields.lanes.value = replacement.ezTunnelLanes || '';

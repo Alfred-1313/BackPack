@@ -60,6 +60,8 @@ func TestDaggerOfficialConfigShapes(t *testing.T) {
 					Listeners []struct {
 						Addr string
 						Maps []portMap
+						Cert string `json:"cert_file"`
+						Key  string `json:"key_file"`
 					}
 					Paths []struct {
 						Addr string
@@ -70,7 +72,9 @@ func TestDaggerOfficialConfigShapes(t *testing.T) {
 					IPX      map[string]any
 					Quantum  map[string]any
 					XHTTP    map[string]any
-					CertFile string `json:"cert_file"`
+					WS       map[string]any `json:"ws_settings"`
+					HTTP     map[string]any `json:"http_settings"`
+					CertFile string         `json:"cert_file"`
 				}
 				if err := json.Unmarshal(result, &body); err != nil || body.Mode != role {
 					t.Fatal("wrong endpoint configuration")
@@ -86,6 +90,14 @@ func TestDaggerOfficialConfigShapes(t *testing.T) {
 					t.Fatalf("dialing side lost its configured connection pool: %v", body.Paths)
 				}
 				switch option.Value {
+				case "ws", "wss":
+					if body.WS["path"] != form.HTTPPath {
+						t.Fatal("both WebSocket endpoints need the same path")
+					}
+				case "http", "https":
+					if body.HTTP["fake_domain"] != form.HTTPHost || body.HTTP["path"] != form.HTTPPath {
+						t.Fatal("both HTTP endpoints need the same hostname and path")
+					}
 				case "xhttps":
 					if role == "server" && (body.CertFile != form.CertFile || body.XHTTP["mode"] != "auto") ||
 						role == "client" && (body.CertFile != "" || body.XHTTP["mode"] != "packet-up") {
@@ -108,6 +120,12 @@ func TestDaggerOfficialConfigShapes(t *testing.T) {
 					if role == "server" && body.Listeners[0].Addr != "[2001:db8::3]:28755" ||
 						role == "client" && body.Paths[0].IPv6 != "[2001:db8::3]:28755" {
 						t.Fatal("DC6 traffic must use the IPv6 endpoint")
+					}
+				}
+				if role == "server" && (option.Value == "wss" || option.Value == "https") {
+					listener := body.Listeners[0]
+					if listener.Cert != form.CertFile || listener.Key != form.KeyFile || body.CertFile != "" {
+						t.Fatal("TLS files belong to the WSS or HTTPS listener")
 					}
 				}
 			})

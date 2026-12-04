@@ -34,11 +34,11 @@ type DaggerConfig struct {
 	LoopbackOnly bool `toml:"loopback_only,omitempty"`
 	// HTTPHost is the host name sent by the HTTP or HTTPS transport.
 	HTTPHost string `toml:"http_host"`
-	// HTTPPath is the path sent by the HTTP or HTTPS transport.
+	// HTTPPath is shared by both ends of the HTTP and WebSocket transports.
 	HTTPPath string `toml:"http_path"`
-	// CertFile is the HTTPS listener's certificate file.
+	// CertFile is the TLS listener's certificate file.
 	CertFile string `toml:"cert_file"`
-	// KeyFile is the HTTPS listener's private key file.
+	// KeyFile is the TLS listener's private key file.
 	KeyFile string `toml:"key_file"`
 	// TUNProfile is the encapsulation of the TUN transport.
 	TUNProfile string `toml:"tun_profile"`

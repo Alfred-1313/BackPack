@@ -11,6 +11,9 @@ import (
 func TestEveryDaggerPanelTransportHasAConnectionTest(t *testing.T) {
 	rows := map[string]*connTestCase{}
 	for _, c := range ctExtraCases() {
+		if !strings.HasPrefix(c.tr, "native-dagger-") {
+			continue
+		}
 		if rows[c.tr] != nil {
 			t.Fatalf("duplicate transport test %q", c.tr)
 		}
@@ -27,18 +30,12 @@ func TestEveryDaggerPanelTransportHasAConnectionTest(t *testing.T) {
 	}
 }
 
-func TestDaggerLegacyTestModes(t *testing.T) {
+func TestDaggerCoreTestModes(t *testing.T) {
 	rows := map[string]*connTestCase{}
 	for _, c := range ctDaggerCases() {
 		rows[c.tr] = c
 	}
 	for _, option := range daggerconnect.Options() {
-		if option.Value == "http" || option.Value == "https" {
-			if rows[ctDaggerPrefix+option.Value] != nil {
-				t.Errorf("%s is already represented by its native BackPack test", option.Label)
-			}
-			continue
-		}
 		if option.Value == "tun" {
 			for _, profile := range ctDaggerTUNProfiles {
 				c := rows[ctDaggerTUNPrefix+profile]
@@ -72,7 +69,8 @@ func TestConnectionTestListsQuantumWithOrWithoutLicense(t *testing.T) {
 		for _, c := range s.cases {
 			rows[c.tr] = c.skip
 		}
-		for _, tr := range []string{"dagger-xhttp", "dagger-xhttps", "dagger-quantum", "dagger-quantum+", "dagger-quantum-gaming", "dagger-nova", "dagger-tun-gre"} {
+		for _, tr := range []string{"dagger-tcp", "dagger-ws", "dagger-wss", "dagger-http", "dagger-https",
+			"dagger-xhttp", "dagger-xhttps", "dagger-quantum", "dagger-quantum+", "dagger-quantum-gaming", "dagger-nova", "dagger-tun-gre"} {
 			reason, listed := rows[tr]
 			switch {
 			case !listed:

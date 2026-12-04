@@ -24,6 +24,9 @@ type Transport struct {
 
 func Options() []Transport {
 	return []Transport{
+		{"tcp", "TCP", "reverse"},
+		{"ws", "WS", "reverse"},
+		{"wss", "WSS", "reverse"},
 		{"http", "http", "reverse"},
 		{"https", "https", "reverse"},
 		{"xhttp", "xhttp", "reverse"},
@@ -40,7 +43,9 @@ func Options() []Transport {
 var domainPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
 
 // UsesTLSFiles identifies modes whose listener reads a TLS certificate and key.
-func UsesTLSFiles(flavor string) bool { return flavor == "https" || flavor == "xhttps" }
+func UsesTLSFiles(flavor string) bool {
+	return flavor == "wss" || flavor == "https" || flavor == "xhttps"
+}
 
 func checkIP(input string, version int, field string) error {
 	ip, err := netip.ParseAddr(input)
@@ -145,7 +150,22 @@ func Build(name string, c config.DaggerConfig) ([]byte, error) {
 	if c.Free {
 		doc["tuner"] = map[string]any{"mode": "off"}
 	}
+	if server && UsesTLSFiles(tr) {
+		if !path.IsAbs(c.CertFile) || !path.IsAbs(c.KeyFile) {
+			return nil, fmt.Errorf("enter absolute paths to the DaggerConnect TLS certificate and private key")
+		}
+		tlsFields := entry
+		if tr == "xhttps" {
+			tlsFields = doc
+		}
+		tlsFields["cert_file"], tlsFields["key_file"] = c.CertFile, c.KeyFile
+	}
 	switch tr {
+	case "ws", "wss":
+		if !validHTTPPath(c.HTTPPath) {
+			return nil, fmt.Errorf("enter a WebSocket path starting with /")
+		}
+		doc["ws_settings"] = map[string]any{"path": c.HTTPPath}
 	case "quantum":
 		mtu, cipher := c.QuantumMTU, c.QuantumCipher
 		if mtu == 0 {
@@ -187,12 +207,6 @@ func Build(name string, c config.DaggerConfig) ([]byte, error) {
 			"separate_conns": true, "probe_ms": 8000, "socket_buf_bytes": 131072}
 		if server {
 			xhttp["mode"] = "auto"
-			if tr == "xhttps" {
-				if !path.IsAbs(c.CertFile) || !path.IsAbs(c.KeyFile) {
-					return nil, fmt.Errorf("enter absolute paths to the XHTTPS certificate and private key")
-				}
-				doc["cert_file"], doc["key_file"] = c.CertFile, c.KeyFile
-			}
 		}
 		doc["xhttp"] = xhttp
 	case "http", "https":
@@ -203,12 +217,6 @@ func Build(name string, c config.DaggerConfig) ([]byte, error) {
 			return nil, fmt.Errorf("enter an HTTP path starting with /")
 		}
 		doc["http_settings"] = map[string]any{"fake_domain": c.HTTPHost, "path": c.HTTPPath}
-		if tr == "https" && server {
-			if !path.IsAbs(c.CertFile) || !path.IsAbs(c.KeyFile) {
-				return nil, fmt.Errorf("enter absolute paths to the HTTPS certificate and private key")
-			}
-			entry["cert_file"], entry["key_file"] = c.CertFile, c.KeyFile
-		}
 	case "tun":
 		if err := setTUN(doc, profile, c, server); err != nil {
 			return nil, err

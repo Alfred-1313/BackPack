@@ -151,7 +151,7 @@ func (p *ctHelperProcess) start(ctx context.Context, name string, job ctDaggerJo
 	if job.CA != "" {
 		roots := x509.NewCertPool()
 		if !roots.AppendCertsFromPEM([]byte(job.CA)) {
-			return errors.New("invalid Dagger HTTPS test certificate")
+			return errors.New("invalid DaggerConnect TLS test certificate")
 		}
 		rootsDir := filepath.Join(p.dir, "trust")
 		if err := os.Mkdir(rootsDir, 0700); err != nil {

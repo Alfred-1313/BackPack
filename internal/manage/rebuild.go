@@ -29,6 +29,15 @@ type PahlaviRebuild struct {
 	Pool     int    `json:"pool"`
 }
 
+type DaggerRebuild struct {
+	HTTPHost       string `json:"httpHost,omitempty"`
+	HTTPPath       string `json:"httpPath,omitempty"`
+	UploadMode     string `json:"uploadMode,omitempty"`
+	CertFile       string `json:"certFile,omitempty"`
+	KeyFile        string `json:"keyFile,omitempty"`
+	ConnectionPool int    `json:"connectionPool,omitempty"`
+}
+
 // RebuildInfo supplies the common fields of the existing tunnel to Add Tunnel.
 type RebuildInfo struct {
 	Name            string              `json:"name"`
@@ -40,6 +49,7 @@ type RebuildInfo struct {
 	Preset          string              `json:"preset,omitempty"`
 	Paqet           *config.PaqetConfig `json:"paqet,omitempty"`
 	Pahlavi         *PahlaviRebuild     `json:"pahlavi,omitempty"`
+	Dagger          *DaggerRebuild      `json:"dagger,omitempty"`
 	UDP2RawSettings *udp2rawSettings    `json:"udp2rawSettings,omitempty"`
 	EZTunnelLanes   int                 `json:"ezTunnelLanes,omitempty"`
 	EZTunnelUDP     bool                `json:"ezTunnelUDP,omitempty"`
@@ -110,10 +120,14 @@ func readRebuild(name string) (RebuildInfo, error) {
 				info.Direction, info.Port = "direct", ""
 			}
 		case cfg.Dagger.Present():
-			if cfg.Dagger.Flavor == "tun" {
+			c := cfg.Dagger
+			if c.Flavor == "tun" {
 				info.Direction, info.Port = "direct", ""
+			} else {
+				info.Dagger = &DaggerRebuild{HTTPHost: c.HTTPHost, HTTPPath: c.HTTPPath, UploadMode: c.UploadMode,
+					CertFile: c.CertFile, KeyFile: c.KeyFile, ConnectionPool: c.ConnectionPool}
 			}
-			if cfg.Dagger.Flavor == "quantum-gaming" {
+			if c.Flavor == "quantum-gaming" {
 				info.Transport = "dagger-quantum"
 			}
 		case cfg.L3.Enabled():

@@ -51,18 +51,20 @@ export function transportDisplay(id, label) {
   if (id === 'matrix-reverse') return { name: 'Matrix', source: 'Tinc · Reverse' };
   const gostName = gostNames.get(id);
   if (gostName) return { name: gostName, source: '' };
-  if (id === 'native-dagger-xhttp') return { name: 'xhttp', source: 'BackPack' };
+  const nativeDagger = id?.match(/^native[-/]dagger-(http|https|xhttp)$/);
+  if (nativeDagger) return { name: nativeDagger[1], source: 'BackPack' };
   // Use the original transport name even for results saved by an older panel.
-  const dagger = id?.replace(/^native-/, '').match(/^dagger-(http|https|xhttp|xhttps|quantum-gaming|quantum\+?|nova|dc6|tun(?:-(tcp|udp|icmp|gre|ipip|bip))?)$/);
+  const dagger = id?.match(/^dagger[-/](tcp|ws|wss|http|https|xhttp|xhttps|quantum-gaming|quantum\+?|nova|dc6|tun(?:-(tcp|udp|icmp|gre|ipip|bip))?)$/);
   if (dagger) {
-    const name = dagger[2] ? 'TUN / ' + dagger[2].toUpperCase() : dagger[1] === 'tun' ? 'TUN' : dagger[1];
-    return { name, source: 'Dagger' };
+    const mode = dagger[1];
+    const name = dagger[2] ? 'TUN / ' + dagger[2].toUpperCase() :
+      ['tcp', 'ws', 'wss', 'tun'].includes(mode) ? mode.toUpperCase() : mode;
+    return { name, source: 'DaggerConnect' };
   }
-  if (id?.startsWith('native-dagger-')) return { name: label, source: 'Dagger' };
   if (id?.startsWith('native-')) return { name: label, source: sources.get(id) || 'BackPack' };
   if (id?.startsWith('backhaul-')) return { name: label, source: 'Backhaul' };
   if (id?.startsWith('dagger-')) {
-    return { name: label.replace(/^((?:Reverse|Direct) )?Dagger /, '$1'), source: 'Dagger' };
+    return { name: label.replace(/^((?:Reverse|Direct) )?Dagger /, '$1'), source: 'DaggerConnect' };
   }
   return { name: label, source: id?.startsWith('omni-') ? 'OmniTunnel' : sources.get(id) };
 }

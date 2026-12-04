@@ -44,7 +44,9 @@ func ctTerminalCore(tr string) string {
 	case strings.HasPrefix(tr, ctOmniPrefix):
 		return "OmniTunnel"
 	case strings.HasPrefix(tr, ctDaggerPrefix):
-		return "Dagger"
+		return "DaggerConnect"
+	case strings.HasPrefix(tr, "native-dagger-"):
+		return "BackPack"
 	case ctBackhaulTransport(tr):
 		return "Backhaul"
 	}

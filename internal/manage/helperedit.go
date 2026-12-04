@@ -233,7 +233,7 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 
 	case cfg.Dagger.Present():
 		c := cfg.Dagger
-		s.Family, s.Transport = "Dagger", c.Flavor
+		s.Family, s.Transport = "DaggerConnect", c.Flavor
 		input("iran_ip", "Iran IPv4", connection, c.IranIP, true)
 		number("port", "Tunnel port", connection, int(c.Port), 1, 65535, true)
 		if c.Role == "server" {
@@ -249,6 +249,8 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 			input("iran_ipv6", "Iran IPv6", connection, c.IranIPv6, true)
 		}
 		switch c.Flavor {
+		case "ws", "wss":
+			input("http_path", "WebSocket path", carrier, c.HTTPPath, true)
 		case "http", "https", "xhttp", "xhttps":
 			input("http_path", "HTTP path", carrier, c.HTTPPath, true)
 			switch c.Flavor {
@@ -257,13 +259,13 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 			default:
 				choice("upload_mode", "Upload mode", carrier, orDefault(c.UploadMode, "auto"), true, "auto", "stream-up", "packet-up")
 			}
-			if c.Role == "server" && daggerconnect.UsesTLSFiles(c.Flavor) {
-				input("cert_file", "TLS certificate file", carrier, c.CertFile, false)
-				input("key_file", "TLS private key file", carrier, c.KeyFile, false)
-			}
 		case "quantum", "quantum-gaming":
 			number("quantum_mtu", "Quantum MTU (bytes)", tune, c.QuantumMTU, 0, 9000, true)
 			choice("quantum_cipher", "Quantum header cipher", carrier, orDefault(c.QuantumCipher, "aes"), true, "aes", "salsa20", "none")
+		}
+		if c.Role == "server" && daggerconnect.UsesTLSFiles(c.Flavor) {
+			input("cert_file", "TLS certificate file", carrier, c.CertFile, false)
+			input("key_file", "TLS private key file", carrier, c.KeyFile, false)
 		}
 		return "dagger", s
 	}
