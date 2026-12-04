@@ -95,7 +95,8 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 		c := cfg.Pengu
 		rules = c.Ports
 		if c.Port != 0 && pengutunnel.Listens(c) {
-			control = ":" + linkPort(c.Port)
+			mode, _ := pengutunnel.Find(c.Mode)
+			binds[helperBind{mode.Network(), ":" + linkPort(pengutunnel.ListenPort(c))}] = true
 		}
 	case cfg.Backhaul.Present():
 		c := cfg.Backhaul

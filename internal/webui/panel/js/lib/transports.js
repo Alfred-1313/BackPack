@@ -37,10 +37,13 @@ export function transportDisplay(id = '', label = id) {
   if (id === 'ctunnel-game-kcp' || id === 'ctunnel/game-kcp') return { name: 'Gaming KCP', source: 'C-Tunnel' };
   if (id === 'paqet-kcp' || id === 'paqet/kcp') return { name: 'KCP', source: 'Paqet' };
   if (id === 'pahlavi-tcp' || id === 'pahlavi/tcp') return { name: 'TCP', source: 'Pahlavi' };
-  const pengu = id?.match(/^pengu(?:[-/])(?:(?:direct|reverse)-)?(tcpfwd|tls|xhttp|xhttps|num[123]|icmp|ipip|ospf|gre|ah|esp)$/);
+  const pengu = id?.match(/^pengu(?:[-/])(?:(?:direct|reverse)-)?(tcpfwd|tls|ws|wss|xhttp|xhttps|tcp|udp|tcp-dualway|udp-dualway|dns|ssh|num[123]|icmp|ipip|ospf|gre|ah|esp)$/);
   if (pengu) {
     const mode = pengu[1];
-    const name = mode === 'tcpfwd' ? 'tcpfwd' : mode === 'tls' ? 'TLS' :
+    const name = mode === 'tcpfwd' ? 'tcpfwd' :
+      ['tls', 'ws', 'wss', 'dns', 'ssh'].includes(mode) ? mode.toUpperCase() :
+      ['tcp', 'udp'].includes(mode) ? 'TUN / ' + mode.toUpperCase() :
+      mode.endsWith('-dualway') ? 'TUN / ' + mode.split('-')[0].toUpperCase() + ' · Dualway' :
       mode.startsWith('xhttp') ? mode : mode.startsWith('num') ? 'PGprotocol-' + mode.toUpperCase() : 'TUN / IPX ' + mode.toUpperCase();
     return { name, source: 'PenguTunnel' };
   }

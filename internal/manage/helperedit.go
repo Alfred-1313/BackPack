@@ -142,7 +142,12 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 		}
 		if !mode.IPX {
 			number("port", "Tunnel port", connection, int(c.Port), 1, 65535, true)
-			number("pool", "Parallel connections", tune, c.Pool, 1, 32, true)
+			if mode.Dualway {
+				number("iran_port", "Iran listener port", connection, int(c.IranPort), 1, 65535, true)
+			}
+			if !mode.OneLane {
+				number("pool", "Parallel connections", tune, c.Pool, 1, 32, true)
+			}
 		}
 		number("health_port", "Health check port", tune, int(c.HealthPort), 1, 65535, true)
 		choice("preset", "Performance preset", connection, c.Preset, true, "balance", "turbo", "aggressive")
@@ -159,11 +164,11 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 		if c.Mode == "tcpfwd" {
 			choice("header", "TCP carrier header", carrier, c.Header, true, "", "PGprotocol-NUM1", "PGprotocol-NUM2", "PGprotocol-NUM3")
 		}
-		if c.Mode == "tls" || c.Mode == "xhttps" {
+		if c.Mode == "tls" || c.Mode == "xhttps" || c.Mode == "wss" {
 			input("tls_name", "TLS server name", carrier, c.TLSName, true)
 		}
-		if c.Mode == "xhttp" || c.Mode == "xhttps" {
-			input("http_path", "HTTP POST path", carrier, c.HTTPPath, true)
+		if c.Mode == "xhttp" || c.Mode == "xhttps" || c.Mode == "ws" || c.Mode == "wss" {
+			input("http_path", "HTTP path", carrier, c.HTTPPath, true)
 		}
 		return "pengu", s
 

@@ -1,14 +1,93 @@
 package manage
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/BurntSushi/toml"
+	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/pengutunnel"
 )
+
+func TestPenguRebuildRetainsDualwaySettings(t *testing.T) {
+	file, err := os.CreateTemp(app.ConfigDir, "pengu-rebuild-*.toml")
+	if err != nil {
+		t.Skip("configuration fixture directory is unavailable")
+	}
+	t.Cleanup(func() { os.Remove(file.Name()) })
+	name := strings.TrimSuffix(filepath.Base(file.Name()), ".toml")
+	form := PenguForm{Name: name, Transport: "tcp-dualway", Direction: "direct", Family: "ipv4",
+		IranHost: "192.0.2.1", KharejHost: "192.0.2.2", Port: 23301, IranPort: 23302,
+		HealthPort: 23303, IranTunnel: "10.202.12.1/30", KharejTunnel: "10.202.12.2/30",
+		Preset: "aggressive", Pool: 4, MTU: 1320, Workers: 2}
+	cfg, err := penguFromForm(form)
+	if err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := toml.NewEncoder(file).Encode(config.Config{Pengu: cfg}); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadRebuild(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Pengu == nil || got.Pengu.Secret != "" {
+		t.Fatal("expected editable PenguTunnel settings with the token excluded")
+	}
+	edit := *got.Pengu
+	edit.Name, edit.Secret = name, cfg.Key
+	rebuilt, err := penguFromForm(edit)
+	if err != nil || !reflect.DeepEqual(rebuilt, cfg) {
+		t.Fatalf("rebuilding lost PenguTunnel settings: %v", err)
+	}
+}
+
+func TestPenguCatalogCoversInstallerTransports(t *testing.T) {
+	expected := []string{"tcpfwd", "tls", "ws", "wss", "xhttp", "xhttps", "tcp", "udp",
+		"tcp-dualway", "udp-dualway", "dns", "ssh", "num1", "num2", "num3",
+		"icmp", "ipip", "ospf", "gre", "ah", "esp"}
+	var got []string
+	for _, mode := range pengutunnel.Options() {
+		got = append(got, mode.ID)
+	}
+	slices.Sort(expected)
+	slices.Sort(got)
+	if !slices.Equal(got, expected) {
+		t.Fatalf("PenguTunnel installer modes differ: got %v, want %v", got, expected)
+	}
+	if count := len(ctPenguCases()); count != 34 {
+		t.Fatalf("Connection Test has %d cases, want 21 Direct and 13 Reverse", count)
+	}
+}
+
+func TestPenguDualwayKeepsTheLocalUDPListener(t *testing.T) {
+	for _, side := range []string{"iran", "kharej"} {
+		cfg := config.Config{Pengu: config.PenguConfig{Mode: "udp-dualway", Direction: "direct", Side: side,
+			Port: 23301, IranPort: 23302}}
+		binds, err := helperBinds(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := ":23302"
+		if side == "kharej" {
+			want = ":23301"
+		}
+		if !binds[helperBind{"udp", want}] || len(binds) != 1 {
+			t.Fatalf("%s listener reservations = %v", side, binds)
+		}
+	}
+}
 
 func TestPenguSetupAndConnectionTestUseTheSameModes(t *testing.T) {
 	for _, row := range ctPenguCases() {
@@ -23,6 +102,9 @@ func TestPenguSetupAndConnectionTestUseTheSameModes(t *testing.T) {
 			if !mode.IPX {
 				form.Port = 26881
 			}
+			if mode.Dualway {
+				form.IranPort = 26882
+			}
 			if mode.TUN {
 				form.IranTunnel, form.KharejTunnel = "10.202.12.1/30", "10.202.12.2/30"
 			}
@@ -34,10 +116,10 @@ func TestPenguSetupAndConnectionTestUseTheSameModes(t *testing.T) {
 				form.Header = "PGprotocol-NUM2"
 				form.Window = 16
 			}
-			if mode.ID == "xhttp" || mode.ID == "xhttps" {
+			if mode.ID == "xhttp" || mode.ID == "xhttps" || mode.ID == "ws" || mode.ID == "wss" {
 				form.HTTPPath = "/tunnel/forward"
 			}
-			if mode.ID == "tls" || mode.ID == "xhttps" {
+			if mode.ID == "tls" || mode.ID == "xhttps" || mode.ID == "wss" {
 				form.TLSName = "tunnel.example.net"
 			}
 			iran, err := penguFromForm(form)
@@ -78,8 +160,12 @@ func TestPenguSetupAndConnectionTestUseTheSameModes(t *testing.T) {
 				if tr["type"] != mode.Carrier {
 					t.Fatalf("carrier = %q, expected %q", tr["type"], mode.Carrier)
 				}
-				if form.HTTPPath != "" && tr["xhttp_path"] != form.HTTPPath {
-					t.Fatalf("HTTP path = %q, expected %q", tr["xhttp_path"], form.HTTPPath)
+				pathField := "xhttp_path"
+				if mode.ID == "ws" || mode.ID == "wss" {
+					pathField = "ws_path"
+				}
+				if form.HTTPPath != "" && tr[pathField] != form.HTTPPath {
+					t.Fatalf("HTTP path = %q, expected %q", tr[pathField], form.HTTPPath)
 				}
 				if form.TLSName != "" && !c.listens && tr["sni"] != form.TLSName {
 					t.Fatalf("TLS name = %q, expected %q", tr["sni"], form.TLSName)
@@ -90,6 +176,15 @@ func TestPenguSetupAndConnectionTestUseTheSameModes(t *testing.T) {
 				if mode.IPX {
 					if _, found := tr["listen"]; found || doc["ipx"]["profile"] != mode.ID {
 						t.Fatal("IPX must use the selected raw profile")
+					}
+				} else if mode.Dualway {
+					listen, remote := form.IranPort, form.Port
+					if c.client {
+						listen, remote = form.Port, form.IranPort
+					}
+					if tr["mode"] != "dualway" || tr["listen"] != "0.0.0.0:"+strconv.Itoa(int(listen)) ||
+						!strings.HasSuffix(tr["remote"].(string), ":"+strconv.Itoa(int(remote))) {
+						t.Fatalf("incorrect dualway port pairing: %v", tr)
 					}
 				} else if c.listens {
 					if tr["listen"] != "0.0.0.0:"+strconv.Itoa(int(form.Port)) {

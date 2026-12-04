@@ -60,6 +60,7 @@ type RebuildInfo struct {
 	Pahlavi         *PahlaviRebuild     `json:"pahlavi,omitempty"`
 	Backhaul        *BackhaulRebuild    `json:"backhaul,omitempty"`
 	Dagger          *DaggerRebuild      `json:"dagger,omitempty"`
+	Pengu           *PenguForm          `json:"pengu,omitempty"`
 	UDP2RawSettings *udp2rawSettings    `json:"udp2rawSettings,omitempty"`
 	EZTunnelLanes   int                 `json:"ezTunnelLanes,omitempty"`
 	EZTunnelUDP     bool                `json:"ezTunnelUDP,omitempty"`
@@ -123,7 +124,16 @@ func readRebuild(name string) (RebuildInfo, error) {
 			info.Direction = cfg.Matrix.Direction
 			info.Transport = "matrix-" + info.Direction
 		case cfg.Pengu.Present():
-			info.Direction, info.Preset = cfg.Pengu.Direction, cfg.Pengu.Preset
+			c := cfg.Pengu
+			info.Direction, info.Preset = c.Direction, c.Preset
+			info.Pengu = &PenguForm{
+				Transport: c.Mode, Direction: c.Direction, Family: c.Family,
+				IranHost: c.IranHost, KharejHost: c.KharejHost, IranTunnel: c.IranTunnel, KharejTunnel: c.KharejTunnel,
+				Port: c.Port, IranPort: c.IranPort, HealthPort: c.HealthPort, Preset: c.Preset,
+				Cipher: c.Cipher, TLSName: c.TLSName, HTTPPath: c.HTTPPath, Header: c.Header,
+				Pool: c.Pool, Workers: c.Workers, MTU: c.MTU, Window: c.Window,
+				ICMPType: c.ICMPType, ICMPCode: c.ICMPCode,
+			}
 		case cfg.Backhaul.Present():
 			c := cfg.Backhaul
 			info.Preset = c.Preset

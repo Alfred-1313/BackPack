@@ -92,10 +92,11 @@ export function addView(ctx, replaceName = '') {
           ...item, dagger: true, mode: item.value, value: 'dagger-' + item.value, port: item.value !== 'tun',
         }]);
       const penguEntries = direction => penguChoices
-        .filter(item => !item.ipx || direction === 'direct')
+        .filter(item => !(item.ipx || item.dualway) || direction === 'direct')
         .map(item => {
           const value = 'pengu-' + item.id;
           return [value, { ...item, value, mode: item.id, pengu: true, port: !item.ipx,
+            network: ['udp', 'dns', 'udp-dualway'].includes(item.id) ? 'UDP' : 'TCP',
             forward: true, needsRoot: item.tun, setupFamilies: item.ipx ? ['ipv4'] : ['ipv4', 'ipv6'] }];
         });
       const matrixEntry = direction => {
@@ -1745,7 +1746,7 @@ export function addView(ctx, replaceName = '') {
           if (setup) {
             const direct = chosen.direction === 'direct';
             const port = direct ? directPort : reversePort;
-            const protocol = setup.ctunnel ? 'UDP' : 'TCP';
+            const protocol = setup.network || (setup.ctunnel ? 'UDP' : 'TCP');
             const portHint = port.closest('.f3').querySelector('.hint');
             if (portHint) portHint.textContent = direct
               ? `Kharej listens on this ${protocol} port.` : `This server listens on this ${protocol} port.`;
@@ -2033,6 +2034,22 @@ export function addView(ctx, replaceName = '') {
         const only = id => mode => mode.id === id;
         const peer = add(grid, 'kharejHost', 'Kharej server address', { placeholder: 'IP or hostname', required: true },
           () => chosen.direction === 'direct', 'Used by Direct and IPX to reach the other endpoint.');
+        const iranPort = add(grid, 'iranPort', 'Iran listener port', { type: 'number', min: 1, max: 65535, required: true },
+          mode => mode.dualway, 'Dualway listens on both servers. Tunnel port above is the Kharej listener.');
+        const randomPort = el('button', { type: 'button', class: 'mini3', text: 'Random' });
+        const portButtons = el('div', { class: 'btns' }, randomPort);
+        iranPort.after(portButtons);
+        randomPort.addEventListener('click', async () => {
+          randomPort.disabled = true;
+          try {
+            const suggestion = await api.tunnelSuggest();
+            if (suggestion.port) {
+              iranPort.value = String(suggestion.port);
+              iranPort.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          } catch (e) { oops(e); }
+          finally { randomPort.disabled = false; }
+        });
         const key = add(grid, 'secret', 'Security token', { placeholder: 'Automatically generated', autocomplete: 'off', maxlength: 44 });
         const random = el('button', { type: 'button', class: 'mini3', text: 'Random' });
         const withButton = el('div', { class: 'withb' });
@@ -2044,10 +2061,10 @@ export function addView(ctx, replaceName = '') {
         add(grid, 'iranTunnel', 'Iran tunnel IPv4/CIDR', { placeholder: 'Automatically assigned' }, mode => mode.tun);
         add(grid, 'kharejTunnel', 'Kharej tunnel IPv4/CIDR', { placeholder: 'Automatically assigned' }, mode => mode.tun,
           'Leave both blank to have BackPack allocate a private subnet.');
-        add(grid, 'httpPath', 'HTTP POST path', { placeholder: '/xhttp', maxlength: 256 },
-          mode => mode.id === 'xhttp' || mode.id === 'xhttps');
+        add(grid, 'httpPath', 'HTTP path', { placeholder: '/xhttp', maxlength: 256 },
+          mode => ['xhttp', 'xhttps', 'ws', 'wss'].includes(mode.id));
         add(grid, 'tlsName', 'TLS server name', { placeholder: 'Use the core default' },
-          mode => mode.id === 'tls' || mode.id === 'xhttps');
+          mode => ['tls', 'xhttps', 'wss'].includes(mode.id));
         add(fine, 'iranHost', 'Iran IP or hostname', { placeholder: 'Automatically detected' });
         add(fine, 'healthPort', 'Health check port', num(1, 65535));
         add(fine, 'workers', 'Worker CPU limit', num(0, 64, '0 = automatic'));
@@ -2070,6 +2087,19 @@ export function addView(ctx, replaceName = '') {
         settings.style.display = optional.style.display = '';
         peer.placeholder = mode.ipx ? 'Kharej public IPv4' : 'IP or hostname';
         for (const { row, when } of rows.values()) row.hidden = !!when && !when(mode);
+        if (!mode.ipx) {
+          const port = chosen.direction === 'direct' ? directPort : reversePort;
+          const protocol = mode.network;
+          port.placeholder = mode.id === 'dns' ? '53' : mode.id === 'ssh' ? '2020' : '1–65535';
+          const hint = port.closest('.f3').querySelector('.hint');
+          if (hint) hint.textContent = chosen.direction === 'direct'
+            ? `Kharej listens on this ${protocol} port.`
+            : `This server listens on this ${protocol} port.`;
+        }
+        const route = rows.get('httpPath');
+        const websocket = mode.id === 'ws' || mode.id === 'wss';
+        route.row.querySelector('label').textContent = websocket ? 'WebSocket path' : 'HTTP POST path';
+        route.input.placeholder = websocket ? '/ws' : '/xhttp';
       }
 
       function paintAddressFamily() {
@@ -2423,6 +2453,20 @@ export function addView(ctx, replaceName = '') {
             else if (input) input.value = value;
           }
         }
+        if (replacement.pengu && penguSetup()) {
+          const c = replacement.pengu;
+          preferredFamily = c.family || 'ipv4';
+          paintAddressFamily();
+          for (const [key, { input }] of penguFields.rows) {
+            if (c[key] !== null && c[key] !== undefined) input.value = String(c[key]);
+          }
+          const mode = penguSetup();
+          setupChoices.set(mode.value, preset === 'custom' ? 'turbo' : preset || 'turbo');
+          setupGroups.value.input.value = mode.ipx || mode.oneLane ? c.mtu : c.pool;
+          if (setupGroups.mtu && mode.tun && !mode.ipx && !mode.oneLane) setupGroups.mtu.input.value = c.mtu;
+          setupGroups.value.input.dispatchEvent(new Event('input'));
+          paintSetupTuning();
+        }
         if (replacement.pahlavi) {
           setupChoices.set('pahlavi-tcp', preset === 'custom' ? 'turbo' : preset || 'turbo');
           pahlaviSync.value = replacement.pahlavi.syncPort;
@@ -2696,9 +2740,9 @@ export function addView(ctx, replaceName = '') {
               throw new Error('Enter a PenguTunnel port from 1 to 65535.');
             }
             form.port = Number(port);
-            form.pool = tuning?.value;
+            if (!pengu.oneLane) form.pool = tuning?.value;
           }
-          if (pengu.tun) form.mtu = pengu.ipx ? tuning?.value : tuning?.mtu;
+          if (pengu.tun) form.mtu = pengu.ipx || pengu.oneLane ? tuning?.value : tuning?.mtu;
           for (const [name, { row, input }] of penguFields.rows) {
             if (row.hidden) continue;
             if (!input.checkValidity()) throw new Error('Check ' + row.querySelector('label').textContent + '.');

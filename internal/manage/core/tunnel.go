@@ -12,6 +12,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/metrics"
+	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/quota"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/utils/network"
@@ -148,7 +149,11 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 			t.Role, t.Addr = "client", c.IranHost
 		}
 		if c.Port != 0 {
-			t.Addr = net.JoinHostPort(t.Addr, strconv.Itoa(int(c.Port)))
+			port := c.Port
+			if mode, ok := pengutunnel.Find(c.Mode); ok && mode.Dualway && c.Side == "kharej" {
+				port = c.IranPort
+			}
+			t.Addr = net.JoinHostPort(t.Addr, strconv.Itoa(int(port)))
 		}
 	case cfg.Backhaul.Present():
 		c := cfg.Backhaul

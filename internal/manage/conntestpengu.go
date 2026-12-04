@@ -21,14 +21,14 @@ func ctPenguMode(id string) (pengutunnel.Mode, string, bool) {
 	suffix, prefixed := strings.CutPrefix(id, pengutunnel.Prefix)
 	direction, id, _ := strings.Cut(suffix, "-")
 	mode, found := pengutunnel.Find(id)
-	ok := prefixed && found && (direction == "direct" || direction == "reverse" && !mode.IPX)
+	ok := prefixed && found && (direction == "direct" || direction == "reverse" && !mode.IPX && !mode.Dualway)
 	return mode, direction, ok
 }
 
 func ctPenguCases() []*connTestCase {
 	var cases []*connTestCase
 	for _, mode := range pengutunnel.Options() {
-		if !mode.IPX {
+		if !mode.IPX && !mode.Dualway {
 			cases = append(cases, &connTestCase{kind: "reverse", tr: pengutunnel.Prefix + "reverse-" + mode.ID, extra: true})
 		}
 		cases = append(cases, &connTestCase{kind: "direct", tr: pengutunnel.Prefix + "direct-" + mode.ID, extra: true})
@@ -89,10 +89,13 @@ func (s *ConnTestIran) setupPengu(ctx context.Context, c *connTestCase, mode pen
 	if direction == "reverse" {
 		cfg.Port = uint16(ctPickPort(s.helperPorts, true))
 	}
+	if mode.Dualway {
+		cfg.IranPort = uint16(ctPickPort(s.helperPorts, mode.Network() == "tcp"))
+	}
 	// Only the port the carrier listens on and the health port need to be
 	// distinct. Keep the same health port on the far side for status.
 	cfg.HealthPort = uint16(ctPickPort(s.helperPorts, false))
-	for cfg.HealthPort != 0 && cfg.HealthPort == cfg.Port {
+	for cfg.HealthPort != 0 && (cfg.HealthPort == cfg.Port || mode.Dualway && cfg.HealthPort == cfg.IranPort) {
 		cfg.HealthPort = uint16(ctPickPort(s.helperPorts, false))
 	}
 	if !mode.TUN {
@@ -133,7 +136,8 @@ func (s *ConnTestIran) setupPengu(ctx context.Context, c *connTestCase, mode pen
 func (w *ctExtraInstance) joinPengu(ctx context.Context, test ConnTestLink, job ctExtraJob, mode pengutunnel.Mode, direction string) error {
 	l, err := DecodeShareLink(job.Token)
 	if err != nil || l.Name != job.Name || l.Tr != pengutunnel.Prefix+mode.ID ||
-		l.Kind != direction || l.From != "iran" || l.HealthPort == 0 || l.HealthPort > 65535 || l.Ports != "" {
+		l.Kind != direction || l.From != "iran" || l.HealthPort == 0 || l.HealthPort > 65535 ||
+		l.TUNPort > 65535 || l.Ports != "" {
 		return errors.New("invalid PenguTunnel test setup link")
 	}
 	iran := test.Host

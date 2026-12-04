@@ -189,12 +189,18 @@ func (a *ctExtraPorts) take(mode string) (int, error) {
 		if p == 0 || p+span > ephemeralDefaultLow {
 			continue
 		}
-		listeners := make([]net.Listener, 0, span)
+		listeners := make([]io.Closer, 0, span)
 		for i := 0; i < span; i++ {
 			if a.reserved[p+i] {
 				break
 			}
-			l, err := net.Listen("tcp", fmt.Sprintf(":%d", p+i))
+			var l io.Closer
+			var err error
+			if pengu, _, ok := ctPenguMode(mode); ok && pengu.Network() == "udp" {
+				l, err = net.ListenPacket("udp", fmt.Sprintf(":%d", p+i))
+			} else {
+				l, err = net.Listen("tcp", fmt.Sprintf(":%d", p+i))
+			}
 			if err != nil {
 				break
 			}

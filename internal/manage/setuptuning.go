@@ -53,7 +53,7 @@ func buildSetupPerformance() map[string]SetupPerformance {
 			p = performance("Parallel connections", 2, 8, 16, 1, 32)
 			p.MTU = true
 		}
-		if mode.IPX {
+		if mode.OneLane || mode.IPX {
 			p = performance("TUN MTU (bytes)", 1280, 1380, 1400, 576, 1500)
 		}
 		m[pengutunnel.Prefix+mode.ID] = p

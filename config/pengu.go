@@ -16,6 +16,8 @@ type PenguConfig struct {
 	Family string `toml:"family"`
 	// Port is the carrier listener port for stream transports.
 	Port uint16 `toml:"port"`
+	// IranPort is the Iran listener port when both ends use dualway carriers.
+	IranPort uint16 `toml:"iran_port,omitempty"`
 	// HealthPort is the health port shared by both ends.
 	HealthPort uint16 `toml:"health_port"`
 	// Key is the shared 32-byte base64 tunnel secret.
@@ -42,7 +44,7 @@ type PenguConfig struct {
 	Header string `toml:"header"`
 	// TLSName is the server name used when dialing a TLS transport.
 	TLSName string `toml:"tls_name"`
-	// HTTPPath is the shared POST path for xhttp and xhttps.
+	// HTTPPath is the shared route for xhttp, xhttps, ws and wss.
 	HTTPPath string `toml:"http_path"`
 	// ICMPType selects the type used for the ICMP profile.
 	ICMPType *int `toml:"icmp_type"`

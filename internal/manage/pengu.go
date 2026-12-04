@@ -26,6 +26,7 @@ type PenguForm struct {
 	IranTunnel   string `json:"iranTunnel"`
 	KharejTunnel string `json:"kharejTunnel"`
 	Port         uint16 `json:"port"`
+	IranPort     uint16 `json:"iranPort"`
 	HealthPort   uint16 `json:"healthPort"`
 	Secret       string `json:"secret"`
 	Ports        string `json:"ports"`
@@ -57,7 +58,7 @@ func penguDefaults(c *config.PenguConfig, mode pengutunnel.Mode) {
 		if mode.TUN {
 			c.Pool = 8
 		}
-		if mode.IPX {
+		if mode.IPX || mode.OneLane {
 			c.Pool = 1
 		}
 	}
@@ -74,7 +75,7 @@ func penguFromForm(f PenguForm) (config.PenguConfig, error) {
 	c := config.PenguConfig{
 		Mode: f.Transport, Direction: f.Direction, Side: "iran", Family: f.Family,
 		IranHost: strings.Trim(strings.TrimSpace(f.IranHost), "[]"), KharejHost: strings.Trim(strings.TrimSpace(f.KharejHost), "[]"),
-		Port: f.Port, HealthPort: f.HealthPort, Key: strings.TrimSpace(f.Secret),
+		Port: f.Port, IranPort: f.IranPort, HealthPort: f.HealthPort, Key: strings.TrimSpace(f.Secret),
 		IranTunnel: strings.TrimSpace(f.IranTunnel), KharejTunnel: strings.TrimSpace(f.KharejTunnel),
 		Preset: f.Preset, Pool: f.Pool, Workers: f.Workers, MTU: f.MTU, Window: f.Window,
 		Cipher: f.Cipher, TLSName: strings.TrimSpace(f.TLSName), Header: f.Header,
@@ -83,9 +84,9 @@ func penguFromForm(f PenguForm) (config.PenguConfig, error) {
 	}
 	penguDefaults(&c, mode)
 	if value, err := setupTuningValue(pengutunnel.Prefix+c.Mode, SetupTuning{Preset: c.Preset}); err == nil {
-		if mode.IPX && f.MTU == 0 {
+		if (mode.IPX || mode.OneLane) && f.MTU == 0 {
 			c.MTU = value
-		} else if !mode.IPX && f.Pool == 0 {
+		} else if !mode.IPX && !mode.OneLane && f.Pool == 0 {
 			c.Pool = value
 		}
 	}
@@ -115,7 +116,7 @@ func penguFromForm(f PenguForm) (config.PenguConfig, error) {
 		}
 	}
 	if c.HealthPort == 0 {
-		c.HealthPort = uint16(ctPickPort(map[int]bool{int(c.Port): true}, false))
+		c.HealthPort = uint16(ctPickPort(map[int]bool{int(c.Port): true, int(c.IranPort): true}, false))
 	}
 	if mode.TUN && c.IranTunnel == "" && c.KharejTunnel == "" {
 		pair := config.BackhaulConfig{Token: c.Key}
@@ -181,6 +182,7 @@ func penguShare(name string, c config.PenguConfig) ShareLink {
 		Preset: c.Preset, TunnelLanes: c.Pool, MTU: c.MTU, HelperSNI: c.TLSName, HelperPath: c.HTTPPath,
 		PenguFamily: c.Family, PenguCipher: c.Cipher, PenguHeader: c.Header, PenguWorkers: c.Workers,
 		PenguWindow: c.Window, PenguICMPCode: c.ICMPCode,
+		TUNPort: uint32(c.IranPort),
 	}
 	if c.ICMPType != nil {
 		l.PenguICMPType = *c.ICMPType + 1
@@ -195,6 +197,7 @@ func penguPeer(l ShareLink, mode string, port uint16) config.PenguConfig {
 		Preset: l.Preset, Pool: l.TunnelLanes, MTU: l.MTU, TLSName: l.HelperSNI, HTTPPath: l.HelperPath,
 		Cipher: l.PenguCipher, Header: l.PenguHeader, Workers: l.PenguWorkers,
 		Window: l.PenguWindow, ICMPCode: l.PenguICMPCode,
+		IranPort: uint16(l.TUNPort),
 	}
 	if l.PenguICMPType != 0 {
 		v := l.PenguICMPType - 1
@@ -209,8 +212,12 @@ func applyPenguPeer(ctx context.Context, name string, c config.PenguConfig) (Lin
 	}
 	mode, _ := pengutunnel.Find(c.Mode)
 	out := LinkApplied{Name: name, Kind: c.Direction, Transport: mode.Label, StatusUnavailable: true}
-	if !mode.IPX && !pengutunnel.Listens(c) {
-		out.Dials = net.JoinHostPort(c.IranHost, strconv.Itoa(int(c.Port)))
+	if !mode.IPX && (!pengutunnel.Listens(c) || mode.Dualway) {
+		port := c.Port
+		if mode.Dualway {
+			port = c.IranPort
+		}
+		out.Dials = net.JoinHostPort(c.IranHost, strconv.Itoa(int(port)))
 	}
 	if mode.TUN {
 		local, _ := netip.ParsePrefix(c.KharejTunnel)

@@ -26,13 +26,23 @@ type Mode struct {
 	Carrier string `json:"-"`
 	IPX     bool   `json:"ipx"`
 	TUN     bool   `json:"tun"`
+	OneLane bool   `json:"oneLane,omitempty"`
+	Dualway bool   `json:"dualway,omitempty"`
 }
 
 var modes = []Mode{
 	{ID: "tcpfwd", Label: "tcpfwd", Carrier: "tcpfwd"},
 	{ID: "tls", Label: "TLS", Carrier: "tls"},
+	{ID: "ws", Label: "WS", Carrier: "ws"},
+	{ID: "wss", Label: "WSS", Carrier: "wss"},
 	{ID: "xhttp", Label: "xhttp", Carrier: "xhttp"},
 	{ID: "xhttps", Label: "xhttps", Carrier: "xhttps"},
+	{ID: "tcp", Label: "TUN / TCP", Carrier: "tcp", TUN: true},
+	{ID: "udp", Label: "TUN / UDP", Carrier: "udp", TUN: true},
+	{ID: "tcp-dualway", Label: "TUN / TCP · Dualway", Carrier: "tcp", TUN: true, Dualway: true},
+	{ID: "udp-dualway", Label: "TUN / UDP · Dualway", Carrier: "udp", TUN: true, Dualway: true},
+	{ID: "dns", Label: "DNS", Carrier: "dns", TUN: true, OneLane: true},
+	{ID: "ssh", Label: "SSH", Carrier: "ssh", TUN: true, OneLane: true},
 	{ID: "num1", Label: "PGprotocol-NUM1", Carrier: "PGprotocol-NUM1", TUN: true},
 	{ID: "num2", Label: "PGprotocol-NUM2", Carrier: "PGprotocol-NUM2", TUN: true},
 	{ID: "num3", Label: "PGprotocol-NUM3", Carrier: "PGprotocol-NUM3", TUN: true},
@@ -57,7 +67,24 @@ func Find(id string) (Mode, bool) {
 
 // Listens determines the listener for transports with a stream port.
 func Listens(c config.PenguConfig) bool {
+	if mode, ok := Find(c.Mode); ok && mode.Dualway {
+		return true
+	}
 	return (c.Direction == "reverse") == (c.Side == "iran")
+}
+
+func ListenPort(c config.PenguConfig) uint16 {
+	if mode, ok := Find(c.Mode); ok && mode.Dualway && c.Side == "iran" {
+		return c.IranPort
+	}
+	return c.Port
+}
+
+func (m Mode) Network() string {
+	if m.Carrier == "udp" || m.Carrier == "dns" {
+		return "udp"
+	}
+	return "tcp"
 }
 
 func DeviceName(name string) string {
@@ -142,9 +169,16 @@ func Validate(c config.PenguConfig) error {
 	} else if c.Port == 0 {
 		return errors.New("enter a PenguTunnel listener port")
 	}
+	if mode.Dualway && (c.Direction != "direct" || c.IranPort == 0) || !mode.Dualway && c.IranPort != 0 {
+		return errors.New("PenguTunnel Dualway needs Direct setup and a listener port for each server")
+	}
 	if c.HealthPort == 0 || !mode.IPX && c.HealthPort == c.Port ||
+		mode.Dualway && c.HealthPort == c.IranPort ||
 		c.Pool < 1 || c.Pool > 32 || c.Workers < 0 || c.Workers > 64 || c.Window < 0 || c.Window > 256 {
 		return errors.New("invalid PenguTunnel health port or performance settings")
+	}
+	if mode.OneLane && c.Pool != 1 {
+		return errors.New("this PenguTunnel transport uses one connection")
 	}
 	if mode.TUN {
 		near, nearErr := netip.ParsePrefix(c.IranTunnel)
@@ -163,11 +197,11 @@ func Validate(c config.PenguConfig) error {
 		!slices.Contains([]string{"PGprotocol-NUM1", "PGprotocol-NUM2", "PGprotocol-NUM3"}, c.Header)) {
 		return errors.New("invalid tcpfwd carrier header")
 	}
-	if c.TLSName != "" && (c.Mode != "tls" && c.Mode != "xhttps" || !hostname.MatchString(c.TLSName)) {
+	if c.TLSName != "" && (c.Mode != "tls" && c.Mode != "xhttps" && c.Mode != "wss" || !hostname.MatchString(c.TLSName)) {
 		return errors.New("enter a hostname for the PenguTunnel TLS server name")
 	}
-	if c.HTTPPath != "" && (c.Mode != "xhttp" && c.Mode != "xhttps" || !httpPath.MatchString(c.HTTPPath)) {
-		return errors.New("enter a PenguTunnel HTTP path such as /xhttp without a query or fragment")
+	if c.HTTPPath != "" && (c.Mode != "xhttp" && c.Mode != "xhttps" && c.Mode != "ws" && c.Mode != "wss" || !httpPath.MatchString(c.HTTPPath)) {
+		return errors.New("enter a PenguTunnel path starting with / and without a query or fragment")
 	}
 	if c.ICMPType != nil && (c.Mode != "icmp" || *c.ICMPType < 0 || *c.ICMPType > 255) ||
 		c.ICMPCode < 0 || c.ICMPCode > 255 || c.Mode != "icmp" && c.ICMPCode != 0 {
@@ -193,11 +227,20 @@ func Build(name string, c config.PenguConfig, iface, license string) ([]byte, er
 			role = "server"
 		}
 	}
+	if mode.Dualway {
+		role = "dualway"
+	}
 	transport := map[string]any{"type": mode.Carrier, "mode": role}
 	if c.Mode == "xhttp" || c.Mode == "xhttps" {
 		transport["xhttp_path"] = c.HTTPPath
 		if c.HTTPPath == "" {
 			transport["xhttp_path"] = DefaultHTTPPath
+		}
+	}
+	if c.Mode == "ws" || c.Mode == "wss" {
+		transport["ws_path"] = c.HTTPPath
+		if c.HTTPPath == "" {
+			transport["ws_path"] = "/ws"
 		}
 	}
 	tun := map[string]any{"health_port": c.HealthPort}
@@ -223,7 +266,7 @@ func Build(name string, c config.PenguConfig, iface, license string) ([]byte, er
 		}
 		doc["ipx"] = ipx
 	} else {
-		port := strconv.Itoa(int(c.Port))
+		port := strconv.Itoa(int(ListenPort(c)))
 		transport["pool_connection"] = c.Pool
 		if Listens(c) {
 			host := "0.0.0.0"
@@ -231,8 +274,13 @@ func Build(name string, c config.PenguConfig, iface, license string) ([]byte, er
 				host = "::"
 			}
 			transport["listen"] = net.JoinHostPort(host, port)
-		} else {
-			transport["remote"] = net.JoinHostPort(peer, port)
+		}
+		if !Listens(c) || mode.Dualway {
+			remotePort := c.Port
+			if mode.Dualway && c.Side == "kharej" {
+				remotePort = c.IranPort
+			}
+			transport["remote"] = net.JoinHostPort(peer, strconv.Itoa(int(remotePort)))
 			if c.TLSName != "" {
 				transport["sni"] = c.TLSName
 			}
