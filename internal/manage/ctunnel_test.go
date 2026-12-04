@@ -1,6 +1,8 @@
 package manage
 
 import (
+	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -45,5 +47,40 @@ func TestCTunnelMTProxyForwardPreservesEngineConfig(t *testing.T) {
 	removed, err := mtProxyForwardBody([]byte(added), tunnel, "22003=22004", true)
 	if err != nil || strings.Contains(removed, "22003=22004") || !strings.Contains(removed, "22001=22002") {
 		t.Fatalf("remove C-Tunnel forward: %v", err)
+	}
+}
+
+func TestCTunnelProfileEditPreservesTheRunningTunnel(t *testing.T) {
+	for _, direction := range []string{"direct", "reverse"} {
+		t.Run(direction, func(t *testing.T) {
+			base := "[ctunnel]\ndirection=\"" + direction + "\"\nmethod=\"wss\"\nport=22000\n" +
+				"iran_host=\"192.0.2.1\"\nkharej_host=\"198.51.100.1\"\nprofile=\"turbo\"\nsni=\"tunnel.example\"\n" +
+				"token=\"" + strings.Repeat("a", 64) + "\"\n"
+			patch := map[string]json.RawMessage{"profile": json.RawMessage(`"hyper"`)}
+			_, before, after, shared, err := prepareHelperEdit("ct-profile", base+"side=\"iran\"\nports=[\"22001=22002\"]\n", patch, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := before.CTunnel
+			want.Profile = "hyper"
+			if !reflect.DeepEqual(after.CTunnel, want) || !reflect.DeepEqual(shared, patch) {
+				t.Fatal("the edit must only change and share the profile")
+			}
+			_, peerBefore, peerAfter, _, err := prepareHelperEdit("ct-peer", base+"side=\"kharej\"\n", shared, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want = peerBefore.CTunnel
+			want.Profile = "hyper"
+			if !reflect.DeepEqual(peerAfter.CTunnel, want) {
+				t.Fatal("the peer edit must preserve the existing peer configuration")
+			}
+			for _, current := range []config.Config{after, peerAfter} {
+				body, err := ctunnelcore.Build("ct-profile", current.CTunnel)
+				if err != nil || !strings.Contains(body, `PROFILE="hyper"`) {
+					t.Fatalf("the core configuration lacks the new profile: %v", err)
+				}
+			}
+		})
 	}
 }

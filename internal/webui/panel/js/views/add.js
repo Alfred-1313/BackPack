@@ -1156,6 +1156,20 @@ export function addView(ctx, replaceName = '') {
 
         const { r, name } = out;
         settle(0, true);
+        if (out.performanceEdit) {
+          if (rows[1]) rows[1].hidden = true;
+          spin?.setAttribute('hidden', '');
+          if (title) title.textContent = r.unchanged ? 'Performance unchanged' : 'Performance saved on Iran';
+          if (sub) sub.textContent = r.node ? `Also saved on ${r.node}.`
+            : r.setup ? 'Run the command on Kharej to apply the same profile there.' : '';
+          if (result) {
+            result.innerHTML = r.setup ? setupLinkHTML({ ...r.setup, update: true }) : '';
+            if (r.setup) bindSetupLink(result);
+          }
+          store.refresh();
+          building = false;
+          return;
+        }
         if (r.pending) {
           const label = rows[0]?.querySelector('.tx6');
           if (label) label.textContent = 'Setup command ready';
@@ -2683,6 +2697,14 @@ export function addView(ctx, replaceName = '') {
        */
       async function createDestination(kind, form, create, response = r => r) {
         if (!replacement) return { r: response(await create(form)), name: form.name };
+        if (kind === 'ctunnel' && currentSetupID() === replacement.transport &&
+            form.direction === replacement.direction && form.port === Number(replacement.port) &&
+            form.ports === (replacement.ports || []).filter(Boolean).join(', ') && !form.secret &&
+            (form.sni || '').toLowerCase() === (replacement.ctunnelSNI || '').toLowerCase() && !mtMode.value) {
+          const r = form.profile === replacement.ctunnelProfile ? { unchanged: true }
+            : await api.tunnelEdit({ name: form.name, helper: { revision: replacement.revision, changes: { profile: form.profile } } });
+          return { r, name: form.name, performanceEdit: true };
+        }
         const result = await api.tunnelRebuild({ name: replacement.name, revision: replacement.revision, kind, form });
         return { r: result.setup.pending ? result.setup : result, name: form.name };
       }

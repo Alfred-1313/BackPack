@@ -16,6 +16,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
@@ -93,6 +94,11 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 	}
 
 	switch {
+	case cfg.CTunnel.Present():
+		c := cfg.CTunnel
+		s.Family, s.Transport = ctunnelcore.Label, ctunnelcore.LabelFor(c.Method)
+		choice("profile", "Performance profile", connection, c.Profile, true, "eco", "turbo", "hyper")
+		return "ctunnel", s
 	case cfg.Paqet.Present():
 		c := cfg.Paqet
 		s.Family, s.Transport = "Paqet", "KCP"
@@ -428,6 +434,8 @@ func applyHelperPreset(table string, settings map[string]any, preset string, cha
 
 func validateHelperEdit(name string, c config.Config) error {
 	switch {
+	case c.CTunnel.Present():
+		return ctunnelcore.Validate(c.CTunnel)
 	case c.Paqet.Present():
 		return paqetcore.Validate(c.Paqet)
 	case c.Pahlavi.Present():

@@ -536,7 +536,30 @@ func fillConfig(info *TunnelInfo, t manage.Tunnel) {
 	if err != nil {
 		return
 	}
-	if cfg.Backhaul.Native {
+	switch {
+	case cfg.CTunnel.Present():
+		profile := cfg.CTunnel.Profile
+		if profile == "eco" || profile == "hyper" {
+			profile = strings.ToUpper(profile[:1]) + profile[1:]
+		}
+		info.Preset = manage.PresetValueLabel(profile)
+		return
+	case cfg.WatTunnel.Present():
+		info.Preset = manage.PresetValueLabel(cfg.WatTunnel.Profile)
+		return
+	case cfg.EZTunnel.Present():
+		info.Preset = manage.PresetValueLabel(cfg.EZTunnel.Profile)
+		return
+	case cfg.Pahlavi.Present():
+		info.Preset = manage.PresetValueLabel(cfg.Pahlavi.Preset)
+		return
+	case cfg.Paqet.Present():
+		info.Preset = manage.PresetValueLabel(cfg.Paqet.Preset)
+		return
+	case cfg.Pengu.Present():
+		info.Preset = manage.PresetValueLabel(cfg.Pengu.Preset)
+		return
+	case cfg.Backhaul.Native:
 		info.Preset = manage.PresetValueLabel(cfg.Backhaul.Preset)
 		if mux := cfg.Backhaul.Mux; mux != nil {
 			info.ProxyProtocol = mux.ProxyProtocol
