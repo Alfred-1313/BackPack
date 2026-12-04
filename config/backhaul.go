@@ -6,7 +6,7 @@ type BackhaulConfig struct {
 	Native bool `toml:"native,omitempty"`
 	// Role selects the Iran server or the Kharej client.
 	Role string `toml:"role"`
-	// Mode selects XTcpMux, XWsMux, TUN over TCP or TUN over IPX.
+	// Mode selects the transport implemented by the chosen engine.
 	Mode string `toml:"mode"`
 	// IranHost is the listener's address, or its local IPv4 address for IPX.
 	IranHost string `toml:"iran_host"`
@@ -16,7 +16,7 @@ type BackhaulConfig struct {
 	Port uint16 `toml:"port,omitempty"`
 	// Token is the shared tunnel secret. IPX uses a base64-encoded 32-byte key.
 	Token string `toml:"token"`
-	// Ports holds optional TCP forwarding rules on Iran.
+	// Ports holds optional forwarding rules on Iran.
 	Ports []string `toml:"ports,omitempty"`
 	// IranTunnel is the IPv4/CIDR address inside the tunnel on Iran.
 	IranTunnel string `toml:"iran_tunnel,omitempty"`
@@ -40,6 +40,15 @@ type BackhaulConfig struct {
 	HTTPPath string `toml:"http_path,omitempty"`
 	// HTTPHost sets the host name for a native Dagger HTTP upgrade.
 	HTTPHost string `toml:"http_host,omitempty"`
+	// Edge is an optional dial address for WebSocket transports.
+	Edge string `toml:"edge,omitempty"`
+	// Server certificate and key paths are local to Iran. AnyTLS shares its
+	// server name with Kharej as part of the setup link.
+	CertFile string `toml:"cert_file,omitempty"`
+	KeyFile  string `toml:"key_file,omitempty"`
+	TLSSNI   string `toml:"tls_sni,omitempty"`
+	// AcceptUDP enables UDP forwarding over the Premium TCP transport.
+	AcceptUDP bool `toml:"accept_udp,omitempty"`
 }
 
 func (c BackhaulConfig) Present() bool { return c.Role != "" || c.Mode != "" }

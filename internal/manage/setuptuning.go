@@ -65,11 +65,17 @@ func buildSetupPerformance() map[string]SetupPerformance {
 			p.MTU = true
 		}
 		m["native-"+mode.Value] = p
-		if _, ok := backhaulpremium.Find(mode.Value); ok {
-			m[backhaulpremium.Prefix+mode.Value] = p
-		}
 	}
-	m["backhaul-tun-ipx"] = performance("TUN MTU (bytes)", 1280, 1320, 1400, 576, 1500)
+	for _, mode := range backhaulpremium.Options() {
+		p := performance("Parallel connections", 2, 4, 8, 1, 16)
+		switch mode.Value {
+		case "tun-tcp":
+			p = m["native-tun-tcp"]
+		case "tun-ipx":
+			p = performance("TUN MTU (bytes)", 1280, 1320, 1400, 576, 1500)
+		}
+		m[backhaulpremium.Prefix+mode.Value] = p
+	}
 	for _, mode := range DaggerOptions() {
 		p := performance("Parallel connections", 2, 6, 12, 1, 64)
 		if mode.Value == "tun" {

@@ -38,6 +38,15 @@ type DaggerRebuild struct {
 	ConnectionPool int    `json:"connectionPool,omitempty"`
 }
 
+type BackhaulRebuild struct {
+	Edge           string `json:"edge,omitempty"`
+	CertFile       string `json:"certFile,omitempty"`
+	KeyFile        string `json:"keyFile,omitempty"`
+	TLSSNI         string `json:"tlsSNI,omitempty"`
+	AcceptUDP      bool   `json:"acceptUDP,omitempty"`
+	ConnectionPool int    `json:"connectionPool,omitempty"`
+}
+
 // RebuildInfo supplies the common fields of the existing tunnel to Add Tunnel.
 type RebuildInfo struct {
 	Name            string              `json:"name"`
@@ -49,6 +58,7 @@ type RebuildInfo struct {
 	Preset          string              `json:"preset,omitempty"`
 	Paqet           *config.PaqetConfig `json:"paqet,omitempty"`
 	Pahlavi         *PahlaviRebuild     `json:"pahlavi,omitempty"`
+	Backhaul        *BackhaulRebuild    `json:"backhaul,omitempty"`
 	Dagger          *DaggerRebuild      `json:"dagger,omitempty"`
 	UDP2RawSettings *udp2rawSettings    `json:"udp2rawSettings,omitempty"`
 	EZTunnelLanes   int                 `json:"ezTunnelLanes,omitempty"`
@@ -115,9 +125,13 @@ func readRebuild(name string) (RebuildInfo, error) {
 		case cfg.Pengu.Present():
 			info.Direction, info.Preset = cfg.Pengu.Direction, cfg.Pengu.Preset
 		case cfg.Backhaul.Present():
-			info.Preset = cfg.Backhaul.Preset
-			if cfg.Backhaul.Mode == "tun-ipx" {
+			c := cfg.Backhaul
+			info.Preset = c.Preset
+			if c.Mode == "tun-ipx" {
 				info.Direction, info.Port = "direct", ""
+			} else if !c.Native && c.Mode != "tun-tcp" {
+				info.Backhaul = &BackhaulRebuild{Edge: c.Edge, CertFile: c.CertFile, KeyFile: c.KeyFile,
+					TLSSNI: c.TLSSNI, AcceptUDP: c.AcceptUDP, ConnectionPool: c.Lanes}
 			}
 		case cfg.Dagger.Present():
 			c := cfg.Dagger

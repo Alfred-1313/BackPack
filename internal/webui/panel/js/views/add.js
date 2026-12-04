@@ -314,7 +314,7 @@ export function addView(ctx, replaceName = '') {
       const setupChoices = new Map();
       let paqetFields;
       let cTunnelSecret, cTunnelProfile, cTunnelSecretRow, cTunnelPerformance, udp2rawFields, ezTunnelFields;
-      let setupGroups, lastSetupProfile, daggerFields, penguFields, pahlaviGroup, pahlaviSync, pahlaviAuto;
+      let setupGroups, lastSetupProfile, daggerFields, backhaulFields, penguFields, pahlaviGroup, pahlaviSync, pahlaviAuto;
       const addressChoice = el('select', { id: 'setupAddressFamily' }, [
         el('option', { value: 'ipv4', text: 'IPv4', selected: true }),
         el('option', { value: 'ipv6', text: 'IPv6' }),
@@ -939,6 +939,7 @@ export function addView(ctx, replaceName = '') {
         });
         paintSetupTuning();
         paintDaggerFields();
+        paintBackhaulFields();
         paintPenguFields();
         paintAddressFamily();
         if (automaticDirect()) {
@@ -1892,6 +1893,38 @@ export function addView(ctx, replaceName = '') {
         };
       }
 
+      function addBackhaulFields(details, optional) {
+        const field = (key, label, attrs = {}) => {
+          const id = 'backhaul-' + key;
+          const input = el('input', { id, type: 'text', autocomplete: 'off', ...attrs });
+          return { input, row: el('div', { class: 'f3' }, el('label', { for: id, text: label }), input) };
+        };
+        const certFile = field('certFile', 'TLS certificate path on Iran', { required: true, pattern: '/.*', placeholder: '/etc/ssl/certs/tunnel.pem' });
+        const keyFile = field('keyFile', 'TLS private key path on Iran', { required: true, pattern: '/.*', placeholder: '/etc/ssl/private/tunnel.key' });
+        const tlsSNI = field('tlsSNI', 'TLS server name', { placeholder: 'Use the Iran address', maxlength: 253 });
+        const edge = field('edge', 'WebSocket edge address', { placeholder: 'Optional', maxlength: 253 });
+        const tcp = tuningSwitch('Carry UDP over TCP', 'Allows UDP port forwarding through this Backhaul TCP tunnel.');
+        const group = el('div', { class: 'grp3', hidden: true }, [
+          el('div', { class: 'gl3', text: 'Backhaul settings' }),
+          el('div', { class: 'fgrid' }, certFile.row, keyFile.row, tlsSNI.row, edge.row),
+        ]);
+        details.append(group);
+        optional.append(tcp.row);
+        return { group, certFile, keyFile, tlsSNI, edge, tcp };
+      }
+
+      function paintBackhaulFields() {
+        if (!backhaulFields) return;
+        const mode = reverseSetup();
+        const { group, certFile, keyFile, tlsSNI, edge, tcp } = backhaulFields;
+        group.hidden = !mode?.tls && !mode?.websocket;
+        group.style.display = '';
+        certFile.row.hidden = keyFile.row.hidden = !mode?.tls;
+        tlsSNI.row.hidden = mode?.value !== 'backhaul-anytls';
+        edge.row.hidden = !mode?.websocket;
+        tcp.row.hidden = mode?.value !== 'backhaul-tcp';
+      }
+
       function addDaggerFields(details) {
         const reverse = details.querySelector('#atok').closest('.grp3');
         const group = el('div', { class: 'grp3', hidden: true });
@@ -2128,6 +2161,7 @@ export function addView(ctx, replaceName = '') {
         ]));
         setupGroups = addSetupTuning(details.querySelector('#atok').closest('.fgrid'), perf, opt);
         daggerFields = addDaggerFields(details);
+        backhaulFields = addBackhaulFields(details, opt);
         penguFields = addPenguFields(details, opt);
         paqetFields = addPaqetFields(details, perf);
         cTunnelSecret = el('input', {id: 'ctunnelSecret', type: 'text', pattern: '[0-9A-Fa-f]{64}', maxlength: 64,
@@ -2367,6 +2401,14 @@ export function addView(ctx, replaceName = '') {
             if (field) field.input.value = value;
           }
           if (connectionPool) setupGroups.value.input.value = connectionPool;
+        }
+        if (replacement.backhaul && reverseSetup()?.backhaul) {
+          const { connectionPool, acceptUDP, ...fields } = replacement.backhaul;
+          for (const [key, value] of Object.entries(fields)) {
+            if (backhaulFields[key]) backhaulFields[key].input.value = value;
+          }
+          if (connectionPool) setupGroups.value.input.value = connectionPool;
+          if (acceptUDP && !backhaulFields.tcp.checked()) backhaulFields.tcp.row.querySelector('button').click();
         }
         if (cTunnelSetup()?.ezTunnel) {
           setupChoices.set(currentSetupID(), preset || 'turbo');
@@ -2715,6 +2757,10 @@ export function addView(ctx, replaceName = '') {
           if (!/^\d+$/.test(payload.tunnelPort || '') || Number(payload.tunnelPort) < 1 || Number(payload.tunnelPort) > 65535) {
             throw new Error('Enter a tunnel port from 1 to 65535.');
           }
+          const { certFile, keyFile, tlsSNI, edge, tcp } = backhaulFields;
+          if (setup.tls && (!certFile.input.checkValidity() || !keyFile.input.checkValidity())) {
+            throw new Error('Enter absolute paths to the Backhaul TLS certificate and private key.');
+          }
           return createDestination('backhaul', {
             name: payload.name, transport: setup.mode, port: Number(payload.tunnelPort),
             ports: payload.ports || '', secret: payload.token || '', iranHost: payload.iranHost || '',
@@ -2724,6 +2770,11 @@ export function addView(ctx, replaceName = '') {
             healthPort: backhaulTUN() ? Number(backhaulHealthPort.value || 0) : undefined,
             httpPath: daggerRoute() ? setupGroups.httpPath.input.value.trim() : undefined,
             httpHost: daggerUpgrade() ? setupGroups.httpHost.input.value.trim() : undefined,
+            certFile: setup.tls ? certFile.input.value.trim() : undefined,
+            keyFile: setup.tls ? keyFile.input.value.trim() : undefined,
+            tlsSNI: setup.mode === 'anytls' ? tlsSNI.input.value.trim() : undefined,
+            edge: setup.websocket ? edge.input.value.trim() : undefined,
+            acceptUDP: setup.mode === 'tcp' && tcp.checked(),
           }, api.backhaulCreate);
         }
         const routed = setup || directSetup();

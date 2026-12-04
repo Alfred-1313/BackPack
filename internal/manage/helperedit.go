@@ -207,8 +207,23 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 			} else {
 				number("health_port", "Health check port", tune, int(c.HealthPort), 1, 65535, true)
 			}
-		} else if c.Native {
+		} else {
 			number("lanes", "Parallel connections", tune, c.Lanes, 0, 16, true)
+		}
+		if !c.Native {
+			if backhaulpremium.UsesWebSocket(c.Mode) {
+				input("edge", "WebSocket edge address", carrier, c.Edge, true)
+			}
+			if c.Mode == "anytls" {
+				input("tls_sni", "TLS server name", carrier, c.TLSSNI, true)
+			}
+			if c.Role == "server" && backhaulpremium.UsesTLS(c.Mode) {
+				input("cert_file", "TLS certificate path", carrier, c.CertFile, false)
+				input("key_file", "TLS private key path", carrier, c.KeyFile, false)
+			}
+			if c.Role == "server" && c.Mode == "tcp" {
+				add("accept_udp", "Carry UDP over TCP", ports, "checkbox", c.AcceptUDP, false, 0, 0)
+			}
 		}
 		if strings.HasPrefix(c.Mode, "dagger-") {
 			input("http_path", "HTTP path", carrier, c.HTTPPath, true)

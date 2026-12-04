@@ -3,6 +3,7 @@ package manage
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -81,7 +83,7 @@ func ctBackhaulPair(name string) (string, string) {
 	return near + "/30", far + "/30"
 }
 
-func (p *ctHelperProcess) startBackhaul(ctx context.Context, name string, c config.BackhaulConfig) error {
+func (p *ctHelperProcess) startBackhaul(ctx context.Context, name string, c config.BackhaulConfig, ca string) error {
 	validate := nativebackhaul.Validate
 	if !c.Native {
 		if err := backhaulpremium.BinaryStatus(); err != nil {
@@ -114,8 +116,19 @@ func (p *ctHelperProcess) startBackhaul(ctx context.Context, name string, c conf
 	if !c.Native {
 		p.label, p.licenseExitCode = "Backhaul Premium", backhaulpremium.LicenseExitCode
 	}
+	env := []string{"TMPDIR=" + p.dir}
+	if ca != "" {
+		if !x509.NewCertPool().AppendCertsFromPEM([]byte(ca)) {
+			return errors.New("invalid Backhaul TLS test certificate")
+		}
+		trust := filepath.Join(p.dir, "test-ca.pem")
+		if err := os.WriteFile(trust, []byte(ca), 0600); err != nil {
+			return err
+		}
+		env = append(env, "SSL_CERT_FILE="+trust)
+	}
 	var err error
-	p.engine, err = startCTEngine(p.dir, name, doc.String(), "TMPDIR="+p.dir)
+	p.engine, err = startCTEngine(p.dir, name, doc.String(), env...)
 	return err
 }
 
@@ -179,12 +192,22 @@ func (s *ConnTestIran) setupBackhaul(ctx context.Context, c *connTestCase, tr st
 	}
 	process := &ctHelperProcess{dir: dir}
 	c.helper, c.localStarted = process, true
-	if err := process.startBackhaul(ctx, c.name, cfg); err != nil {
+	var ca string
+	if !native && backhaulpremium.UsesTLS(mode) {
+		cfg.CertFile, cfg.KeyFile, ca, err = ctCertificate(dir, c.name, cfg.IranHost)
+		if err != nil {
+			return err
+		}
+		if mode == "anytls" {
+			cfg.TLSSNI = "conntest.backpack.invalid"
+		}
+	}
+	if err := process.startBackhaul(ctx, c.name, cfg, ""); err != nil {
 		return err
 	}
 	c.peerStarted = true
 	_, err = s.coord.extra.exchange(ctx, c.extraWorker, ctExtraJob{
-		Action: "join", Mode: tr, Name: c.name, Token: backhaulPeerToken(c.name, cfg),
+		Action: "join", Mode: tr, Name: c.name, Token: backhaulPeerToken(c.name, cfg, ca),
 	})
 	if err == nil {
 		if exited, detail := process.startupFailure(); exited {
@@ -204,6 +227,7 @@ func (w *ctExtraInstance) joinBackhaul(ctx context.Context, link ConnTestLink, j
 	option, native, ok := ctBackhaulMode(job.Mode)
 	mode := option.Value
 	if !ok || c.Native != native || c.Role != "client" || c.Mode != mode || c.IranHost != link.Host || len(c.Ports) != 0 ||
+		(!native && backhaulpremium.UsesTLS(mode)) != (peer.CA != "") ||
 		mode == "tun-ipx" && (c.Port != 0 || c.IPXProfile != defaultBackhaulIPXProfile) {
 		return errors.New("unexpected Backhaul test configuration")
 	}
@@ -221,7 +245,7 @@ func (w *ctExtraInstance) joinBackhaul(ctx context.Context, link ConnTestLink, j
 		return err
 	}
 	w.name, w.mode, w.helper = job.Name, job.Mode, &ctHelperProcess{dir: dir}
-	if err := w.helper.startBackhaul(ctx, job.Name, c); err != nil {
+	if err := w.helper.startBackhaul(ctx, job.Name, c, peer.CA); err != nil {
 		return err
 	}
 	if !backhaulpremium.IsTUN(mode) {

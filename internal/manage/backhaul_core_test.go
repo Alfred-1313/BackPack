@@ -8,7 +8,7 @@ import (
 )
 
 func TestBackhaulSetupUsesExternalCore(t *testing.T) {
-	for _, mode := range []string{"xtcpmux", "xwsmux", "tun-tcp"} {
+	for _, mode := range []string{"tcp", "tcpmux", "xtcpmux", "ws", "wss", "wsmux", "wssmux", "xwsmux", "anytls", "tun-tcp"} {
 		t.Run(mode, func(t *testing.T) {
 			form := BackhaulForm{
 				Name: "fixture", Mode: mode, IranHost: "192.0.2.21", Port: 25000,
@@ -17,8 +17,17 @@ func TestBackhaulSetupUsesExternalCore(t *testing.T) {
 			}
 			if mode == "tun-tcp" {
 				form.IranTunnel, form.KharejTunnel = "10.200.1.1/30", "10.200.1.2/30"
-			} else {
+			} else if mode == "xtcpmux" || mode == "xwsmux" {
 				form.Mux = &BackhaulMuxForm{HeartbeatSeconds: 12, TimeoutSeconds: 30, ProxyProtocol: true}
+			}
+			if backhaulpremium.UsesTLS(mode) {
+				form.CertFile, form.KeyFile = "/local/tunnel.pem", "/local/tunnel.key"
+			}
+			if mode == "anytls" {
+				form.TLSSNI = "backhaul.example.net"
+			}
+			if backhaulpremium.UsesWebSocket(mode) {
+				form.Edge = "edge.example.net"
 			}
 			cfg, err := backhaulReverseConfig(form)
 			if err != nil {
@@ -27,6 +36,14 @@ func TestBackhaulSetupUsesExternalCore(t *testing.T) {
 			link := backhaulShare(form.Name, cfg)
 			if cfg.Native || link.Tr != "backhaul-"+mode || link.Kind != "reverse" {
 				t.Fatalf("%s resolved to %s", mode, link.Tr)
+			}
+			raw, err := link.Encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := DecodeShareLink(raw)
+			if err != nil || decoded.HelperSNI != form.TLSSNI || decoded.Edge != form.Edge || decoded.Ports != "" {
+				t.Fatalf("the Setup link lost peer settings: %v", err)
 			}
 			server, err := backhaulpremium.Build(form.Name, cfg, "")
 			if err != nil {
@@ -40,12 +57,13 @@ func TestBackhaulSetupUsesExternalCore(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(string(server), "proxy_protocol = true") ||
+			if form.Mux != nil && (!strings.Contains(string(server), "proxy_protocol = true") ||
 				!strings.Contains(string(server), "heartbeat_interval = 12") ||
-				!strings.Contains(string(server), "heartbeat_timeout = 30") {
+				!strings.Contains(string(server), "heartbeat_timeout = 30")) {
 				t.Fatal("server mux settings were not applied to the external core")
 			}
 			cfg.Role, cfg.Ports = "client", nil
+			cfg.CertFile, cfg.KeyFile = "", ""
 			client, err := backhaulpremium.Build(form.Name, cfg, "")
 			if err != nil || !strings.Contains(string(client), "connection_pool = 4") {
 				t.Fatal("client pool preset was not applied to the external core")

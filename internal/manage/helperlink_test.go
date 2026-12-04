@@ -27,7 +27,7 @@ func TestImportedSetupLinksAreCompact(t *testing.T) {
 			if !strings.HasPrefix(info.Link, "backpack://2.") || info.Apply != "sudo backpack link apply '"+info.Link+"'" {
 				t.Fatal("the imported setup does not use the standard link command")
 			}
-			legacy := backhaulPeerToken("FL", cfg)
+			legacy := backhaulPeerToken("FL", cfg, "")
 			if len(info.Link) >= len(legacy)/2 || (option.Value != "tun-tcp" && len(info.Link) > 100) {
 				t.Fatalf("link length %d, legacy length %d", len(info.Link), len(legacy))
 			}

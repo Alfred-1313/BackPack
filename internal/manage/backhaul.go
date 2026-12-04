@@ -3,6 +3,7 @@ package manage
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -37,6 +38,11 @@ type BackhaulForm struct {
 	HTTPPath     string           `json:"httpPath"`
 	HTTPHost     string           `json:"httpHost"`
 	SetupFamily  string           `json:"setupFamily"`
+	Edge         string           `json:"edge"`
+	CertFile     string           `json:"certFile"`
+	KeyFile      string           `json:"keyFile"`
+	TLSSNI       string           `json:"tlsSNI"`
+	AcceptUDP    bool             `json:"acceptUDP"`
 }
 
 type BackhaulMuxForm struct {
@@ -59,6 +65,7 @@ type BackhaulSetup struct {
 type backhaulLink struct {
 	Name string
 	Side config.BackhaulConfig
+	CA   string `json:",omitempty"`
 }
 
 func backhaulToken() (string, error) {
@@ -71,17 +78,20 @@ func backhaulToken() (string, error) {
 
 type BackhaulOption struct {
 	backhaulpremium.Option
-	ID string `json:"id"`
+	ID        string `json:"id"`
+	TLS       bool   `json:"tls,omitempty"`
+	WebSocket bool   `json:"websocket,omitempty"`
 }
 
 func BackhaulOptions() []BackhaulOption {
 	var options []BackhaulOption
 	for _, option := range backhaulpremium.Options() {
-		options = append(options, BackhaulOption{option, backhaulpremium.Prefix + option.Value})
+		options = append(options, BackhaulOption{Option: option, ID: backhaulpremium.Prefix + option.Value,
+			TLS: backhaulpremium.UsesTLS(option.Value), WebSocket: backhaulpremium.UsesWebSocket(option.Value)})
 	}
 	for _, option := range nativebackhaul.Options() {
 		if _, external := backhaulpremium.Find(option.Value); !external {
-			options = append(options, BackhaulOption{option, ctBackhaulPrefix + option.Value})
+			options = append(options, BackhaulOption{Option: option, ID: ctBackhaulPrefix + option.Value})
 		}
 	}
 	return options
@@ -140,6 +150,9 @@ func backhaulReverseConfig(f BackhaulForm) (config.BackhaulConfig, error) {
 		IranHost: host, KharejIP: strings.TrimSpace(f.KharejIP),
 		IranTunnel: strings.TrimSpace(f.IranTunnel), KharejTunnel: strings.TrimSpace(f.KharejTunnel),
 		HTTPHost: strings.TrimSpace(f.HTTPHost), HTTPPath: strings.TrimSpace(f.HTTPPath),
+		Edge: strings.Trim(strings.TrimSpace(f.Edge), "[]"), AcceptUDP: f.AcceptUDP,
+		CertFile: strings.TrimSpace(f.CertFile), KeyFile: strings.TrimSpace(f.KeyFile),
+		TLSSNI:     strings.Trim(strings.TrimSpace(f.TLSSNI), "[]"),
 		IPXProfile: f.IPXProfile, Ports: strings.FieldsFunc(f.Ports, func(r rune) bool {
 			return r == ',' || r == '\n' || r == '\r' || r == ' ' || r == '\t'
 		}),
@@ -323,12 +336,13 @@ func backhaulFormToken(secret string) (string, error) {
 	return base64.StdEncoding.EncodeToString(key), nil
 }
 
-func backhaulPeerToken(name string, c config.BackhaulConfig) string {
+func backhaulPeerToken(name string, c config.BackhaulConfig, ca string) string {
 	c.Role, c.Ports = "client", nil
+	c.CertFile, c.KeyFile, c.AcceptUDP = "", "", false
 	if c.Mux != nil {
 		c.Mux = &config.BackhaulMuxOptions{Backups: c.Mux.Backups, HeartbeatSeconds: c.Mux.HeartbeatSeconds, TimeoutSeconds: c.Mux.TimeoutSeconds}
 	}
-	body, _ := json.Marshal(backhaulLink{Name: name, Side: c})
+	body, _ := json.Marshal(backhaulLink{Name: name, Side: c, CA: ca})
 	return base64.RawURLEncoding.EncodeToString(body)
 }
 
@@ -358,6 +372,11 @@ func installBackhaul(ctx context.Context, name string, c config.BackhaulConfig) 
 	}
 	if err := validate(c); err != nil {
 		return "", false, err
+	}
+	if !c.Native && c.Role == "server" && backhaulpremium.UsesTLS(c.Mode) {
+		if _, err := tls.LoadX509KeyPair(c.CertFile, c.KeyFile); err != nil {
+			return "", false, fmt.Errorf("could not load the Backhaul TLS certificate and key: %w", err)
+		}
 	}
 	if c.Mode == "tun-ipx" {
 		address := c.IranHost

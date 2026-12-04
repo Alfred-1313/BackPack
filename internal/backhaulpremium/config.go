@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,8 +26,15 @@ type Option struct {
 }
 
 var options = []Option{
+	{"tcp", "TCP", "reverse"},
+	{"tcpmux", "TCP Mux", "reverse"},
 	{"xtcpmux", "XTcpMux", "reverse"},
+	{"ws", "WS", "reverse"},
+	{"wss", "WSS", "reverse"},
+	{"wsmux", "WS Mux", "reverse"},
+	{"wssmux", "WSS Mux", "reverse"},
 	{"xwsmux", "XWsMux", "reverse"},
+	{"anytls", "AnyTLS", "reverse"},
 	{"tun-tcp", "TUN / TCP", "reverse"},
 	{"tun-ipx", "TUN / IPX", "direct"},
 }
@@ -47,6 +55,12 @@ var profiles = []string{"tcp", "udp", "icmp", "gre", "ipip", "bip"}
 func Profiles() []string { return append([]string(nil), profiles...) }
 
 func IsTUN(mode string) bool { return mode == "tun-tcp" || mode == "tun-ipx" }
+
+func UsesTLS(mode string) bool { return mode == "wss" || mode == "wssmux" || mode == "anytls" }
+
+func UsesWebSocket(mode string) bool {
+	return mode == "ws" || mode == "wss" || mode == "wsmux" || mode == "wssmux" || mode == "xwsmux"
+}
 
 var dnsName = regexp.MustCompile("^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 var portRule = regexp.MustCompile("^[A-Za-z0-9.:[\\]-]+([=:][A-Za-z0-9.:[\\]-]+)*$")
@@ -74,6 +88,22 @@ func Validate(c config.BackhaulConfig) error {
 	}
 	if c.Mode != "tun-ipx" && c.Port == 0 {
 		return errors.New("enter a nonzero Backhaul listener port")
+	}
+	if c.Edge != "" && (!UsesWebSocket(c.Mode) || !ValidEndpointHost(c.Edge)) {
+		return errors.New("enter an IPv4, IPv6 or hostname for the Backhaul WebSocket edge")
+	}
+	if c.TLSSNI != "" && (c.Mode != "anytls" || !ValidEndpointHost(c.TLSSNI)) {
+		return errors.New("enter a valid AnyTLS server name")
+	}
+	if UsesTLS(c.Mode) && c.Role == "server" {
+		if !path.IsAbs(c.CertFile) || !path.IsAbs(c.KeyFile) {
+			return errors.New("enter absolute paths to the Backhaul TLS certificate and private key")
+		}
+	} else if c.CertFile != "" || c.KeyFile != "" {
+		return errors.New("Backhaul TLS certificate and key paths belong to the TLS listener")
+	}
+	if c.AcceptUDP && (c.Mode != "tcp" || c.Role != "server") {
+		return errors.New("UDP forwarding is available on the Backhaul TCP listener")
 	}
 	if c.Mode == "tun-ipx" {
 		if c.MTU != 0 && (c.MTU < 576 || c.MTU > 1500) {
@@ -168,9 +198,33 @@ func Build(name string, c config.BackhaulConfig, iface string) ([]byte, error) {
 			}
 			doc["listener"] = map[string]any{"bind_addr": net.JoinHostPort(bind, port)}
 		} else {
-			doc["dialer"] = map[string]any{"remote_addr": net.JoinHostPort(c.IranHost, port),
+			dialer := map[string]any{"remote_addr": net.JoinHostPort(c.IranHost, port),
 				"dial_timeout": 10, "retry_interval": 3}
+			if c.Edge != "" {
+				dialer["edge_ip"] = c.Edge
+			}
+			doc["dialer"] = dialer
 		}
+	}
+	if UsesTLS(c.Mode) {
+		tlsFields := map[string]any{}
+		if c.Mode == "anytls" {
+			sni := c.TLSSNI
+			if sni == "" {
+				sni = c.IranHost
+			}
+			tlsFields["sni"] = sni
+		}
+		if server {
+			tlsFields["tls_cert"], tlsFields["tls_key"] = c.CertFile, c.KeyFile
+		}
+		if len(tlsFields) > 0 {
+			doc["tls"] = tlsFields
+		}
+	}
+	if c.AcceptUDP {
+		transport["accept_udp"] = true
+		doc["accept_udp"] = map[string]any{"ring_size": 64, "frame_size": 2048, "peer_idle_timeout_s": 120, "write_timeout_ms": 3}
 	}
 	if m := c.Mux; m != nil {
 		if m.HeartbeatSeconds > 0 {
@@ -223,8 +277,10 @@ func Build(name string, c config.BackhaulConfig, iface string) ([]byte, error) {
 			}
 			transport["connection_pool"] = pool
 		}
-		doc["mux"] = map[string]any{"mux_version": 2, "mux_concurrency": 8, "mux_framesize": 32768,
-			"mux_recievebuffer": 4194304, "mux_streambuffer": 2097152}
+		if strings.HasSuffix(c.Mode, "mux") {
+			doc["mux"] = map[string]any{"mux_version": 2, "mux_concurrency": 8, "mux_framesize": 32768,
+				"mux_recievebuffer": 4194304, "mux_streambuffer": 2097152}
+		}
 	}
 	if server {
 		mappings := map[string]any{"mapping": append([]string{}, c.Ports...)}
