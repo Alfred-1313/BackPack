@@ -38,6 +38,23 @@ func TestMTProxyUsesOnlyExistingLoopbackMappings(t *testing.T) {
 	}
 }
 
+func TestPahlaviMTProxyReusesOnlySamePortForward(t *testing.T) {
+	tunnel := manage.Tunnel{Role: "server", Transport: mtProxyPahlaviCarrier, Ports: []string{"2083"}}
+	if !mtProxyEligible(tunnel) {
+		t.Fatal("Pahlavi tunnel did not offer MTProxy")
+	}
+	ports := mtProxyPorts(tunnel, "127.0.0.1", "native")
+	if port, added, err := planMTProxyForward(tunnel, ports, 2083, 2083, "127.0.0.1", "native", false); err != nil || port.Destination != 2083 || added != "" {
+		t.Fatalf("expected the existing Pahlavi forward: %+v %q %v", port, added, err)
+	}
+	if _, _, err := planMTProxyForward(tunnel, ports, 2083, 2084, "127.0.0.1", "native", false); err == nil || !strings.Contains(err.Error(), "same MTProxy port") {
+		t.Fatalf("different ports: %v", err)
+	}
+	if ports := mtProxyPorts(tunnel, "127.0.0.1", "web"); len(ports) != 0 {
+		t.Fatalf("Pahlavi has no loopback-only listeners: %+v", ports)
+	}
+}
+
 func TestMTProxyPortPlanKeepsExistingServicesAndAcceptsIndependentPorts(t *testing.T) {
 	tunnel := manage.Tunnel{Role: "server", Transport: "native/dagger-https", Ports: []string{"2083", "2087"}}
 	ports := mtProxyPorts(tunnel, "127.0.0.1", "native")

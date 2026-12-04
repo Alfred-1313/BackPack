@@ -36,10 +36,12 @@ type mtProxyPort struct {
 	ingress     string
 }
 
+const mtProxyPahlaviCarrier = "pahlavi/tcp"
+
 var mtProxyReverseCarriers = []string{
 	"tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "pck", "quic", "kcp", "gost", "anytls",
 	"native/xtcpmux", "native/xwsmux", "native/dagger-http", "native/dagger-https", "native/dagger-xhttp",
-	"backhaul/xtcpmux", "backhaul/xwsmux", "paqet/kcp",
+	"backhaul/xtcpmux", "backhaul/xwsmux", "paqet/kcp", mtProxyPahlaviCarrier,
 }
 
 func mtProxyEligible(t manage.Tunnel) bool {
@@ -221,6 +223,15 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 	if mode == mtproxy.ModeWeb && exit != "127.0.0.1" {
 		note = "WEB requires a loopback TCP mapping on both servers. Use a reverse stream tunnel or direct PCK."
 	}
+	samePort := cfg.Pahlavi.Present()
+	if samePort {
+		switch {
+		case mode == mtproxy.ModeWeb:
+			note = "Pahlavi does not support a loopback-only forward for MTProto WEB."
+		case cfg.Pahlavi.AutoSync:
+			note = "Turn off Pahlavi AutoSync to reserve a TCP port for MTProxy."
+		}
+	}
 	if mtProxyHasProxyProtocol(cfg) {
 		ports = nil
 		note = "Choose a tunnel with PROXY protocol disabled."
@@ -258,7 +269,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 		locked = false
 		mtProxyMu.Unlock()
 		out := map[string]any{"ports": ports, "host": panelHost(r), "version": mtproxy.Version, "note": note,
-			"bind": exit, "managed": managed, "active": manage.IsActive(t.Service)}
+			"bind": exit, "managed": managed, "samePort": samePort, "active": manage.IsActive(t.Service)}
 		if saved {
 			out["proxy"] = draft.display(current)
 			out["quota"] = s.mtProxyTraffic.status(name, draft, mode)
@@ -505,6 +516,9 @@ func mtProxyBusy(port int) string {
 func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destination int, exit, mode string, udp bool) (mtProxyPort, string, error) {
 	if public < 1 || public > 65535 || destination < 0 || destination > 65535 {
 		return mtProxyPort{}, "", fmt.Errorf("enter port numbers from 1 to 65535")
+	}
+	if t.Transport == mtProxyPahlaviCarrier && destination != 0 && destination != public {
+		return mtProxyPort{}, "", fmt.Errorf("Pahlavi requires the same MTProxy port on Iran and Kharej")
 	}
 	existing, err := chooseMTProxyPort(ports, public)
 	if err == nil && (destination == 0 || destination == existing.Destination) {

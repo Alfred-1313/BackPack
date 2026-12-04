@@ -202,6 +202,9 @@ export function addView(ctx, replaceName = '') {
           if (directSetup() && chosen.carrier !== 'easytier') return [];
           return chosen.carrier === 'pck' ? ['native', 'web'] : ['native'];
         }
+        if (reverseSetup()?.pahlavi) {
+          return !pahlaviAuto?.checked() && (opts.mtProxyReverse || []).includes('pahlavi/tcp') ? ['native'] : [];
+        }
         if (chosen.transport === 'easytier-reverse') return ['native'];
         const carrier = (chosen.transport || '').replace(/^(native|backhaul)-/, '$1/');
         return (opts.mtProxyReverse || []).includes(carrier) ||
@@ -212,7 +215,16 @@ export function addView(ctx, replaceName = '') {
         mtMode.disabled = !modes.length;
         for (const option of mtMode.options) option.disabled = !!option.value && !modes.includes(option.value);
         if (mtMode.value && !modes.includes(mtMode.value)) mtMode.value = '';
+        const pahlavi = !!reverseSetup()?.pahlavi;
         mtPorts.hidden = !mtMode.value;
+        mtExit.closest('.f3').hidden = pahlavi;
+        mtPorts.querySelector('label').textContent = pahlavi ? 'TCP port on both servers' : 'Port on this server';
+        if (pahlavi && (modes.length || pahlaviAuto?.checked())) {
+          mtHint.textContent = modes.length
+            ? 'The same TCP port is used on Iran and Kharej.'
+            : 'Turn off AutoSync to reserve a TCP port for MTProxy.';
+          return;
+        }
         mtHint.textContent = !modes.length
           ? 'This transport has no supported TCP forwarding rule for MTProxy.'
           : mtMode.value === 'web'
@@ -1178,9 +1190,28 @@ export function addView(ctx, replaceName = '') {
           }
         }
         if (result && mtMode.value) {
+          const query = new URLSearchParams({ mode: mtMode.value });
           const proxy = el('button', { type: 'button', class: 'nb', text: 'Set up MTProxy' });
-          proxy.addEventListener('click', () => go(`/t/${encodeURIComponent(name)}/mtproxy?mode=${mtMode.value}`));
+          proxy.addEventListener('click', () => go(`/t/${encodeURIComponent(name)}/mtproxy?${query}`));
           result.append(proxy);
+          if (reverseSetup()?.pahlavi && !replacement && up) {
+            const port = Number(mtEntry.value);
+            query.set('port', port);
+            const status = el('p', { class: 'hint', role: 'status', text: 'Preparing MTProxy?' });
+            result.append(status);
+            try {
+              const draft = await api.mtProxyAction(name, {
+                action: 'create', host: r.host, port, destination: port, domain: 'www.google.com',
+              }, 'native');
+              status.textContent = 'MTProxy is ready to set up on Kharej.';
+              proxy.textContent = 'View MTProxy setup';
+              const copy = el('button', { type: 'button', class: 'nb', text: 'Copy Telegram link' });
+              copy.addEventListener('click', async () => flashCopied(copy, await copyText(draft.link)));
+              result.append(copy);
+            } catch (e) {
+              status.textContent = e.message || 'MTProxy setup could not be prepared.';
+            }
+          }
         }
         building = false;
       }
@@ -2550,6 +2581,7 @@ export function addView(ctx, replaceName = '') {
         const entry = mtEntry.value.trim();
         const valid = port => /^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535;
         if (!valid(entry)) return '';
+        if (reverseSetup()?.pahlavi) return entry;
         return (mtMode.value === 'web' ? '127.0.0.1:' : '') + entry + '=' + mtExit.value.trim();
       }
 
@@ -2658,7 +2690,8 @@ export function addView(ctx, replaceName = '') {
         payload.name ||= '';
         if (mtMode.value) {
           const range = /^\d+$/;
-          const entry = mtEntry.value.trim(), exit = mtExit.value.trim();
+          const entry = mtEntry.value.trim();
+          const exit = reverseSetup()?.pahlavi ? entry : mtExit.value.trim();
           if (![entry, exit].every(port => range.test(port) && Number(port) >= 1 && Number(port) <= 65535)) {
             throw new Error('In Optional → Telegram MTProxy, enter both TCP ports between 1 and 65535.');
           }
@@ -2725,11 +2758,10 @@ export function addView(ctx, replaceName = '') {
             mode: paqetFields.mode.value, cipher: paqetFields.cipher.value, options: paqetFields.payload()}, api.paqetCreate, r => r.setup);
         }
         if (setup?.pahlavi) {
-          if (mtMode.value && mtEntry.value !== mtExit.value) throw new Error('Pahlavi requires the same MTProxy port on Iran and Kharej.');
           if (!pahlaviSync.checkValidity()) throw new Error('Enter a sync port from 1 to 65535.');
           return createDestination('pahlavi', { name: payload.name, port: Number(payload.tunnelPort),
             syncPort: Number(pahlaviSync.value), autoSync: pahlaviAuto.checked(),
-            ports: payload.ports || '', setupFamily, tuning }, api.pahlaviCreate, r => r.setup);
+            ports: payload.ports || '', setupFamily, tuning }, api.pahlaviCreate, r => ({ ...r.setup, active: r.active }));
         }
         if (pengu) {
           const form = { name: payload.name, transport: pengu.mode, direction: chosen.direction,

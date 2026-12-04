@@ -154,7 +154,7 @@ export function mtProxyView(ctx) {
         limit.value = values.limit ? +(values.limit / scale).toFixed(12) : '';
         limit.setCustomValidity('');
         publicPort.value = values.port || '';
-        destination.value = values.destination || '';
+        destination.value = settings.samePort ? publicPort.value : values.destination || '';
         sponsor = values.sponsor || '';
         validatePortField(publicPort, 'mtpPublicError');
         validatePortField(destination, 'mtpDestinationError');
@@ -178,6 +178,9 @@ export function mtProxyView(ctx) {
         const info = await api.mtProxySetup(name, requested);
         if (sequence !== loading || !root.isConnected) return;
         settings = info;
+        mode.querySelector('option[value="web"]').disabled = !!info.samePort;
+        destination.readOnly = !!info.samePort;
+        field('mtpRandomDestination').hidden = !!info.samePort;
         proxy = null;
         replacement = null;
         portError(publicPort, 'mtpPublicError', '');
@@ -230,6 +233,7 @@ export function mtProxyView(ctx) {
       });
       mode.addEventListener('change', () => load().catch(e => setStatus(e.message, true)));
       publicPort.addEventListener('input', () => {
+        if (settings.samePort) destination.value = publicPort.value;
         validatePortField(publicPort, 'mtpPublicError');
         scheduleCheck();
       });
@@ -238,8 +242,9 @@ export function mtProxyView(ctx) {
         scheduleCheck();
       });
       field('mtpRandomPublic').addEventListener('click', event => work(event.currentTarget, async () => {
-        const { port } = await action({ action: 'random-public', destination: portValue(destination) });
+        const { port } = await action({ action: 'random-public', destination: settings.samePort ? 0 : portValue(destination) });
         publicPort.value = port;
+        if (settings.samePort) destination.value = publicPort.value;
         await checkPorts();
       }));
       field('mtpRandomDestination').addEventListener('click', event => work(event.currentTarget, async () => {
@@ -307,7 +312,10 @@ export function mtProxyView(ctx) {
       root.querySelectorAll('[data-copy]').forEach(btn => btn.addEventListener('click', async () => {
         flashCopied(btn, await copyText(field(btn.dataset.copy).value));
       }));
-      try { await load(); } catch (e) { setStatus(e.message, true); }
+      try {
+        const port = Number(ctx.query?.get('port'));
+        await load(validPort(port) ? { port } : undefined);
+      } catch (e) { setStatus(e.message, true); }
     },
   }).catch(oops);
 }
