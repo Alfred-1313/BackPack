@@ -12,6 +12,7 @@ package manage
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -119,6 +120,22 @@ type source struct {
 	client *http.Client
 }
 
+func (s source) get(ctx context.Context, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	return s.client.Do(req)
+}
+
+func releaseSources(ctx context.Context, timeout time.Duration) []source {
+	if _, bounded := ctx.Deadline(); bounded {
+		// Leave room for the relay and remaining metadata within the panel's budget.
+		timeout = min(timeout, 4*time.Second)
+	}
+	return sources(timeout)
+}
+
 // sources returns the ordered download paths: direct, then the tunnel relay.
 //
 // A tunnel chosen deliberately — see UseRelay — comes first and is used on its
@@ -181,7 +198,7 @@ var versionValidRe = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){0,3}$`)
 //  2. the raw VERSION file on main, which is bumped with each release. This is
 //     the fallback for a peer whose IP is rate limited by the API, where the
 //     JSON request comes back 403 but raw.githubusercontent.com still answers.
-func latestTag() (string, error) {
+func latestTag(ctx context.Context) (string, error) {
 	var lastErr error = fmt.Errorf("no source reachable")
 	beta := Channel() == ChannelBeta
 
@@ -194,14 +211,19 @@ func latestTag() (string, error) {
 	rawURL := fmt.Sprintf("https://raw.githubusercontent.com/%s/%s/main/VERSION", app.RepoOwner, app.RepoName)
 
 	// 1) GitHub API JSON — accurate, works direct and via the tunnel relay.
-	for _, s := range sources(20 * time.Second) {
-		resp, err := s.client.Get(apiURL)
+	paths := releaseSources(ctx, 20*time.Second)
+	for _, s := range paths {
+		resp, err := s.get(ctx, apiURL)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 		resp.Body.Close()
+		if err != nil {
+			lastErr = err
+			continue
+		}
 		if resp.StatusCode == http.StatusOK {
 			if tag := pickTag(string(body), beta); tag != "" {
 				return tag, nil
@@ -212,8 +234,8 @@ func latestTag() (string, error) {
 
 	// The stable release redirect is also available when the API is rate-limited.
 	if !beta {
-		for _, s := range sources(20 * time.Second) {
-			resp, err := s.client.Get(repoURL() + "/releases/latest")
+		for _, s := range paths {
+			resp, err := s.get(ctx, repoURL()+"/releases/latest")
 			if err != nil {
 				lastErr = err
 				continue
@@ -227,14 +249,18 @@ func latestTag() (string, error) {
 	}
 
 	// 2) raw VERSION file — works when the API rate-limits the source's IP.
-	for _, s := range sources(20 * time.Second) {
-		resp, err := s.client.Get(rawURL)
+	for _, s := range paths {
+		resp, err := s.get(ctx, rawURL)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 64))
 		resp.Body.Close()
+		if err != nil {
+			lastErr = err
+			continue
+		}
 		if resp.StatusCode == http.StatusOK {
 			// The VERSION file tracks the stable line, so it is only a valid
 			// answer on the stable channel.
@@ -244,7 +270,7 @@ func latestTag() (string, error) {
 		}
 		lastErr = fmt.Errorf("VERSION via %s: status %d", s.name, resp.StatusCode)
 	}
-	return "", fmt.Errorf("could not reach GitHub (direct or through the tunnel relay): %v", lastErr)
+	return "", fmt.Errorf("could not reach GitHub (direct or through the tunnel relay): %w", lastErr)
 }
 
 // normVersion strips a leading "v" so v1.3.0 and 1.3.0 compare equal.
@@ -291,12 +317,12 @@ func newerVersion(remote, local string) bool {
 // CheckUpdate reports whether a newer release is published on GitHub. It works
 // the same regardless of how backpack was installed (release or git clone) —
 // the update itself always comes from the release assets.
-func CheckUpdate() (tag string, available bool, summary string, err error) {
-	tag, err = latestTag()
+func CheckUpdate(ctx context.Context) (tag string, available bool, summary string, err error) {
+	tag, err = latestTag(ctx)
 	if err != nil {
 		return tag, false, "", err
 	}
-	available, err = releaseBuildAvailable(tag, app.Version)
+	available, err = releaseBuildAvailable(ctx, tag, app.Version)
 	if err != nil {
 		return tag, false, "", err
 	}
@@ -318,22 +344,22 @@ func CheckUpdate() (tag string, available bool, summary string, err error) {
 
 // releaseBuildAvailable also recognizes an updated binary under the same
 // version. The binary hash is inside the publisher-signed checksum file.
-func releaseBuildAvailable(tag, current string) (bool, error) {
+func releaseBuildAvailable(ctx context.Context, tag, current string) (bool, error) {
 	if newerVersion(tag, current) {
 		return true, nil
 	}
 	if tag != current || !releasesAreSigned() {
 		return false, nil
 	}
-	sums, _, err := fetchChecksums(tag, app.AssetName())
+	sums, _, err := fetchChecksums(ctx, tag, app.AssetName())
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("could not fetch checksums for %s: %w", tag, err)
 	}
 	want := releaseBinaryHash(string(sums), app.AssetName())
 	if want == "" {
 		return false, nil
 	}
-	if err := verifyChecksumSignature(tag, sums); err != nil {
+	if err := verifyChecksumSignature(ctx, tag, sums); err != nil {
 		return false, err
 	}
 	have, err := fileSHA256(app.BinPath)
@@ -432,12 +458,12 @@ func downloadAsset(tag, destDir string, logf func(string)) (string, error) {
 // fetchChecksums downloads the SHA256SUMS published with a release and returns
 // the expected hash for one asset. An empty hash with no error means the
 // release simply does not publish checksums.
-func fetchChecksums(tag, asset string) (sums []byte, want string, err error) {
+func fetchChecksums(ctx context.Context, tag, asset string) (sums []byte, want string, err error) {
 	url := releaseAssetURL(tag, "SHA256SUMS")
 
 	var lastErr error = fmt.Errorf("no source reachable")
-	for _, s := range sources(30 * time.Second) {
-		resp, err := s.client.Get(url)
+	for _, s := range releaseSources(ctx, 30*time.Second) {
+		resp, err := s.get(ctx, url)
 		if err != nil {
 			lastErr = err
 			continue
@@ -579,7 +605,8 @@ func downloadVerifiedUpdate(tag, dir string, logf func(string)) (string, error) 
 	// runs as root. Declining to install is recoverable — the offline install in
 	// the README always works — while installing an archive nobody vouched for
 	// is not.
-	sums, want, cerr := fetchChecksums(tag, filepath.Base(archive))
+	ctx := context.Background()
+	sums, want, cerr := fetchChecksums(ctx, tag, filepath.Base(archive))
 	if cerr != nil {
 		os.Remove(archive)
 		return "", fmt.Errorf("could not fetch the checksum list for %s, so the download cannot be "+
@@ -593,7 +620,7 @@ func downloadVerifiedUpdate(tag, dir string, logf func(string)) (string, error) 
 	// The signature first, because it is what says the list itself is the
 	// publisher's. Verifying the archive against a list nobody vouched for is
 	// the check this closes — see releasesig.go.
-	if serr := verifyChecksumSignature(tag, sums); serr != nil {
+	if serr := verifyChecksumSignature(ctx, tag, sums); serr != nil {
 		os.Remove(archive)
 		return "", serr
 	}
@@ -642,7 +669,8 @@ func ApplyUpdate(logf func(string)) (bool, error) {
 	if logf == nil {
 		logf = func(string) {}
 	}
-	tag, err := latestTag()
+	ctx := context.Background()
+	tag, err := latestTag(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -650,7 +678,7 @@ func ApplyUpdate(logf func(string)) (bool, error) {
 	if !versionValidRe.MatchString(current) {
 		return false, fmt.Errorf("could not determine the installed Backpack version")
 	}
-	available, err := releaseBuildAvailable(tag, current)
+	available, err := releaseBuildAvailable(ctx, tag, current)
 	if err != nil {
 		return false, err
 	}

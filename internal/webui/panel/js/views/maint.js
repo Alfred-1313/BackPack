@@ -42,6 +42,7 @@ export async function maintView(ctx) {
       let watching = false;
       let closed = false;
       let poll;
+      let updateCheckController;
       let reconnectUntil = 0;
 
       signIn.addEventListener('click', () => {
@@ -64,16 +65,20 @@ export async function maintView(ctx) {
       };
 
       const checkUpdate = async (refresh = false) => {
+        if (closed || watching || updateCheckController || !signIn.hidden) return;
         recheck.disabled = true;
         install.hidden = true;
         releaseAvailable = false;
         next.textContent = '\u2014';
         hint.textContent = 'Checking for updates\u2026';
+        const controller = new AbortController();
+        updateCheckController = controller;
+        const timeout = setTimeout(() => controller.abort(), 25000);
         try {
-          const u = await api.updateCheck(refresh, AbortSignal.timeout(25000));
+          const u = await api.updateCheck(refresh, controller.signal);
           if (closed || !signIn.hidden) return;
+          if (u.tag) next.textContent = u.tag;
           if (!u.error && u.tag) {
-            next.textContent = u.tag;
             releaseAvailable = !!u.available;
             install.disabled = watching || !releaseAvailable;
             install.hidden = false;
@@ -82,10 +87,14 @@ export async function maintView(ctx) {
           if (!watching) hint.textContent = u.summary || 'Release information is unavailable.';
         } catch (e) {
           if (!closed && !requireSignIn(e) && signIn.hidden && !watching) {
-            hint.textContent = 'Could not reach the release list.';
+            hint.textContent = controller.signal.aborted
+              ? 'The panel did not finish checking for updates in time. Try Check again.'
+              : 'Could not check for updates. Try Check again.';
           }
         } finally {
-          recheck.disabled = watching || !signIn.hidden;
+          clearTimeout(timeout);
+          updateCheckController = undefined;
+          if (!closed) recheck.disabled = watching || !signIn.hidden;
         }
       };
 
@@ -228,6 +237,7 @@ export async function maintView(ctx) {
 
       ctx.setTeardown(() => {
         closed = true;
+        updateCheckController?.abort();
         clearTimeout(poll);
         close();
       });

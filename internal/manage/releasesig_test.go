@@ -50,7 +50,7 @@ func TestABuildWithNoPinnedKeyStillInstalls(t *testing.T) {
 	if releasesAreSigned() {
 		t.Fatal("a build with no key reports that releases are signed")
 	}
-	if err := verifyChecksumSignature("v1.8.2", []byte("anything")); err != nil {
+	if err := verifyChecksumSignature(t.Context(), "v1.8.2", []byte("anything")); err != nil {
 		t.Errorf("a build with no pinned key refused an update: %v", err)
 	}
 }
@@ -60,7 +60,7 @@ func TestABuildWithNoPinnedKeyStillInstalls(t *testing.T) {
 func TestAMalformedPinnedKeyRefusesRatherThanSkips(t *testing.T) {
 	for _, bad := range []string{"not base64!!", "c2hvcnQ="} {
 		restore := withReleaseKey(t, bad)
-		err := verifyChecksumSignature("v1.8.2", []byte("anything"))
+		err := verifyChecksumSignature(t.Context(), "v1.8.2", []byte("anything"))
 		restore()
 		if err == nil {
 			t.Errorf("a build pinning %q installed anyway", bad)
@@ -87,7 +87,7 @@ func TestAPinnedKeyRequiresASignature(t *testing.T) {
 	// No network here, so the fetch fails — which is the same shape as a
 	// release that publishes no signature, and must produce a refusal either
 	// way rather than a pass.
-	if err := verifyChecksumSignature("v0.0.0-does-not-exist", []byte("x")); err == nil {
+	if err := verifyChecksumSignature(t.Context(), "v0.0.0-does-not-exist", []byte("x")); err == nil {
 		t.Error("an update with no verifiable signature was allowed through")
 	}
 }

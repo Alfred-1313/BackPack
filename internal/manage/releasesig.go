@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
@@ -49,7 +50,7 @@ func releasesAreSigned() bool { return strings.TrimSpace(app.ReleasePublicKey) !
 // signature is a refusal rather than a warning: a release that cannot be
 // checked is exactly the case this exists for, and "warn and install anyway" is
 // the same as not checking.
-func verifyChecksumSignature(tag string, sums []byte) error {
+func verifyChecksumSignature(ctx context.Context, tag string, sums []byte) error {
 	if !releasesAreSigned() {
 		return nil
 	}
@@ -61,7 +62,7 @@ func verifyChecksumSignature(tag string, sums []byte) error {
 		return fmt.Errorf("this build's release key is not a valid Ed25519 public key")
 	}
 
-	sig, err := fetchReleaseAsset(tag, sigAssetName)
+	sig, err := fetchReleaseAsset(ctx, tag, sigAssetName)
 	if err != nil {
 		return fmt.Errorf("release %s publishes no signature for its checksums, and this "+
 			"build requires one: %w\nInstall offline instead — see the README", tag, err)
@@ -89,12 +90,12 @@ func checkReleaseSignature(pub []byte, tag string, sums, sig []byte) error {
 
 // fetchReleaseAsset downloads one small file from a release, through the same
 // sources the rest of the updater uses.
-func fetchReleaseAsset(tag, name string) ([]byte, error) {
+func fetchReleaseAsset(ctx context.Context, tag, name string) ([]byte, error) {
 	url := releaseAssetURL(tag, name)
 
 	var lastErr error = fmt.Errorf("no source reachable")
-	for _, s := range sources(30 * time.Second) {
-		resp, err := s.client.Get(url)
+	for _, s := range releaseSources(ctx, 30*time.Second) {
+		resp, err := s.get(ctx, url)
 		if err != nil {
 			lastErr = err
 			continue

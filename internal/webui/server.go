@@ -303,7 +303,7 @@ func Serve() error {
 	go runRateSampler(probeCtx.Done())
 	// Asked once now, so the first Settings or Maintenance opened does not
 	// wait on GitHub. See updateAnswer.
-	go updateAnswer.get(false)
+	go updateAnswer.get(context.Background(), false)
 	// Background jobs share that lifetime. A rollout left running against a
 	// fleet after the panel has gone is exactly the thing nobody would notice
 	// until it had finished.
@@ -915,7 +915,7 @@ func (s *server) handlePassword(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, updateAnswer.get(r.URL.Query().Get("refresh") == "1"))
+		writeJSON(w, updateAnswer.get(r.Context(), r.URL.Query().Get("refresh") == "1"))
 	case http.MethodPost:
 		if !runUpkeep(func(logf func(string)) error {
 			_, err := manage.ApplyUpdate(logf)
@@ -937,32 +937,67 @@ func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 // sample versions until it came back. The answer changes a few times a year;
 // ten minutes old is as good as new. A failed check is kept for less, so a
 // blocked moment does not stick.
-var updateAnswer = &updateCache{}
+var updateAnswer = &updateCache{check: manage.CheckUpdate}
 
 type updateCache struct {
-	mu   sync.Mutex
-	at   time.Time
+	mu      sync.Mutex
+	at      time.Time
+	resp    map[string]any
+	pending *updateCheck
+	check   func(context.Context) (string, bool, string, error)
+}
+
+type updateCheck struct {
+	done chan struct{}
 	resp map[string]any
 }
 
-func (c *updateCache) get(refresh bool) map[string]any {
+func (c *updateCache) get(ctx context.Context, refresh bool) map[string]any {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	keep := 10 * time.Minute
 	if c.resp != nil && c.resp["error"] == true {
 		keep = 30 * time.Second
 	}
 	if !refresh && c.resp != nil && time.Since(c.at) < keep {
-		return c.resp
+		resp := c.resp
+		c.mu.Unlock()
+		return resp
 	}
-	tag, available, summary, err := manage.CheckUpdate()
+	if c.pending == nil {
+		c.pending = &updateCheck{done: make(chan struct{})}
+		go c.refresh(c.pending)
+	}
+	pending := c.pending
+	c.mu.Unlock()
+
+	select {
+	case <-pending.done:
+		return pending.resp
+	case <-ctx.Done():
+		return map[string]any{"available": false, "summary": "The release check was canceled.", "error": true}
+	}
+}
+
+func (c *updateCache) refresh(pending *updateCheck) {
+	// Finish before the panel's HTTP write deadline and browser abort timer.
+	ctx, cancel := context.WithTimeout(context.Background(), 22*time.Second)
+	defer cancel()
+	tag, available, summary, err := c.check(ctx)
+	resp := map[string]any{"tag": tag, "available": available, "summary": summary}
 	if err != nil {
-		c.resp = map[string]any{"available": false, "summary": err.Error(), "error": true}
-	} else {
-		c.resp = map[string]any{"tag": tag, "available": available, "summary": summary}
+		summary = err.Error()
+		if ctx.Err() == context.DeadlineExceeded {
+			summary = "GitHub did not finish responding in time. Try Check again."
+		}
+		resp = map[string]any{"tag": tag, "available": false, "summary": summary, "error": true}
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.resp = resp
 	c.at = time.Now()
-	return c.resp
+	pending.resp = resp
+	close(pending.done)
+	c.pending = nil
 }
 
 // updateProgress records what the last update attempt did.

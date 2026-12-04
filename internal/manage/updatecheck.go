@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -107,7 +108,7 @@ func UpdateAvailable() (string, bool) {
 // A failure is not recorded: a blocked network should leave the previous answer
 // in place rather than erase it.
 func refreshUpdateCheck() {
-	tag, err := latestTag()
+	tag, err := latestTag(context.Background())
 	if err != nil || tag == "" {
 		return
 	}
