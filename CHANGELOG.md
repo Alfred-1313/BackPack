@@ -10,6 +10,8 @@ All notable changes to Backpack are documented here.
   from the tunnel card, configure a public TCP port on Iran and a destination
   on Kharej, and copy the setup command. The proxy uses the private peer
   address and its own TCP mapping.
+- **Tunnel cards without chart data** use a compact layout with clearer
+  connection status, latency and endpoint details.
 
 ## v2.0.0 — unreleased
 

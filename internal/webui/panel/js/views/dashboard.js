@@ -200,13 +200,45 @@ const BTN = {
   more:  `<svg class="iA" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>`,
 };
 
+function statusBadge(t) {
+  const state = stateTone(t);
+  const tone = state === 'ok' && t.kcpLossPercent > 2 ? 'warn' : state;
+  const dot = tone === 'warn' ? 'dot wr' : tone === 'off' ? 'dot off' : 'dot';
+  return `<span class="stt tone-${tone}"><span class="${dot}" aria-hidden="true"></span>${stateLabel(t)}</span>`;
+}
+
+function latencyReading(t) {
+  if (Number.isFinite(t.ping) && t.ping >= 0) return [String(t.ping), 'ms'];
+  const text = {
+    offline: 'No reply', stopped: 'Unavailable', starting: 'Starting',
+    checking: 'Checking…', 'checking-peer': 'Checking…',
+  };
+  return ['', text[t.state] || 'No reading'];
+}
+
+function latencyHTML(t) {
+  const [value, unit] = latencyReading(t);
+  return `<div class="headline${value ? '' : ' none'}"><span class="ping-value">${value}</span><em>${unit}</em></div>`;
+}
+
+function compactDetails(t, ip, port) {
+  const detail = (label, value) => value ? `<div><dt>${label}</dt><dd>${value}</dd></div>` : '';
+  return `<dl class="card-details">
+    <div><dt>Latency</dt><dd>${latencyHTML(t)}</dd></div>
+    ${detail('Peer IP', esc(ip).replaceAll(':', ':<wbr>'))}
+    ${detail('Tunnel port', esc(port))}
+    ${detail('Interface', esc(t.interface))}
+    <div class="card-uptime"${t.uptime ? '' : ' hidden'}><dt>Uptime</dt><dd>${esc(t.uptime)}</dd></div>
+  </dl>`;
+}
+
 function pendingCard(t) {
   const failed = t.state === 'setup-failed';
   const { name, source } = transportDisplay(t.transport, t.carrier?.toUpperCase() || 'Setup link');
-  return `<div class="c7 off st-${esc(t.state)}" data-name="${esc(t.name)}">
+  return `<div class="c7 compact st-${esc(t.state)}" data-name="${esc(t.name)}">
     <div class="inner">
-      <div class="hd"><div class="fl">?</div><div class="id"><b>${esc(t.name)}</b></div><span class="sp2"></span>
-        <span class="stt"><span class="dot wr"></span>${stateLabel(t)}</span></div>
+      <div class="hd"><div class="fl">?</div><div class="id"><b>${esc(t.name)}</b></div>
+        ${statusBadge(t)}</div>
       <div class="kind"><span>${t.direction === 'reverse' ? 'Reverse' : 'Direct'}</span>
         <span class="carrier">${esc(name)}${transportKey(source)}</span>
         ${t.ports ? `<span class="q">${esc(t.ports)}</span>` : ''}</div>
@@ -220,12 +252,6 @@ function pendingCard(t) {
 function card(t, idx) {
   if (t.state === 'waiting-peer' || t.state === 'setup-failed') return pendingCard(t);
   const up = isUp(t);
-  const off = !up;
-  const tone = stateTone(t);
-  const dotCls = tone === 'off' ? 'dot off'
-               : (tone === 'warn' || t.kcpLossPercent > 2 ? 'dot wr' : 'dot');
-  const label = stateLabel(t);
-  const hasPing = t.ping !== undefined && t.ping >= 0;
   const dir = t.direction === 'direct' ? 'Direct' : t.transport === 'matrix' && !t.direction ? '' : 'Reverse';
   const id = t.carrier || t.transport || '';
   const { name: carrier, source: engine } = transportDisplay(t.transport || id,
@@ -242,34 +268,30 @@ function card(t, idx) {
   const endpoint = addressParts(t.addr);
   const ip = t.peerIP || endpoint.host;
   const port = t.tunnelPort || endpoint.port;
-
   const series = seriesOf(t);
-  const st = statsOf(series.map(p => p.v));
+  const st = series.length >= 2 ? statsOf(series.map(p => p.v)) : null;
+  const side = ['client', 'kharej'].includes(t.role) ? 'Kharej' : 'Iran';
+  const subtitle = [t.peerLocation, t.peerISP].filter(Boolean).join(' · ')
+    || (st ? ip || side : ip ? '' : side);
   const view = cardView.get(tunnelKey(t)) || 'curve';
   const per = periodOf(tunnelKey(t));
   const fmt = fmtOf(tunnelKey(t));
 
-  return `<div class="c7 ${off ? 'off' : ''} st-${up ? 'online' : esc(t.state || 'unknown')}" data-name="${esc(t.routedID || t.name)}">
+  return `<div class="c7${st ? '' : ' compact'} st-${up ? 'online' : esc(t.state || 'unknown')}" data-name="${esc(t.routedID || t.name)}">
 <div class="inner">
 ${field(t, idx)}
   <div class="hd">
     <div class="fl">${flag(t.peerCountry) || flag(t.country) || '·'}</div>
     <div class="id">
       <b>${esc(t.name)}</b>
-      <!-- The address is the fallback, not a dash. A location comes from a
-           lookup that can fail — and when it does, the one thing this card can
-           always say about the far end is where it is, which is more use than
-           a line saying nothing. -->
-      <small>${esc([t.peerLocation, t.peerISP].filter(Boolean).join(' · ')
-                || ip || (t.role === 'kharej' ? 'Kharej' : 'Iran'))}</small>
+      ${subtitle ? `<small title="${esc(subtitle)}">${esc(subtitle)}</small>` : ''}
     </div>
     ${st ? `<div class="vw" role="group" aria-label="Chart shape">
       <button data-view="curve" class="${view === 'curve' ? 'on' : ''}" title="Line">${VIEW.curve}</button>
       <button data-view="bars"  class="${view === 'bars'  ? 'on' : ''}" title="Bars">${VIEW.bars}</button>
     </div>` : ''}
-    <span class="sp2"></span>
     ${trendHTML(st, per.unit)}
-    <span class="stt"><span class="${dotCls}"></span>${label}</span>
+    ${statusBadge(t)}
   </div>
 
   <div class="kind">
@@ -288,45 +310,44 @@ ${field(t, idx)}
        read as something Start will fix. -->
   ${t.unrunnable ? `<div class="nosvc">${esc(t.unrunnable)}</div>` : ''}
 
-  <!-- The headline is the ping: the one figure that says how this tunnel is
-       behaving right now. What it has carried is a total, and a total is a
-       fact about the past — it goes under, at the size of one. -->
-  <div class="headline${hasPing ? '' : ' none'}">${hasPing ? t.ping : '—'}<em>${hasPing ? 'ms' : t.state?.startsWith('checking') ? 'checking' : 'no ping'}</em></div>
+  ${st ? `
+  ${latencyHTML(t)}
   <div class="hcap">${esc(trafficCaption(t))}</div>
-
   <div class="lines">
     ${t.routedID ? [
       ip && `<span class="ip">${esc(ip)}</span>`,
       port && `<span class="pt">port ${esc(port)}</span>`,
       t.interface && `<span class="pt">${esc(t.interface)}</span>`,
     ].filter(Boolean).join('<span class="sep"></span>') : `
-    <span class="ip">${esc(ip || '—')}</span><span class="sep"></span>
-    <span class="pt">${t.carrier === 'l2tpv3' ? 'L2TPv3' : t.carrier === 'gretap' ? 'GRETAP' : /^(ip6)?gre$/i.test(t.carrier || '') ? 'GRE' : `port ${esc(port || t.tunnelPort || '—')}`}</span>`}
-  </div>
+    ${ip ? `<span class="ip">${esc(ip)}</span><span class="sep"></span>` : ''}
+    <span class="pt">${t.carrier === 'l2tpv3' ? 'L2TPv3' : t.carrier === 'gretap' ? 'GRETAP' : /^(ip6)?gre$/i.test(t.carrier || '') ? 'GRE' : port ? `port ${esc(port)}` : ''}</span>
+    ${t.interface ? `<span class="sep"></span><span class="pt">${esc(t.interface)}</span>` : ''}`}
+  </div>` : compactDetails(t, ip, port)}
 </div>
 
 <!-- The bottom band: flush with the card's edge, opaque, and the chart above
      stops where it starts. -->
-<div class="mfoot">
-  <span class="relaymark">${t.botRelay ? `<span class="relay" title="Bot Relay">${RELAY_SVG}</span>` : ''}</span>
+${t.quotaSettable || t.botRelay || st ? `<div class="mfoot">
+  ${t.botRelay ? `<span class="relay" title="Bot Relay">${RELAY_SVG}</span>` : ''}
   ${t.quotaSettable ? quotaMeter(t) : `<span class="sp2"></span>
   ${st ? `<span class="mstats">
       <span><b>${esc(fmt(st.peak))}</b> peak</span><i>·</i>
       <span><b>${esc(fmt(st.low))}</b> low</span><i>·</i>
       <span><b>${esc(fmt(st.avg))}</b> avg</span>
     </span>` : ''}`}
-</div>
+</div>` : ''}
 
 <div class="mtp-usages">${proxyMeters(t.mtproxyUsage)}</div>
 
 <div class="foot">
   <span class="tot">${trafficBreakdown(t)}</span>
-  <span class="sp2"></span>
-  ${!t.routedID || t.canRoutedEdit ? `<button class="btn" data-act="edit" title="Edit" aria-label="Edit tunnel">${BTN.edit}</button>` : ''}
-  <button class="btn" data-act="logs" title="Logs">${BTN.logs}</button>
-  ${t.routedID && t.canRoutedSetup ? `<button class="btn" data-act="share" title="Setup link" aria-label="Setup link">${svg('link')}</button>` : ''}
-  <button class="btn" data-act="detail" title="Metrics">${BTN.chart}</button>
-  <button class="btn" data-act="more" title="Tunnel actions" aria-label="Tunnel actions" aria-haspopup="true">${BTN.more}</button>
+  <div class="card-actions">
+    ${!t.routedID || t.canRoutedEdit ? `<button class="btn" data-act="edit" title="Edit" aria-label="Edit tunnel">${BTN.edit}</button>` : ''}
+    <button class="btn" data-act="logs" title="Logs">${BTN.logs}</button>
+    ${t.routedID && t.canRoutedSetup ? `<button class="btn" data-act="share" title="Setup link" aria-label="Setup link">${svg('link')}</button>` : ''}
+    <button class="btn" data-act="detail" title="Metrics">${BTN.chart}</button>
+    <button class="btn" data-act="more" title="Tunnel actions" aria-label="Tunnel actions" aria-haspopup="true">${BTN.more}</button>
+  </div>
 </div>
 
 ${st ? `<div class="permenu">
@@ -439,9 +460,9 @@ function trafficMeterReading(used, lim, hit) {
   const pct = lim ? Math.min(100, (used / lim) * 100) : 0;
   const tone = !lim ? 'none' : hit || pct >= 90 ? 'er' : pct >= 70 ? 'wr' : 'ok';
   return `<span class="qm ${tone}" title="${lim ? `${pct.toFixed(1)}% of the traffic limit used` : 'No traffic limit'}">
-    <span class="qm-tx"><b>${esc(bytes(used))}</b><i>/</i>${lim ? esc(bytes(lim)) : '<em>∞</em>'}</span>
-    <span class="qm-bar"><i style="--w:${pct.toFixed(2)}%"></i></span>
-    ${lim ? `<span class="qm-pc">${pct >= 99.95 && !hit ? '99.9' : pct.toFixed(pct < 10 ? 1 : 0)}%</span>` : ''}
+    <span class="qm-tx"><b>${esc(bytes(used))}</b><i>/</i>${lim ? esc(bytes(lim)) : 'No limit'}</span>
+    ${lim ? `<span class="qm-bar"><i style="--w:${pct.toFixed(2)}%"></i></span>
+    <span class="qm-pc">${pct >= 99.95 && !hit ? '99.9' : pct.toFixed(pct < 10 ? 1 : 0)}%</span>` : ''}
   </span>`;
 }
 
@@ -450,17 +471,24 @@ function trafficCaption(t) {
 }
 
 function trafficBreakdown(t) {
-  return `<i>↓</i>${esc(bytes(t.inBytes || 0))}<i>↑</i>${esc(bytes(t.outBytes || 0))}`;
+  return `<span title="Download"><i>↓</i> ${esc(bytes(t.inBytes || 0))}</span>
+    <span title="Upload"><i>↑</i> ${esc(bytes(t.outBytes || 0))}</span>`;
 }
 
 function paintReading(el, t) {
-  const hasPing = t.ping !== undefined && t.ping >= 0;
   const ping = el.querySelector('.headline');
   if (!ping) return;
-  ping.classList.toggle('none', !hasPing);
-  ping.firstChild.nodeValue = hasPing ? String(t.ping) : '—';
-  ping.querySelector('em').textContent = hasPing ? 'ms' : t.state?.startsWith('checking') ? 'checking' : 'no ping';
-  el.querySelector('.hcap').textContent = trafficCaption(t);
+  const [value, unit] = latencyReading(t);
+  ping.classList.toggle('none', !value);
+  ping.querySelector('.ping-value').textContent = value;
+  ping.querySelector('em').textContent = unit;
+  const caption = el.querySelector('.hcap');
+  if (caption) caption.textContent = trafficCaption(t);
+  const uptime = el.querySelector('.card-uptime');
+  if (uptime) {
+    uptime.hidden = !t.uptime;
+    uptime.querySelector('dd').textContent = t.uptime || '';
+  }
   el.querySelector('.tot').innerHTML = trafficBreakdown(t);
   const gauge = el.querySelector('.mfoot > .qm');
   if (gauge) gauge.outerHTML = trafficMeterReading(t.totalBytes || 0, t.quotaLimit || 0, t.quotaHit);
@@ -469,7 +497,7 @@ function paintReading(el, t) {
 /* Keep readings and chart changes out of the card's structural signature. */
 function cardSig(t) {
   return JSON.stringify([
-    t.state, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.addr, t.peerIP, t.ports,
+    t.state, t.quotaHit, t.kcpLossPercent > 2, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.addr, t.peerIP, t.ports,
     t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort,
     t.preset, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.interface, t.canRoutedSetup, t.canRoutedEdit, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
   ]);
@@ -606,7 +634,10 @@ export function dashboard(ctx) {
     if (before) updateSpark(card, before, 0);
     try { await loadPeriod(name, key); } catch (e) { oops(e); }
     const after = store.tunnel(name);
-    if (after && card.isConnected) updateSpark(card, after, 0);
+    if (after && card.isConnected) {
+      lastRows = undefined;
+      paint(store.get());
+    }
   });
 
   const offAct = delegate(view, 'click', '[data-act]', async (ev, btn) => {

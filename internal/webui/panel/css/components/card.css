@@ -17,7 +17,7 @@
 .c7:has(.card-more.on){overflow:visible;z-index:8}
 .c7:hover{border-color:var(--ln2)}
 .c7.warn{border-color:color-mix(in srgb,var(--wr) 34%,transparent)}
-.c7.off{opacity:.78}
+.c7.compact{min-height:0;align-self:start}
 .c7 .inner{position:relative;z-index:1;display:flex;flex-direction:column;flex:1;
   padding:19px 22px 16px;pointer-events:none;overflow:hidden}
 /* Only the controls take the pointer; the rest of the content lets the card
@@ -87,6 +87,7 @@
   font-variant-numeric:tabular-nums;color:var(--tx)}
 .c7 .headline em{font-style:normal;font-size:14px;font-weight:560;letter-spacing:0;
   color:var(--mu)}
+.c7 .ping-value:empty{display:none}
 /* Vibrancy: over a translucent surface, flat grey at normal weight goes soft.
    A little more colour and a little more weight is what keeps it readable. */
 .c7 .hcap{height:17px;margin-top:6px;font-size:11.5px;color:var(--mu);font-weight:520;
@@ -112,10 +113,6 @@
 .c7 .mfoot .sp2{flex:1}
 .c7 .mtp-usage{min-height:0;border-top:0;padding-block:0 6px}
 .c7 .mtp-label{max-width:28%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-/* Left of the band: the bot relay, when there is one, and nothing when there
-   is not. It used to carry the change since the last reading, which is a
-   number that moves every few seconds and told nobody anything. */
-.c7 .relaymark{display:flex;align-items:center;min-width:26px}
 .c7 .mstats{display:flex;align-items:center;gap:7px;font-size:11px;flex:none}
 .c7 .mstats b{color:var(--tx2);font-weight:600;font-variant-numeric:tabular-nums}
 .c7 .mstats i{font-style:normal;opacity:.4}
@@ -128,7 +125,7 @@
 .c7 .qm-tx{font-size:11.5px;white-space:nowrap;color:var(--dim);font-variant-numeric:tabular-nums}
 .c7 .qm-tx b{color:var(--tx);font-weight:600}
 .c7 .qm-tx i{font-style:normal;margin:0 4px;opacity:.5}
-.c7 .qm-tx em{font-style:normal;font-size:14px;color:var(--mu);line-height:1}
+.c7 .qm.none{grid-template-columns:minmax(0,1fr)}
 .c7 .qm-bar{height:5px;border-radius:3px;background:var(--sunk);overflow:hidden;min-width:40px;position:relative}
 .c7 .qm-bar i{position:absolute;left:0;top:0;bottom:0;width:var(--w);border-radius:3px;background:var(--mu);
   transition:width .8s var(--spring),background .3s ease}
@@ -136,7 +133,6 @@
 body:not([data-accent]) .c7 .qm.ok .qm-bar i{background:var(--tx2)}
 .c7 .qm.wr .qm-bar i{background:var(--wr)}
 .c7 .qm.er .qm-bar i{background:var(--er);box-shadow:0 0 8px color-mix(in srgb,var(--er) 55%,transparent)}
-.c7 .qm.none .qm-bar{background:repeating-linear-gradient(90deg,var(--ln) 0 4px,transparent 4px 8px)}
 .c7 .qm-pc{font-size:10.5px;font-weight:600;color:var(--mu);font-variant-numeric:tabular-nums}
 .c7 .qm.wr .qm-pc{color:var(--wr)} .c7 .qm.er .qm-pc{color:var(--er)}
 .c7 .qm-ed{width:28px;height:28px;flex:none;border-radius:9px;border:1px solid var(--ln);background:var(--s2);
@@ -197,7 +193,10 @@ body:not([data-accent]) .c7 .qm.ok .qm-bar i{background:var(--tx2)}
           text-overflow:ellipsis;white-space:nowrap}
 .c7 .id small{display:block;font-size:11px;color:var(--dim);margin-top:1px;overflow:hidden;
           text-overflow:ellipsis;white-space:nowrap}
-.c7 .stt{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--mu);flex:none}
+.c7 .stt{display:inline-flex;align-items:center;gap:7px;flex:none;padding:4px 9px;border-radius:999px;
+  font-size:11px;font-weight:640;color:var(--tx2);background:var(--sunk);border:1px solid var(--ln)}
+.c7 .stt.tone-ok{background:color-mix(in srgb,var(--ok) 10%,var(--s1));border-color:color-mix(in srgb,var(--ok) 22%,var(--ln))}
+.c7 .stt.tone-warn{background:color-mix(in srgb,var(--wr) 10%,var(--s1));border-color:color-mix(in srgb,var(--wr) 28%,var(--ln))}
 .c7 .dot{width:7px;height:7px;border-radius:50%;flex:none;display:block;background:var(--ok);
          animation:bp 2.6s ease-out infinite}
 .c7 .dot.wr{background:var(--wr);animation:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--wr) 20%,transparent)}
@@ -236,12 +235,15 @@ body[data-accent="signal"] .c7 .kind span.pr{background:color-mix(in srgb,var(--
 .c7 .lines .sep{width:3px;height:3px;border-radius:50%;background:var(--faint);flex:none}
 /* The actions, flush with the bottom edge — the band is the end of the card,
    not something sitting near it. */
-.c7 .foot{position:relative;z-index:1;display:flex;align-items:center;gap:9px;
-  min-height:52px;padding:0 18px 0 22px;background:var(--glass-solid);font-size:11.5px;color:var(--mu)}
-.c7 .foot .tot{display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums;
+.c7 .foot{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  min-height:52px;padding:8px 18px 8px 22px;background:var(--glass-solid);font-size:11.5px;color:var(--mu)}
+.c7 .foot .tot{display:flex;align-items:center;flex-wrap:wrap;gap:5px 14px;font-variant-numeric:tabular-nums;
   color:var(--tx2);font-weight:560}
-.c7 .foot .tot i{font-style:normal;color:var(--dim);font-weight:400}
+.c7 .foot .tot span{white-space:nowrap}
+.c7 .foot .tot i{font-style:normal;color:var(--mu);font-weight:400}
 .c7 .foot .sp2{flex:1}
+.c7 .card-actions{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.c7 .card-actions .btn{flex:none}
 .btn{width:30px;height:30px;border-radius:9px;border:1px solid var(--ln);background:var(--s1);color:var(--mu);
   cursor:pointer;display:grid;place-items:center;transition:background .25s ease,color .25s ease,transform .12s ease-out}
 .btn:hover{background:var(--sunk);color:var(--tx)} .btn:active{transform:scale(.9)}
@@ -277,7 +279,25 @@ body[data-accent="signal"] .c7 .kind span.pr{background:color-mix(in srgb,var(--
 .emptybox code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;
   background:var(--sunk);border-radius:5px;padding:1px 6px}
 
-/* No ping is an absence, not a figure: the dash stays where the number goes,
-   in the muted role, so the card does not lead with a big bar of nothing. */
-.c7 .headline.none{color:var(--faint)}
-.c7 .headline.none em{color:var(--dim)}
+/* Cards without enough samples use the space for the assigned endpoint and
+   the latest reading. The live chart returns with the next complete series. */
+.c7 .headline.none{align-items:center}
+.c7 .headline.none em{color:var(--mu)}
+.c7 .card-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));gap:8px 16px;
+  margin:15px 0 0;padding:10px 12px;border:1px solid var(--ln);border-radius:12px;background:var(--s2)}
+.c7 .card-details > div{min-width:0}
+.c7 .card-details dt{font-size:11px;font-weight:550;color:var(--mu)}
+.c7 .card-details dd{margin:4px 0 0;color:var(--tx2);font-size:13px;font-weight:600;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.c7 .card-details .headline{height:auto;margin:0;gap:4px;font-size:inherit;font-weight:inherit;line-height:inherit;letter-spacing:0}
+.c7 .card-details .headline em{font-size:inherit}
+.c7.compact .hcap{height:auto;white-space:normal;line-height:1.55;margin-top:10px}
+.c7.compact .foot{border-top:1px solid var(--ln)}
+.c7.compact .mfoot{min-height:0;padding-block:7px}
+@container pg (max-width:440px){
+  .c7 .inner,.wide .c7 .inner{padding:14px}
+  .c7 .foot,.c7 .mfoot{padding-inline:14px}
+  .c7 .hd{flex-wrap:wrap;gap:6px 8px}
+  .c7 .hd .id{min-width:100px}
+  .c7 .hd .stt{margin-left:auto}
+}
