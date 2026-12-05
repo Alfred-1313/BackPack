@@ -816,9 +816,9 @@ func (s *server) handleTunnels(w http.ResponseWriter, r *http.Request) {
 		if s.nodes != nil {
 			run = s.nodes.Runner()
 		}
-		rows := gatherTunnels(run)
+		rows := appendRoutedTunnels(gatherTunnels(run), readRoutedInventory(), manage.Systemctl, serviceSince)
 		s.mtProxyTraffic.fill(rows)
-		return appendRoutedTunnels(rows, readRoutedInventory(), manage.Systemctl, serviceSince)
+		return rows
 	}
 	writeJSON(w, s.tunnelList.poll(discoverTunnelCards(), read))
 }

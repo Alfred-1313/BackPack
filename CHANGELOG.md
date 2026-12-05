@@ -6,6 +6,10 @@ All notable changes to Backpack are documented here.
 
 - **Edit Tunnel** opens the same transport cards as Add Tunnel, with the
   existing Direct or Reverse transport selected and its settings filled in.
+- **MTProxy on routed OmniTunnel transports.** Open the same MTProxy dialog
+  from the tunnel card, configure a public TCP port on Iran and a destination
+  on Kharej, and copy the setup command. The proxy uses the private peer
+  address and its own TCP mapping.
 
 ## v2.0.0 — unreleased
 

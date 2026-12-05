@@ -120,7 +120,7 @@ export function mtProxyView(ctx) {
         field('mtpRegister').value = info.registrationSecret || '';
         field('mtpSponsor').value = info.sponsor || '';
         openForm(values);
-        subtitle.textContent = [name, info.label, info.engine || 'MTProxy'].filter(Boolean).join(' \u00b7 ');
+        subtitle.textContent = [settings.name || name, info.label, info.engine || 'MTProxy'].filter(Boolean).join(' \u00b7 ');
         const ingress = isWeb() ? 'HTTPS ' + address(info.address, 443) + ' \u2192 TCP ' + info.public
           : 'TCP ' + address(info.address, info.public);
         setStatus(settings.note || ingress + ' \u2192 ' + address(info.bind, info.destination) + ' on Kharej');
@@ -185,7 +185,7 @@ export function mtProxyView(ctx) {
         replacement = null;
         portError(publicPort, 'mtpPublicError', '');
         portError(destination, 'mtpDestinationError', '');
-        subtitle.textContent = name + ' \u00b7 Telemt ' + info.version;
+        subtitle.textContent = (info.name || name) + ' \u00b7 Telemt ' + info.version;
         field('mtpPath').textContent = web
           ? 'Telegram Desktop connects to the HTTPS frontend on Iran. The tunnel carries the connection to the WEB proxy on Kharej.'
           : 'Telegram connects to the public port on Iran. The tunnel carries the connection to MTProxy on Kharej.';
@@ -290,7 +290,8 @@ export function mtProxyView(ctx) {
           setStatus('The WEB session and WebSocket authenticated over HTTPS in ' + ms + ' ms. Open the link in compatible Telegram Desktop.', false, testStatus);
           return;
         }
-        setStatus('MTProxy authenticated through the tunnel in ', false, testStatus);
+        setStatus(settings.routed ? 'MTProxy authenticated at the private Kharej address in ' :
+          'MTProxy authenticated through the tunnel in ', false, testStatus);
         testStatus.classList.add('mtp-measured');
         testStatus.append(el('span', { class: 'mtp-latency', text: ms + ' ms' }),
           '. Open the link in Telegram to check the full connection.');

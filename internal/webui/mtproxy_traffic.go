@@ -69,7 +69,7 @@ func (m *mtProxyTraffic) fill(rows []TunnelInfo) {
 	defer cancel()
 	state, _ := readMTProxyNFT(ctx)
 	for i := range rows {
-		if proxies := usage[rows[i].Name]; len(proxies) != 0 {
+		if proxies := usage[tunnelIdentity(rows[i])]; len(proxies) != 0 {
 			var total uint64
 			for _, proxy := range proxies {
 				proxy.Used = max(proxy.Used, state.counters["p_"+proxy.ID].Bytes)
@@ -133,6 +133,8 @@ type mtProxyTrafficBinding struct {
 	limit         uint64
 	host          netip.Addr // invalid or unspecified is a wildcard
 	port          int
+	peer          netip.Addr // valid only for a DNAT forward
+	destination   int
 	setup         mtproxy.Setup
 	listen        string
 }
@@ -140,7 +142,11 @@ type mtProxyTrafficBinding struct {
 func (b mtProxyTrafficBinding) quotaName() string { return "q_" + strings.TrimPrefix(b.counter, "p_") }
 
 func (b mtProxyTrafficBinding) ruleID(direction string) string {
-	digest := sha256.Sum256(fmt.Appendf(nil, "%s|%s|%d", b.counter, b.host, b.port))
+	key := fmt.Appendf(nil, "%s|%s|%d", b.counter, b.host, b.port)
+	if b.peer.IsValid() {
+		key = fmt.Appendf(key, "|%s|%d", b.peer, b.destination)
+	}
+	digest := sha256.Sum256(key)
 	return fmt.Sprintf("%s_%x", direction, digest[:8])
 }
 
@@ -148,9 +154,12 @@ func mtProxyTrafficBindings() ([]mtProxyTrafficBinding, map[string]bool, error) 
 	active := make(map[string]bool)
 	var bindings []mtProxyTrafficBinding
 	var tunnels map[string]manage.Tunnel
-	for _, mode := range []string{mtproxy.ModeNative, mtproxy.ModeWeb} {
-		dir := mtProxyModeDir(mode)
-		entries, err := os.ReadDir(dir)
+	for _, sources := range []struct{ dir, mode, prefix string }{
+		{mtProxyModeDir(mtproxy.ModeNative), mtproxy.ModeNative, ""},
+		{mtProxyModeDir(mtproxy.ModeWeb), mtproxy.ModeWeb, ""},
+		{filepath.Join(mtProxyModeDir(mtproxy.ModeNative), "omni"), mtproxy.ModeNative, "routed:backpack-omni-"},
+	} {
+		entries, err := os.ReadDir(sources.dir)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -163,41 +172,49 @@ func mtProxyTrafficBindings() ([]mtProxyTrafficBinding, map[string]bool, error) 
 				continue
 			}
 			var draft mtProxyDraft
-			if err := app.LoadState(filepath.Join(dir, entry.Name()), &draft); err != nil {
+			if err := app.LoadState(filepath.Join(sources.dir, entry.Name()), &draft); err != nil {
 				return nil, nil, err
 			}
+			mode := sources.mode
 			if draft.Setup.Validate() != nil || (mode == mtproxy.ModeWeb) != (draft.Setup.Mode == mtproxy.ModeWeb) {
 				continue
 			}
 			counter := "p_" + draft.Setup.ID()
 			active[counter] = true
-			if tunnels == nil {
-				tunnels = make(map[string]manage.Tunnel)
-				for _, tunnel := range manage.List() {
-					tunnels[tunnel.Name] = tunnel
+			key := sources.prefix + name
+			var target mtProxyTarget
+			if sources.prefix != "" {
+				target, err = loadMTProxyTarget(key)
+			} else {
+				if tunnels == nil {
+					tunnels = make(map[string]manage.Tunnel)
+					for _, tunnel := range manage.List() {
+						tunnels[tunnel.Name] = tunnel
+					}
 				}
+				t, ok := tunnels[name]
+				if !ok || !mtProxyEligible(t) {
+					continue
+				}
+				target, err = loadNativeMTProxyTarget(t)
 			}
-			t, ok := tunnels[name]
-			if !ok || !mtProxyEligible(t) {
+			if err != nil || mtProxyHasProxyProtocol(target.cfg) {
 				continue
 			}
-			cfg, err := core.LoadTunnelConfig(t.Name)
-			if err != nil || mtProxyHasProxyProtocol(cfg) {
-				continue
-			}
-			exit, err := mtProxyExit(cfg)
-			if err != nil {
-				continue
-			}
-			port, err := chooseMTProxyPort(mtProxyPorts(t, exit, mode), draft.Public)
+			port, err := chooseMTProxyPort(target.ports(mode), draft.Public)
 			if err != nil || !draft.matches(port) {
 				continue
 			}
 			host, _ := netip.ParseAddr(port.ingress)
-			bindings = append(bindings, mtProxyTrafficBinding{
-				name: name, counter: counter, mode: mode, label: draft.label(mode), limit: draft.Limit,
+			binding := mtProxyTrafficBinding{
+				name: key, counter: counter, mode: mode, label: draft.label(mode), limit: draft.Limit,
 				host: host.Unmap(), port: port.Public, setup: draft.Setup, listen: port.listen,
-			})
+			}
+			if target.routed {
+				binding.peer, _ = netip.ParseAddr(target.exit)
+				binding.destination = port.Destination
+			}
+			bindings = append(bindings, binding)
 		}
 	}
 	// A shared or overlapping listener cannot be attributed to one draft.
@@ -318,7 +335,9 @@ func (state mtProxyNFT) reconcile(bindings []mtProxyTrafficBinding, saved map[st
 	}
 	same := state.chains["rx"] && state.chains["tx"] && len(state.counters) == len(bindings)
 	wantQuotas := make(map[string]uint64)
+	hasRouted := false
 	for _, b := range bindings {
+		hasRouted = hasRouted || b.peer.IsValid()
 		have, ok := state.counters[b.counter]
 		same = same && ok && have.Bytes >= saved[b.counter] &&
 			state.rules[b.ruleID("rx")] == 1 && state.rules[b.ruleID("tx")] == 1
@@ -328,14 +347,19 @@ func (state mtProxyNFT) reconcile(bindings []mtProxyTrafficBinding, saved map[st
 				state.rules[b.ruleID("limit_rx")] == 1 && state.rules[b.ruleID("limit_tx")] == 1
 		}
 	}
-	if same && len(state.quotas) == len(wantQuotas) && len(state.rules) == 2*(len(bindings)+len(wantQuotas)) {
+	if same && (!hasRouted || state.chains["forwarded"]) && len(state.quotas) == len(wantQuotas) && len(state.rules) == 2*(len(bindings)+len(wantQuotas)) {
 		return ""
 	}
 	var script strings.Builder
 	if !state.exists {
 		fmt.Fprintf(&script, "add table %s\n", mtProxyTable)
 	}
-	for _, direction := range []struct{ chain, hook string }{{"rx", "input"}, {"tx", "output"}} {
+	type counterChain struct{ chain, hook string }
+	chains := []counterChain{{"rx", "input"}, {"tx", "output"}}
+	if state.chains["forwarded"] || hasRouted {
+		chains = append(chains, counterChain{"forwarded", "forward"})
+	}
+	for _, direction := range chains {
 		if state.chains[direction.chain] {
 			fmt.Fprintf(&script, "flush chain %s %s\n", mtProxyTable, direction.chain)
 		} else {
@@ -370,15 +394,20 @@ func (state mtProxyNFT) reconcile(bindings []mtProxyTrafficBinding, saved map[st
 			{"rx", "daddr", "dport", "original"}, {"tx", "saddr", "sport", "reply"},
 		} {
 			var match strings.Builder
-			fmt.Fprintf(&match, "add rule %s %s ", mtProxyTable, rule.chain)
-			if !wildcardMTProxyHost(b.host) {
-				family := "ip"
-				if b.host.Is6() {
-					family = "ip6"
+			if b.peer.IsValid() {
+				fmt.Fprintf(&match, "add rule %s forwarded ct status dnat ct original proto-dst %d ip %s %s tcp %s %d ct direction %s ",
+					mtProxyTable, b.port, rule.addrField, b.peer, rule.portField, b.destination, rule.direction)
+			} else {
+				fmt.Fprintf(&match, "add rule %s %s ", mtProxyTable, rule.chain)
+				if !wildcardMTProxyHost(b.host) {
+					family := "ip"
+					if b.host.Is6() {
+						family = "ip6"
+					}
+					fmt.Fprintf(&match, "%s %s %s ", family, rule.addrField, b.host)
 				}
-				fmt.Fprintf(&match, "%s %s %s ", family, rule.addrField, b.host)
+				fmt.Fprintf(&match, "tcp %s %d ct direction %s ", rule.portField, b.port, rule.direction)
 			}
-			fmt.Fprintf(&match, "tcp %s %d ct direction %s ", rule.portField, b.port, rule.direction)
 			// Both directions draw from the same budget. Count only packets let through.
 			if b.limit != 0 {
 				fmt.Fprintf(&script, "%squota name %q drop comment %q\n",

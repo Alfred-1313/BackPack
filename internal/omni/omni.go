@@ -47,6 +47,11 @@ func Label(mode string) string {
 	return strings.ToUpper(mode)
 }
 
+// UsesNATForward reports whether the manager forwards to the peer's private IP.
+func UsesNATForward(mode string) bool {
+	return knownTransport(mode) && mode != "reverse-mux" && mode != "hysteria"
+}
+
 // Options lists the helper carriers offered for setup and Connection Test.
 func Options() []map[string]string {
 	out := make([]map[string]string, 0, len(transports))
@@ -70,6 +75,9 @@ func Options() []map[string]string {
 			item["secret"] = "1"
 		}
 		item["forward"] = "1"
+		if UsesNATForward(t.value) {
+			item["mtproxy"] = "native"
+		}
 		if direction == "direct" {
 			item["udp"] = "1"
 		}

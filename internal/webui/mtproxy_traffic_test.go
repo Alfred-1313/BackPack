@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -61,5 +63,33 @@ func TestMTProxyAccountingWaitsForTheConfiguredProxy(t *testing.T) {
 	bindings := []mtProxyTrafficBinding{{listen: target.Listener.Addr().String(), setup: s}}
 	if ready := verifiedMTProxyBindings(context.Background(), bindings, nil); len(ready) != 0 {
 		t.Fatal("accounting started for an unrelated service on the forwarding port")
+	}
+}
+
+func TestOmniMTProxyAccountingMatchesTheOriginalAndTranslatedPorts(t *testing.T) {
+	binding := mtProxyTrafficBinding{
+		name: "routed:backpack-omni-gre", counter: "p_omni", port: 49003,
+		peer: netip.MustParseAddr("10.10.7.2"), destination: 49004, limit: 8192,
+	}
+	script := (mtProxyNFT{}).reconcile([]mtProxyTrafficBinding{binding}, nil)
+	for _, want := range []string{
+		"forwarded { type filter hook forward",
+		"forwarded ct status dnat ct original proto-dst 49003 ip daddr 10.10.7.2 tcp dport 49004 ct direction original",
+		"forwarded ct status dnat ct original proto-dst 49003 ip saddr 10.10.7.2 tcp sport 49004 ct direction reply",
+		"quota name " + `"q_omni" drop`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("missing %q in accounting update", want)
+		}
+	}
+
+	if os.Getenv("BACKPACK_ISOLATED_VM") == "1" {
+		if nft, err := exec.LookPath("nft"); err == nil {
+			cmd := exec.Command(nft, "--check", "-f", "-")
+			cmd.Stdin = strings.NewReader(script)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("routed accounting rules rejected by nft: %v, %s", err, out)
+			}
+		}
 	}
 }

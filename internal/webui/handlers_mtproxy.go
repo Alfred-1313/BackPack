@@ -25,6 +25,7 @@ import (
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/mtproxy"
 	"github.com/backpack/backpack/internal/node"
+	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
 )
@@ -41,6 +42,7 @@ const mtProxyPahlaviCarrier = "pahlavi/tcp"
 
 var mtProxyReverseCarriers = []string{
 	"tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "pck", "quic", "kcp", "gost", "anytls",
+	"stealth", "naive", "xhttp", "reality",
 	"native/xtcpmux", "native/xwsmux", "native/dagger-http", "native/dagger-https", "native/dagger-xhttp",
 	"backhaul/xtcpmux", "backhaul/xwsmux", "paqet/kcp", mtProxyPahlaviCarrier,
 }
@@ -196,6 +198,78 @@ func mtProxyHasProxyProtocol(cfg config.Config) bool {
 	return cfg.Server.ProxyProtocol || (cfg.Backhaul.Mux != nil && cfg.Backhaul.Mux.ProxyProtocol)
 }
 
+type mtProxyTarget struct {
+	tunnel manage.Tunnel
+	cfg    config.Config
+	exit   string
+	routed bool
+}
+
+func loadMTProxyTarget(name string) (mtProxyTarget, error) {
+	if instance, routed := strings.CutPrefix(name, "routed:backpack-omni-"); routed {
+		unit, valid := routedLogUnit(name)
+		if !valid || unit != omni.ServiceName(instance) {
+			return mtProxyTarget{}, fmt.Errorf("invalid OmniTunnel identity")
+		}
+		forward, err := manage.ReadOmniMTProxy(instance)
+		if err != nil {
+			return mtProxyTarget{}, err
+		}
+		t := manage.Tunnel{Name: instance, Role: "iran", Service: unit,
+			Transport: "omni-" + forward.Mode, Ports: forward.Ports}
+		return mtProxyTarget{tunnel: t, exit: forward.Exit, routed: true}, nil
+	}
+	if err := core.CheckName(name); err != nil {
+		return mtProxyTarget{}, err
+	}
+	t, ok := manage.Find(name)
+	if !ok || !mtProxyEligible(t) {
+		return mtProxyTarget{}, fmt.Errorf("choose a tunnel that forwards TCP ports")
+	}
+	return loadNativeMTProxyTarget(t)
+}
+
+func loadNativeMTProxyTarget(t manage.Tunnel) (mtProxyTarget, error) {
+	cfg, err := core.LoadTunnelConfig(t.Name)
+	if err != nil {
+		return mtProxyTarget{}, fmt.Errorf("could not read the tunnel configuration")
+	}
+	exit, err := mtProxyExit(cfg)
+	if err != nil {
+		return mtProxyTarget{}, fmt.Errorf("could not read the private tunnel address")
+	}
+	return mtProxyTarget{tunnel: t, cfg: cfg, exit: exit}, nil
+}
+
+func (t mtProxyTarget) ports(mode string) []mtProxyPort {
+	ports := mtProxyPorts(t.tunnel, t.exit, mode)
+	if t.routed {
+		// OmniTunnel uses PREROUTING for the public ingress. Locally, verify
+		// the expected MTProxy by addressing it through the private tunnel.
+		for i := range ports {
+			ports[i].listen = net.JoinHostPort(t.exit, strconv.Itoa(ports[i].Destination))
+		}
+	}
+	return ports
+}
+
+func (t mtProxyTarget) apply(ctx context.Context, rule string, remove bool) error {
+	if t.routed {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		return manage.ApplyOmniMTProxyForward(ctx, t.tunnel.Name, rule, remove)
+	}
+	return manage.ApplyMTProxyForward(t.tunnel, rule, remove)
+}
+
+func mtProxyStatePath(target mtProxyTarget, mode string) string {
+	dir := mtProxyModeDir(mode)
+	if target.routed {
+		dir = filepath.Join(dir, "omni")
+	}
+	return filepath.Join(dir, target.tunnel.Name+".json")
+}
+
 var mtProxyMu sync.Mutex
 
 func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
@@ -208,32 +282,26 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown MTProxy mode", http.StatusBadRequest)
 		return
 	}
-	if err := core.CheckName(name); err != nil {
+	mtProxyMu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			mtProxyMu.Unlock()
+		}
+	}()
+	target, err := loadMTProxyTarget(name)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	t, ok := manage.Find(name)
-	if !ok || !mtProxyEligible(t) {
-		http.Error(w, "choose a tunnel that forwards TCP ports", http.StatusBadRequest)
-		return
-	}
-	cfg, err := core.LoadTunnelConfig(name)
-	if err != nil {
-		http.Error(w, "could not read the tunnel configuration", http.StatusConflict)
-		return
-	}
-	exit, err := mtProxyExit(cfg)
-	if err != nil {
-		http.Error(w, "could not read the private tunnel address", http.StatusConflict)
-		return
-	}
-	ports := mtProxyPorts(t, exit, mode)
+	t, cfg, exit := target.tunnel, target.cfg, target.exit
+	ports := target.ports(mode)
 	var note string
 	if mode == mtproxy.ModeWeb && exit != "127.0.0.1" {
 		note = "WEB requires a loopback TCP mapping on both servers. Use a reverse stream tunnel or direct PCK."
 	}
 	samePort := cfg.Pahlavi.Present()
-	nativeOnly := samePort || cfg.CTunnel.Present()
+	nativeOnly := target.routed || samePort || cfg.CTunnel.Present()
 	switch {
 	case mode == mtproxy.ModeWeb && nativeOnly:
 		note = "MTProto WEB needs a loopback-only forward, which this tunnel does not support."
@@ -245,25 +313,23 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 		note = "Choose a tunnel with PROXY protocol disabled."
 	}
 
-	pair, paired := manage.PairFor(name)
-	run := s.nodes.Runner()
-	managed := paired && run != nil
+	var pair manage.Pair
+	var run node.Runner
+	if !target.routed && s.nodes != nil {
+		pair, _ = manage.PairFor(name)
+		run = s.nodes.Runner()
+	}
+	managed := pair.Node != "" && run != nil
 	udp := (cfg.Server.BindAddr != "" && cfg.Server.ForwardsUDP()) || cfg.L3.AcceptUDP || cfg.CTunnel.Present()
+	reserved := routedPortReservations(os.DirFS(app.ConfigDir), os.DirFS(app.ServiceDir), name)
 	plan := func(public, destination int) (mtProxyPort, string, error) {
 		if note != "" {
 			return mtProxyPort{}, "", fmt.Errorf("%s", note)
 		}
-		return planMTProxyForward(t, ports, public, destination, exit, mode, udp)
+		return planMTProxyForward(t, ports, public, destination, exit, mode, udp, reserved)
 	}
 
-	path := filepath.Join(mtProxyModeDir(mode), name+".json")
-	mtProxyMu.Lock()
-	locked := true
-	defer func() {
-		if locked {
-			mtProxyMu.Unlock()
-		}
-	}()
+	path := mtProxyStatePath(target, mode)
 	var draft mtProxyDraft
 	if err := app.LoadState(path, &draft); err != nil {
 		http.Error(w, "could not read the saved MTProxy setup", http.StatusInternalServerError)
@@ -271,13 +337,17 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	saved := draft.Setup.Validate() == nil && mtproxy.ValidPublicHost(draft.Host)
 	current, _ := chooseMTProxyPort(ports, draft.Public)
+	if target.routed && saved && !draft.matches(current) && note == "" {
+		note = "The private address or forwarding rule has changed. Remove this setup and create it again."
+	}
 
 	switch r.Method {
 	case http.MethodGet:
 		locked = false
 		mtProxyMu.Unlock()
 		out := map[string]any{"ports": ports, "host": panelHost(r), "version": mtproxy.Version, "note": note,
-			"bind": exit, "managed": managed, "samePort": samePort, "nativeOnly": nativeOnly, "active": manage.IsActive(t.Service)}
+			"name": t.Name, "routed": target.routed, "bind": exit, "managed": managed, "samePort": samePort,
+			"nativeOnly": nativeOnly, "active": manage.IsActive(t.Service)}
 		if saved {
 			out["proxy"] = draft.display(current)
 			out["quota"] = s.mtProxyTraffic.status(name, draft, mode)
@@ -426,12 +496,13 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if forward != "" {
-				if err := manage.ApplyMTProxyForward(t, forward, false); err != nil {
+				if err := target.apply(r.Context(), forward, false); err != nil {
 					_ = os.Remove(path)
 					http.Error(w, err.Error(), http.StatusConflict)
 					return
 				}
 			}
+			s.tunnelList.invalidate()
 			writeJSON(w, draft.display(port))
 		case "sponsor":
 			tag := strings.ToLower(strings.TrimSpace(req.Sponsor))
@@ -479,7 +550,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if saved && draft.Forward != "" {
-				if err := manage.ApplyMTProxyForward(t, draft.Forward, true); err != nil {
+				if err := target.apply(r.Context(), draft.Forward, true); err != nil {
 					http.Error(w, err.Error(), http.StatusConflict)
 					return
 				}
@@ -488,6 +559,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "could not remove the saved MTProxy setup", http.StatusInternalServerError)
 				return
 			}
+			s.tunnelList.invalidate()
 			writeJSON(w, map[string]bool{"cleared": true})
 		default:
 			http.Error(w, "unknown MTProxy action", http.StatusBadRequest)
@@ -521,7 +593,7 @@ func mtProxyBusy(port int) string {
 	return fmt.Sprintf("Port %d (TCP) is already in use on Kharej.", port)
 }
 
-func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destination int, exit, mode string, udp bool) (mtProxyPort, string, error) {
+func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destination int, exit, mode string, udp bool, reserved string) (mtProxyPort, string, error) {
 	if public < 1 || public > 65535 || destination < 0 || destination > 65535 {
 		return mtProxyPort{}, "", fmt.Errorf("enter port numbers from 1 to 65535")
 	}
@@ -556,7 +628,7 @@ func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destinatio
 		control = t.Addr
 	}
 	check := manage.CheckForwardPorts(manage.ForwardPortCheck{
-		Ports: left, TCP: true, UDP: udp, TunnelPort: control, TunnelTransport: t.Transport,
+		Ports: left, TCP: true, UDP: udp, TunnelPort: control, TunnelTransport: t.Transport, Reserved: reserved,
 	})
 	if check.Ports != "" {
 		return mtProxyPort{}, "", fmt.Errorf("%s", check.Ports)

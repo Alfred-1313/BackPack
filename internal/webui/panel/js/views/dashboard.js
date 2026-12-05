@@ -340,22 +340,14 @@ ${st ? `<div class="permenu">
   <button data-do="stop"><span>${svg('stop')}</span>Stop</button>
   <button data-do="restart"><span>${svg('restart')}</span>Restart</button>
   <div class="sep2"></div>
-  ${t.routedID ? `
-    ${t.transport?.startsWith('omni-') ? `<button data-do="omni"><span>${BTN.more}</span>Settings</button>` : ''}
-    ${t.canRoutedSetup ? `<button data-do="share"><span>${svg('link')}</span>Setup link…</button>` : ''}
-    ${t.transport?.startsWith('omni-') ? `<button class="danger" data-do="delete"><span>${svg('trash')}</span>Delete</button>` : ''}
-  ` : `
-  <!-- Offered only while the other end is unknown. Everything the fleet does
-       for a tunnel is gated on knowing where that end lives, and a tunnel not
-       built through the fleet has never had a way to say. -->
-  <!-- The line that builds the other end, as the menu prints it. -->
-  <button data-do="share"><span>${svg('link')}</span>${t.transport === 'matrix' ? 'Matrix nodes & ports' : 'Setup link…'}</button>
+  ${!t.routedID || t.canRoutedSetup ? `<button data-do="share"><span>${svg('link')}</span>${t.transport === 'matrix' ? 'Matrix nodes & ports' : 'Setup link…'}</button>` : ''}
   ${t.mtproxy ? `<button data-do="mtproxy"><span>${svg('link')}</span>MTProxy…</button>` : ''}
-  ${t.node
+  ${t.routedID && t.transport?.startsWith('omni-') ? `<button data-do="omni"><span>${BTN.more}</span>Settings</button>` : ''}
+  ${t.routedID ? '' : t.node
     ? `<button data-do="unlink"><span>${svg('link')}</span>Unlink from ${esc(t.node)}</button>`
     : `<button data-do="adopt"><span>${svg('link')}</span>Link to a server…</button>`}
-  <div class="sep2"></div>
-  <button class="danger" data-do="delete"><span>${svg('trash')}</span>Delete</button>`}
+  ${!t.routedID || t.transport?.startsWith('omni-') ? `<div class="sep2"></div>
+  <button class="danger" data-do="delete"><span>${svg('trash')}</span>Delete</button>` : ''}
 </div>
 </div>`;
 }
@@ -692,7 +684,7 @@ export function dashboard(ctx) {
       const t = store.tunnel(name);
       const iran = !t?.routedID && t?.role !== 'client' && t?.role !== 'kharej';
       const ok = await confirmBox({
-        title: `Delete <q>${esc(name)}</q>?`,
+        title: `Delete <q>${esc(t?.name || name)}</q>?`,
         body: iran && !t?.node
           ? 'Delete this end on Iran, then use the removal command to delete its other end on Kharej.'
           : 'Its config and its service are removed. This cannot be undone.',

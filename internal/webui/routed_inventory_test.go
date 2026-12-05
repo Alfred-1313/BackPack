@@ -19,7 +19,7 @@ func TestRoutedInventoryIncludesEveryOmniCarrierAndBothGOSTVersions(t *testing.T
 		mode := option["value"]
 		dir := "omnitunnel/inst/" + mode + "/"
 		config[dir+"instance.conf"] = &fstest.MapFile{Data: fmt.Appendf(nil,
-			"TYPE=%s\nROLE=client\nPEER_IP=192.0.2.20\nPORT=4096\nKEY=private-probe-key\n", mode)}
+			"TYPE=%s\nROLE=client\nPEER_IP=192.0.2.20\nPORT=4096\nPEER_ADDR=10.10.0.2\nKEY=private-probe-key\n", mode)}
 		config[dir+"pf.conf"] = &fstest.MapFile{Data: []byte("tcp:8080:90\nudp:8080:90\ntcp:9090\n")}
 		config[dir+"mux.conf"] = &fstest.MapFile{Data: []byte("1443:127.0.0.1:8443\n")}
 		services[omni.ServiceName(mode)] = &fstest.MapFile{}
@@ -54,6 +54,10 @@ func TestRoutedInventoryIncludesEveryOmniCarrierAndBothGOSTVersions(t *testing.T
 		row := byMode[id]
 		if row.Name != option["value"] || row.Role != "iran" || row.Direction != option["direction"] {
 			t.Errorf("%s was not discovered correctly: %+v", id, row)
+		}
+		wantProxy := option["value"] != "hysteria" && option["value"] != "reverse-mux"
+		if row.MTProxy != wantProxy || (option["mtproxy"] == "native") != wantProxy {
+			t.Errorf("%s exposes a different MTProxy capability in Add and Tunnels", id)
 		}
 	}
 	gre := byMode["omni-gre"]

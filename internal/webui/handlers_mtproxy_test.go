@@ -1,10 +1,16 @@
 package webui
 
 import (
+	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage"
 )
 
@@ -44,10 +50,10 @@ func TestPahlaviMTProxyReusesOnlySamePortForward(t *testing.T) {
 		t.Fatal("Pahlavi tunnel did not offer MTProxy")
 	}
 	ports := mtProxyPorts(tunnel, "127.0.0.1", "native")
-	if port, added, err := planMTProxyForward(tunnel, ports, 2083, 2083, "127.0.0.1", "native", false); err != nil || port.Destination != 2083 || added != "" {
+	if port, added, err := planMTProxyForward(tunnel, ports, 2083, 2083, "127.0.0.1", "native", false, ""); err != nil || port.Destination != 2083 || added != "" {
 		t.Fatalf("expected the existing Pahlavi forward: %+v %q %v", port, added, err)
 	}
-	if _, _, err := planMTProxyForward(tunnel, ports, 2083, 2084, "127.0.0.1", "native", false); err == nil || !strings.Contains(err.Error(), "same MTProxy port") {
+	if _, _, err := planMTProxyForward(tunnel, ports, 2083, 2084, "127.0.0.1", "native", false, ""); err == nil || !strings.Contains(err.Error(), "same MTProxy port") {
 		t.Fatalf("different ports: %v", err)
 	}
 	if ports := mtProxyPorts(tunnel, "127.0.0.1", "web"); len(ports) != 0 {
@@ -58,10 +64,10 @@ func TestPahlaviMTProxyReusesOnlySamePortForward(t *testing.T) {
 func TestMTProxyPortPlanKeepsExistingServicesAndAcceptsIndependentPorts(t *testing.T) {
 	tunnel := manage.Tunnel{Role: "server", Transport: "native/dagger-https", Ports: []string{"2083", "2087"}}
 	ports := mtProxyPorts(tunnel, "127.0.0.1", "native")
-	if _, _, err := planMTProxyForward(tunnel, ports, 2083, 45100, "127.0.0.1", "native", false); err == nil {
+	if _, _, err := planMTProxyForward(tunnel, ports, 2083, 45100, "127.0.0.1", "native", false, ""); err == nil {
 		t.Fatal("replaced a forward that belongs to another service")
 	}
-	if p, added, err := planMTProxyForward(tunnel, ports, 2083, 2083, "127.0.0.1", "native", false); err != nil || added != "" || p.Destination != 2083 {
+	if p, added, err := planMTProxyForward(tunnel, ports, 2083, 2083, "127.0.0.1", "native", false, ""); err != nil || added != "" || p.Destination != 2083 {
 		t.Fatalf("existing mapping: %+v %q %v", p, added, err)
 	}
 	listen, err := net.Listen("tcp", "127.0.0.1:0")
@@ -69,11 +75,11 @@ func TestMTProxyPortPlanKeepsExistingServicesAndAcceptsIndependentPorts(t *testi
 		t.Fatal(err)
 	}
 	public := listen.Addr().(*net.TCPAddr).Port
-	if _, _, err := planMTProxyForward(tunnel, ports, public, 45100, "127.0.0.1", "native", false); err == nil || !strings.Contains(err.Error(), "in use on this server") {
+	if _, _, err := planMTProxyForward(tunnel, ports, public, 45100, "127.0.0.1", "native", false, ""); err == nil || !strings.Contains(err.Error(), "in use on this server") {
 		t.Fatalf("busy local listener: %v", err)
 	}
 	listen.Close()
-	p, rule, err := planMTProxyForward(tunnel, ports, public, 45100, "127.0.0.1", "native", false)
+	p, rule, err := planMTProxyForward(tunnel, ports, public, 45100, "127.0.0.1", "native", false, "")
 	if err != nil || !strings.HasSuffix(rule, "=127.0.0.1:45100") || p.Public != public || p.Destination != 45100 {
 		t.Fatalf("independent forward: %+v %q %v", p, rule, err)
 	}
@@ -86,11 +92,92 @@ func TestCTunnelMTProxyForwardUsesEnginePortPairs(t *testing.T) {
 			t.Fatalf("C-Tunnel %s did not offer MTProxy", direction)
 		}
 		ports := mtProxyPorts(tunnel, "127.0.0.1", "native")
-		if port, added, err := planMTProxyForward(tunnel, ports, 2083, 2503, "127.0.0.1", "native", true); err != nil || port.Destination != 2503 || added != "" {
+		if port, added, err := planMTProxyForward(tunnel, ports, 2083, 2503, "127.0.0.1", "native", true, ""); err != nil || port.Destination != 2503 || added != "" {
 			t.Fatalf("existing forward: %+v %q %v", port, added, err)
 		}
 		if ports := mtProxyPorts(tunnel, "127.0.0.1", "web"); len(ports) != 0 {
 			t.Fatalf("C-Tunnel has no loopback-only forwards: %+v", ports)
 		}
 	}
+}
+
+func TestOmniMTProxyPanelOwnsOnlyItsTCPForward(t *testing.T) {
+	if os.Getenv("BACKPACK_ISOLATED_VM") != "1" {
+		t.Skip("requires the isolated Linux fixture")
+	}
+	name := "mtp-omni-gre-regression"
+	dir := filepath.Join(app.ConfigDir, "omnitunnel", "inst", name)
+	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	const config = "TYPE=gre\nROLE=client\nLOCAL_IP=192.0.2.12\nPEER_IP=198.51.100.4\nPORT=4512\nTUN_ADDR=10.10.7.1\nPEER_ADDR=10.10.7.2\nDEV=bpo-mtp\n"
+	const original = "tcp:49001:49002\nudp:49003:49004\n"
+	for file, data := range map[string]string{"instance.conf": config, "pf.conf": original} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target, err := loadMTProxyTarget("routed:backpack-omni-" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := mtProxyStatePath(target, "native")
+	t.Cleanup(func() { _ = os.Remove(path) })
+	srv := &server{}
+	key := "routed:backpack-omni-" + name
+	request := func(method, id, mode, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(method, "/api/mtproxy?name="+id+"&mode="+mode, strings.NewReader(body))
+		res := httptest.NewRecorder()
+		srv.handleMTProxy(res, request)
+		if res.Code != want {
+			t.Fatalf("%s %s: got %d want %d: %s", method, mode, res.Code, want, res.Body.String())
+		}
+		return res
+	}
+	res := request(http.MethodGet, key, "native", "", http.StatusOK)
+	var state struct {
+		Ports      []mtProxyPort
+		NativeOnly bool
+		Bind       string
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &state); err != nil || !state.NativeOnly ||
+		state.Bind != "10.10.7.2" || len(state.Ports) != 1 || state.Ports[0].Destination != 49002 {
+		t.Fatalf("wrong MTProxy ports: %+v %v", state, err)
+	}
+	const create = `{"action":"create","host":"proxy.example.com","domain":"www.example.com","port":49003,"destination":49004}`
+	request(http.MethodPost, key, "web", create, http.StatusConflict)
+	request(http.MethodPost, key, "native", strings.Replace(create, "49003", "49001", 1), http.StatusConflict)
+	res = request(http.MethodPost, key, "native", create, http.StatusOK)
+	var proxy struct {
+		ID, Command, Link, Bind string
+		OwnsForward             bool
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &proxy); err != nil || !proxy.OwnsForward ||
+		proxy.Bind != "10.10.7.2" || !strings.HasPrefix(proxy.Link, "https://t.me/proxy?") ||
+		!strings.HasSuffix(proxy.Command, " | sudo backpack mtproxy join") {
+		t.Fatalf("incorrect setup fields: bind %q, owns forward %v, decode %v", proxy.Bind, proxy.OwnsForward, err)
+	}
+	inspect := func(want string) {
+		t.Helper()
+		pf, err := os.ReadFile(filepath.Join(dir, "pf.conf"))
+		if err != nil || string(pf) != want {
+			t.Fatalf("forwards: %q, %v", pf, err)
+		}
+	}
+	inspect(original + "tcp:49003:49004\n")
+	request(http.MethodPost, key, "native", create, http.StatusConflict)
+	bindings, _, err := mtProxyTrafficBindings()
+	if err != nil || len(bindings) != 1 || bindings[0].name != key ||
+		bindings[0].listen != "10.10.7.2:49004" || bindings[0].port != 49003 {
+		t.Fatalf("expected one routed accounting binding: %+v, %v", bindings, err)
+	}
+	request(http.MethodPost, key, "native", `{"action":"clear","id":"stale","confirmed":true}`, http.StatusConflict)
+	request(http.MethodPost, key, "native", `{"action":"clear","id":"`+proxy.ID+`","confirmed":true}`, http.StatusOK)
+	inspect(original)
+	request(http.MethodGet, name, "native", "", http.StatusBadRequest)
 }

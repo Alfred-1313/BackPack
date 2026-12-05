@@ -169,3 +169,44 @@ func TestEditedOmniGRESetupLinkUpdatesOnlyTheMatchingKharejTunnel(t *testing.T) 
 		t.Fatalf("stopped tunnel settings did not save without a restart: %+v %v", out, err)
 	}
 }
+
+func TestOmniMTProxyForwardRollsBackWhenTheTunnelCannotRestart(t *testing.T) {
+	if os.Getenv("BACKPACK_ISOLATED_VM") != "1" {
+		t.Skip("requires the isolated Linux fixture")
+	}
+	name := "omni-mtp-rollback"
+	dir := omniGREDirectory(name)
+	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	conf := "TYPE=gre\nROLE=client\nPEER_ADDR=10.10.7.2\n"
+	const original = "udp:49003:49004\ntcp:49001:49002\n"
+	for file, body := range map[string]string{"instance.conf": conf, "pf.conf": original} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldRun, oldState := omniGRECommand, omniGREState
+	t.Cleanup(func() { omniGRECommand, omniGREState = oldRun, oldState })
+	omniGREState = func(string) (bool, bool) { return true, true }
+	var actions []string
+	omniGRECommand = func(_ context.Context, _ string, args ...string) (string, error) {
+		actions = append(actions, args[0])
+		if len(actions) == 2 {
+			return "", errors.New("fixture start failed")
+		}
+		return "", nil
+	}
+	err := ApplyOmniMTProxyForward(context.Background(), name, "49003=10.10.7.2:49004", false)
+	if err == nil || !strings.Contains(err.Error(), "fixture start failed") {
+		t.Fatalf("a failed start was not reported: %v", err)
+	}
+	pf, err := os.ReadFile(filepath.Join(dir, "pf.conf"))
+	if err != nil || string(pf) != original || strings.Join(actions, ",") != "stop,start,stop,start" {
+		t.Fatalf("forward rollback failed: %q %v %v", pf, actions, err)
+	}
+}

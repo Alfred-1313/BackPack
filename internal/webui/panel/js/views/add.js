@@ -205,8 +205,11 @@ export function addView(ctx, replaceName = '') {
         const choice = directSetup() || reverseSetup();
         return choice?.ctunnel || choice?.wattunnel || choice?.ezTunnel || choice?.udp2raw ? choice : null;
       };
+      const omniMTProxy = () => directSetup()?.mtproxy === 'native';
+      const preparesMTProxy = () => cTunnelSetup()?.ctunnel || omniMTProxy();
+
       function mtProxyModes() {
-        if (cTunnelSetup()?.ctunnel) return ['native'];
+        if (preparesMTProxy()) return ['native'];
         if (chosen.direction === 'direct') {
           if (directSetup() && chosen.carrier !== 'easytier') return [];
           return chosen.carrier === 'pck' ? ['native', 'web'] : ['native'];
@@ -216,8 +219,7 @@ export function addView(ctx, replaceName = '') {
         }
         if (chosen.transport === 'easytier-reverse') return ['native'];
         const carrier = (chosen.transport || '').replace(/^(native|backhaul)-/, '$1/');
-        return (opts.mtProxyReverse || []).includes(carrier) ||
-          ['stealth', 'naive', 'xhttp', 'reality'].includes(carrier) ? ['native', 'web'] : [];
+        return (opts.mtProxyReverse || []).includes(carrier) ? ['native', 'web'] : [];
       }
       function paintMTProxyOptional() {
         const modes = directSetup()?.paqet ? ['native', 'web'] : mtProxyModes();
@@ -1222,6 +1224,10 @@ export function addView(ctx, replaceName = '') {
           if (result) {
             result.innerHTML = r.setup ? setupLinkHTML({ ...r.setup, update: true }) : '';
             if (r.setup) bindSetupLink(result);
+            if (omniMTProxy() && mtMode.value) {
+              await showSetupProxy(result, replaceName, mtMode.value, r.setup?.host || store.get().stats?.ipv4,
+                Number(mtEntry.value), Number(mtExit.value));
+            }
           }
           store.refresh();
           building = false;
@@ -1240,7 +1246,7 @@ export function addView(ctx, replaceName = '') {
             result.innerHTML = setupLinkHTML(r);
             bindSetupLink(result);
             if (mtMode.value) {
-              const hint = cTunnelSetup()?.ctunnel ? 'MTProxy setup will appear after Kharej joins.'
+              const hint = preparesMTProxy() ? 'MTProxy setup will appear after Kharej joins.'
                 : 'After Kharej joins, open MTProxy from the tunnel card.';
               result.append(el('p', { class: 'hint', 'data-mtproxy-wait': '', text: hint }));
             }
@@ -1249,10 +1255,11 @@ export function addView(ctx, replaceName = '') {
             let closed = false;
             let hasTunnel = false;
             let preparedProxy = false;
-            const prepareProxy = !!(mtMode.value && cTunnelSetup()?.ctunnel);
+            const prepareProxy = !!(mtMode.value && preparesMTProxy());
             const mode = mtMode.value, port = Number(mtEntry.value), destination = Number(mtExit.value);
             const unsubscribe = store.subscribe(({ tunnels }) => {
-              const tunnel = tunnels.find(t => t.name === (r.name || name));
+              const tunnel = tunnels.find(t => t.name === (r.name || name) &&
+                (!omniMTProxy() || !t.routedID || t.transport === currentSetupID()));
               if (!tunnel || tunnel.state === 'waiting-peer') return;
               if (tunnel.state === 'setup-failed') {
                 if (title) title.textContent = 'Setup failed';
@@ -1275,7 +1282,7 @@ export function addView(ctx, replaceName = '') {
               if (result && prepareProxy && connected && tunnel.mtproxy && !preparedProxy) {
                 preparedProxy = true;
                 result.querySelector('[data-mtproxy-wait]')?.remove();
-                void showSetupProxy(result, name, mode, r.host, port, destination);
+                void showSetupProxy(result, tunnel.routedID || tunnel.name, mode, r.host, port, destination);
               }
             });
             stopSetupStatus = () => { closed = true; unsubscribe(); };
@@ -2905,7 +2912,7 @@ export function addView(ctx, replaceName = '') {
           if (![entry, exit].every(port => range.test(port) && Number(port) >= 1 && Number(port) <= 65535)) {
             throw new Error('In Optional → Telegram MTProxy, enter both TCP ports between 1 and 65535.');
           }
-          payload.ports = [payload.ports, mtProxyMapping()].filter(Boolean).join(', ');
+          if (!omniMTProxy()) payload.ports = [payload.ports, mtProxyMapping()].filter(Boolean).join(', ');
         }
         if (chosen.direction === 'direct') {
           payload.side = chosen.side === 'server' ? 'iran' : 'kharej';
