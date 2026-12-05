@@ -316,14 +316,11 @@ ${field(t, idx)}
   ${latencyHTML(t)}
   <div class="hcap">${esc(trafficCaption(t))}</div>
   <div class="lines">
-    ${t.routedID ? [
+    ${[
       ip && `<span class="ip">${esc(ip)}</span>`,
       port && `<span class="pt">port ${esc(port)}</span>`,
-      t.interface && `<span class="pt">${esc(t.interface)}</span>`,
-    ].filter(Boolean).join('<span class="sep"></span>') : `
-    ${ip ? `<span class="ip">${esc(ip)}</span><span class="sep"></span>` : ''}
-    <span class="pt">${t.carrier === 'l2tpv3' ? 'L2TPv3' : t.carrier === 'gretap' ? 'GRETAP' : /^(ip6)?gre$/i.test(t.carrier || '') ? 'GRE' : port ? `port ${esc(port)}` : ''}</span>
-    ${t.interface ? `<span class="sep"></span><span class="pt">${esc(t.interface)}</span>` : ''}`}
+      t.interface && `<span class="pt" title="Tunnel interface">${esc(t.interface)}</span>`,
+    ].filter(Boolean).join('<span class="sep"></span>')}
   </div>` : compactDetails(t, ip, port)}
 </div>
 
