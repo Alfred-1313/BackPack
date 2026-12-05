@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.20
+
+- **Tunnel card actions** keep Setup link in the three-dot menu for every
+  supported transport. Routed cards no longer show a duplicate link shortcut
+  beside Edit, Logs and Metrics.
+
 ## v2.0.19
 
 - **GOST 2 and GOST 3 Direct** cards verify the configured TLS relay, show its
