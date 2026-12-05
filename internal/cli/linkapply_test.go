@@ -88,6 +88,31 @@ func TestLinkApplyReportsUnverifiedHelpers(t *testing.T) {
 	}
 }
 
+func TestOmniGREReportMatchesTheNativeSetupOutput(t *testing.T) {
+	beforeProgress, beforeColor := Progress, Color
+	t.Cleanup(func() { Progress, Color = beforeProgress, beforeColor })
+	Color = false
+	want := "\n  Backpack · setup link\n" + rule +
+		"  ✓ Tunnel \"ddd\" created   direct · GRE\n" +
+		"    peer      194.107.116.21\n" +
+		"  ◌ Waiting for the Iran server …\n" +
+		"  ✓ Connected — the tunnel is up.\n" +
+		"    link      peer connected\n" + rule
+	for _, stream := range []bool{false, true} {
+		var live strings.Builder
+		Progress = nil
+		if stream {
+			Progress = func(text string) { live.WriteString(text) }
+		}
+		got := ReportLink(manage.LinkApplied{Name: "ddd", Kind: "direct", Transport: "GRE (IPv4)",
+			Peer: "194.107.116.21", Active: true, External: true,
+			AwaitPeer: func(time.Duration) (bool, string) { return true, "peer answered across the tunnel" }})
+		if got.Code != CodeOK || live.String()+got.Out != want {
+			t.Fatalf("stream=%v, output mismatch:\n%q", stream, live.String()+got.Out)
+		}
+	}
+}
+
 func TestLinkApplyPrintsOnlyTheKnownPeerEndpoint(t *testing.T) {
 	for _, tc := range []struct {
 		name, peer, dials, want string
