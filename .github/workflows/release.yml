@@ -1,14 +1,12 @@
 name: Release
 
-# Refresh the one stable release from main. Fixes do not create new versions.
+# Publish each version once, from a version bump on main.
 
 on:
   push:
     branches: [main]
+    paths: [VERSION]
   workflow_dispatch:
-
-env:
-  STABLE_RELEASE: v2.0.11
 
 permissions:
   contents: write
@@ -24,18 +22,28 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Verify the fixed stable version
+      - name: Verify a new stable version
         id: tag
         run: |
-          set -eu
-          declared="$(tr -d ' \n' < VERSION)"
-          if [ "$declared" != "$STABLE_RELEASE" ] ||
-             ! grep -Fq "Version = \"$STABLE_RELEASE\"" internal/app/app.go; then
-            echo "Keep VERSION and app.Version at $STABLE_RELEASE. Refresh this stable release from main."
+          set -euo pipefail
+          declared="$(tr -d ' \r\n' < VERSION)"
+          expected='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ ! "$declared" =~ $expected ]] ||
+             ! grep -Fq "Version = \"$declared\"" internal/app/app.go; then
+            echo "VERSION and app.Version must name the same stable vMAJOR.MINOR.PATCH."
             exit 1
           fi
-          echo "Refreshing $STABLE_RELEASE from $GITHUB_SHA"
-          echo "tag=$STABLE_RELEASE" >> "$GITHUB_OUTPUT"
+          remote_tags="$(git ls-remote --tags --refs origin 'refs/tags/v*')"
+          newest="$(awk '$2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ {
+            sub(/^refs\/tags\//, "", $2); print $2
+          }' <<< "$remote_tags" | sort -V | tail -n 1)"
+          if [[ -n "$newest" ]] && { [[ "$declared" == "$newest" ]] ||
+             [[ "$(printf '%s\n' "$newest" "$declared" | sort -V | tail -n 1)" != "$declared" ]]; }; then
+            echo "Release $declared must be newer than the existing tag $newest."
+            exit 1
+          fi
+          echo "Building $declared from $GITHUB_SHA"
+          echo "tag=$declared" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@v7
         with:
@@ -63,26 +71,20 @@ jobs:
       - name: Build release assets
         # The cgo variables the test step exported are for the runner's own
         # libpcap; build-linux.sh sets its own per architecture.
-        # Updaters pin the fork's signing key, so require a signed release.
+        # Updaters pin the repository's signing key, so require a signed release.
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-          GITHUB_REF_NAME: ${{ steps.tag.outputs.tag }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          make release ARCHES=amd64 ARMS=
+          set -euo pipefail
+          GITHUB_REF_NAME="$TAG" make release ARCHES=amd64 ARMS=
           test -s release/SHA256SUMS.sig
           # A fresh server must not need libpcap or a matching host libc.
           mkdir -p /tmp/backpack-release-root
           cp dist/backpack-linux-amd64 /tmp/backpack-release-root/backpack
-          sudo chroot /tmp/backpack-release-root /backpack -v
-
-      - name: Verify the tag matches the built version
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-        run: |
-          tag="$TAG"
-          declared="$(tr -d ' \n' < VERSION)"
-          if [ "$tag" != "$STABLE_RELEASE" ] || [ "$tag" != "$declared" ]; then
-            echo "Tag $tag does not match VERSION ($declared)."
+          actual="$(sudo chroot /tmp/backpack-release-root /backpack -v)"
+          if [[ "${actual%%$'\n'*}" != "$TAG" ]]; then
+            echo "The built binary does not report $TAG."
             exit 1
           fi
 
@@ -104,30 +106,35 @@ jobs:
           printf '\nBuilt from [%s](https://github.com/%s/commit/%s).\n' \
             "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> RELEASE_NOTES.md
 
-      - name: Publish
-        # Pinned to a commit, not the moving v2 tag: this job holds
-        # RELEASE_SIGNING_KEY, and steps in a job share a runner — so whoever
-        # can repoint that tag can read the one secret the whole update
-        # verification design rests on. Update deliberately, with the tag the
-        # SHA belongs to written beside it.
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          prerelease: false
-          make_latest: true
-          body_path: RELEASE_NOTES.md
-          # Publish the tested archive with its signed checksums and installer.
-          files: |
-            release/backpack_linux_*.tar.gz
-            release/SHA256SUMS
-            release/SHA256SUMS.sig
-            release/SBOM.txt
-            install.sh
-
-      - name: Align the stable source tag with the published build
+      - name: Publish the new release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$STABLE_RELEASE" \
-            -f "sha=$GITHUB_SHA" -F force=true
+          set -euo pipefail
+          existing="$(git ls-remote --tags --refs origin "refs/tags/$TAG")"
+          if [[ -n "$existing" ]]; then
+            echo "The tag $TAG already exists. Use a new version."
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$TAG" --notes-file RELEASE_NOTES.md --latest \
+            release/backpack_linux_*.tar.gz release/SHA256SUMS release/SHA256SUMS.sig \
+            release/SBOM.txt install.sh
+
+      - name: Verify the public release
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ref="$(git ls-remote --exit-code --tags --refs origin "refs/tags/$TAG")"
+          [[ "${ref%%$'\t'*}" == "$GITHUB_SHA" ]]
+          verify_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$verify_dir"' EXIT
+          for file in release/backpack_linux_*.tar.gz release/SHA256SUMS release/SHA256SUMS.sig release/SBOM.txt install.sh; do
+            asset="${file##*/}"
+            curl --fail --silent --show-error --location --retry 4 --retry-all-errors \
+              --connect-timeout 10 --max-time 120 \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$asset" -o "$verify_dir/$asset"
+            cmp "$file" "$verify_dir/$asset"
+          done

@@ -1,22 +1,19 @@
 # Updates & rollback
 
 Choose **Update** (option 8) in the terminal menu to install the newest
-published release from the fork. The menu and web panel are part of the same
+published BackPack release. The menu and web panel are part of the same
 binary. The update verifies the release, takes a restore point and restarts
 the active tunnels on the new binary. It checks that they come back up before
-reloading a running web panel. The same version can receive a refreshed build. The updater compares
-the installed binary with the binary hash in the signed release checksum file.
+reloading a running web panel.
 
-BackPack uses one stable version, **v2.0.11**, developed on **main**. Keep
-`VERSION` and `app.Version` unchanged; fixes refresh the existing release rather
-than creating additional version tags or releases.
+Each published BackPack update gets its own version. After `v2.0.11`, the next
+patch is `v2.0.12`. GitHub keeps the earlier releases, their signed files and
+the tags that identify their source.
 
-For maintainers, pushing to `main` requests the Release workflow, which refreshes
-the Linux amd64 archive, installer and signed checksums after the test suite
-passes. Actions must be enabled; otherwise publish and verify the tested assets
-directly. A source push alone is not a completed publication. The workflow pins
-v2.0.11, links the exact source commit in the release notes and aligns its source
-tag after publishing, so the Source code download includes the published changes.
+For maintainers, change `VERSION` and `app.Version` together and push the
+version bump to `main`. The Release workflow builds and publishes that new tag
+from the tested commit. If Actions is disabled, publish the tested and signed
+assets directly under the new tag. A source push alone is not a release.
 
 Re-running the installer also restarts an already running web panel so it
 serves the installed build immediately. A stopped panel stays stopped. If the
@@ -49,7 +46,8 @@ section in the main README.
 
 Before touching anything, Update saves a **restore point**. After installing it
 checks the restarted tunnels and restores the previous build if they fail to start.
-Use **Manage → Update Tools → Restore Points** for a manual rollback.
+In the panel, open the **Restore points** tab in **Maintenance** to roll back
+to a saved build. From the terminal, use **Manage → Update Tools → Restore Points**.
 
 ## Channels
 
@@ -66,7 +64,7 @@ release-based.
 
 ## خلاصهٔ فارسی
 
-با انتخاب **Update** (گزینهٔ ۸) از منوی ترمینال، آخرین ریلیز فورک نصب می‌شود. پنل و منو همزمان به‌روز می‌شوند و تونل‌های فعال به کارشان ادامه می‌دهند.
+با انتخاب **Update** (گزینهٔ ۸) از منوی ترمینال، آخرین ریلیز BackPack نصب می‌شود. پنل و منو همزمان به‌روز می‌شوند و تونل‌های فعال به کارشان ادامه می‌دهند.
 
 **چطور دانلود می‌کند:** مستقیم از گیت‌هاب، یا **از طریق یک تونل** وقتی خود این
 سرور به گیت‌هاب دسترسی ندارد. هر دو مسیر TLS را در گیت‌هاب terminate می‌کنند، پس
@@ -75,7 +73,9 @@ release-based.
 
 **تور ایمنی:** قبل از دست زدن به چیزی یک **restore point** ذخیره می‌کند، بعد از
 نصب نتیجه را health-check می‌کند و **اگر چیزی بالا نیامد خودش برمی‌گردد عقب**.
-دستی هم می‌شود از `Manage → Update Tools → Restore Points` برگشت.
+در پنل از تب **Restore points** در **Maintenance** به بیلد ذخیره‌شده برگرد.
+در ترمینال هم مسیر `Manage → Update Tools → Restore Points` در دسترس است.
+هر آپدیت شمارهٔ خودش را می‌گیرد و ریلیزهای قبلی روی GitHub می‌مانند.
 
 **کانال:** پیش‌فرض **stable**؛ اگر بخواهی pre-release‌ها را هم بگیری، از
 `Manage → Update Tools → Release Channel` روی **beta** بگذار.

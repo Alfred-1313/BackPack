@@ -42,15 +42,19 @@ written down, so a release made in a hurry is the same release.
       `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` first; it
       resets on reboot.
 
-## Tagging
+## Publishing a version
 
-```
-git tag -a v1.9.0 -m "v1.9.0"
-git push origin v1.9.0
-```
+Bump the patch version for each BackPack update and set the same version in
+`VERSION`, `internal/app/app.go` and the changelog. The next version after
+`v2.0.11` is `v2.0.12`.
 
-The release workflow builds every architecture, writes `SHA256SUMS`, signs it
-with the repository secret, and publishes.
+Push the version bump to `main`. The Release workflow tests that commit,
+builds the Linux amd64 archive, signs `SHA256SUMS` and publishes a new tag
+and release. A manual workflow run from `main` uses the same version checks.
+If Actions is disabled, publish the tested assets and signed checksums
+directly under a new tag pointing to the tested commit. Verify the tag and
+the public assets after publishing. Keep existing tags, releases and assets
+available for rollback.
 
 What is signed is the **tag and the list together** (`backpack release <tag>`,
 a newline, then `SHA256SUMS`), not the list alone. The list names archives,
@@ -75,9 +79,11 @@ over exactly those bytes.
 The updater already handles the common case: it verifies, it snapshots, and it
 rolls back when the tunnels do not come back. For anything worse:
 
-1. Delete the release on GitHub so the updater stops offering it.
-2. Tag a fix. Do not re-tag the same version; an updater that has already seen
-   it will not look again.
+1. Restore the previous build from **Maintenance → Restore points** on affected servers.
+2. Keep the affected release and its tag and assets. If the stable channel should
+   offer the last healthy version to new installs, mark that release as latest.
+3. Use the last healthy tag to investigate the regression and publish a fix
+   under the next version.
 
 
 
@@ -149,9 +155,9 @@ during the incident.
 یکی‌اند. این خاصیتی است که هر کسی می‌تواند خودش بررسی کند — تنها نوع ادعایی که
 ارزش گفتن دارد. با `make reproducible` امتحانش کن.
 
-**اگر انتشاری خراب بود:** آن را روی GitHub پاک کن تا updater دیگر پیشنهادش
-نکند، و یک tag اصلاحی بزن. **همان نسخه را دوباره tag نکن** — updaterای که
-یک‌بار دیده دیگر نگاه نمی‌کند.
+**اگر انتشار مشکل داشت:** روی سرور از تب **Restore points** در **Maintenance**
+به نسخهٔ قبلی برگرد. ریلیزها و تگ‌ها را در GitHub نگه دار و اصلاح را با شمارهٔ
+نسخهٔ تازه منتشر کن.
 
 </div>
 
