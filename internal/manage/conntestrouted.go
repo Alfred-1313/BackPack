@@ -54,7 +54,7 @@ func (s *ConnTestIran) startPortlessCase(c *connTestCase, i int, carrier, host, 
 		}
 		c.l3.RoutedLinkSettings = form.RoutedLinkSettings
 	} else if carrier == l3.CarrierWaterWall {
-		c.l3.WaterWallProtocol = waterwall.TestProtocol
+		c.l3.WaterWallProtocol = waterwall.DefaultProtocol
 		c.l3.MTU = 1400
 	} else {
 		c.l3.GREKey = freeGREKey()
@@ -79,7 +79,7 @@ func waterWallTestEnv(carrier string, port int) []string {
 func ctWaterWallCore(ctx context.Context, iran bool) string {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	if err := waterwall.Ensure(ctx, iran, waterwall.TestProtocol); err != nil {
+	if err := waterwall.Ensure(ctx, iran, waterwall.DefaultProtocol); err != nil {
 		return err.Error()
 	}
 	return ""

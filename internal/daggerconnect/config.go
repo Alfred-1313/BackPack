@@ -16,6 +16,11 @@ import (
 
 const CoreVersion = "v5.0.0"
 
+// TUNInterface is stable across upgrades and is shared by rendering and cleanup.
+func TUNInterface(name string) string {
+	return fmt.Sprintf("d%x", sha256.Sum256([]byte(name)))[:13]
+}
+
 type Transport struct {
 	Value     string `json:"value"`
 	Label     string `json:"label"`
@@ -218,7 +223,7 @@ func Build(name string, c config.DaggerConfig) ([]byte, error) {
 		}
 		doc["http_settings"] = map[string]any{"fake_domain": c.HTTPHost, "path": c.HTTPPath}
 	case "tun":
-		if err := setTUN(doc, profile, c, server); err != nil {
+		if err := setTUN(doc, TUNInterface(name), c, server); err != nil {
 			return nil, err
 		}
 	}
@@ -290,7 +295,7 @@ func setTUN(doc map[string]any, name string, c config.DaggerConfig, server bool)
 	if heartbeat == 0 {
 		heartbeat = 10
 	}
-	doc["tun"] = map[string]any{"encapsulation": "ipx", "name": "d" + name[3:15],
+	doc["tun"] = map[string]any{"encapsulation": "ipx", "name": name,
 		"local_addr": inner, "remote_addr": other, "encrypt": true,
 		"heartbeat_sec": heartbeat, "idle_timeout_sec": max(90, heartbeat*3)}
 	return nil

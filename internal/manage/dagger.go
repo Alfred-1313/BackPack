@@ -118,6 +118,11 @@ func CreateDaggerWithSetup(ctx, lifetime context.Context, f DaggerForm) (DaggerS
 		}
 		c.License = key
 	}
+	if c.Flavor == "tun" {
+		if err := daggerTUNAddresses(f.Name, &c); err != nil {
+			return DaggerSetup{}, err
+		}
+	}
 	if f.QuantumProfile != "" {
 		if f.Transport != "quantum" || f.QuantumProfile != "gaming" {
 			return DaggerSetup{}, fmt.Errorf("Gaming is a Quantum profile")
@@ -168,6 +173,23 @@ func CreateDaggerWithSetup(ctx, lifetime context.Context, f DaggerForm) (DaggerS
 		return DaggerSetup{}, err
 	}
 	return DaggerSetup{Service: service, Active: active, Apply: setup.Apply, Setup: setup}, nil
+}
+
+func daggerTUNAddresses(name string, c *config.DaggerConfig) error {
+	c.IranTunnelIP = strings.TrimSpace(c.IranTunnelIP)
+	c.KharejTunnelIP = strings.TrimSpace(c.KharejTunnelIP)
+	if (c.IranTunnelIP == "") != (c.KharejTunnelIP == "") {
+		return fmt.Errorf("enter both Dagger TUN IPv4 addresses, or leave both blank for automatic allocation")
+	}
+	if c.IranTunnelIP != "" {
+		return nil // The core validates the explicit addresses without replacing them.
+	}
+	pair := config.BackhaulConfig{Token: c.License}
+	if err := allocateBackhaulTUN(name, &pair); err != nil {
+		return fmt.Errorf("Dagger TUN addresses: %w", err)
+	}
+	c.IranTunnelIP, c.KharejTunnelIP = hostOf(pair.IranTunnel), hostOf(pair.KharejTunnel)
+	return nil
 }
 
 func JoinDagger(ctx context.Context, token string) (LinkApplied, error) {

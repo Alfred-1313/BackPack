@@ -17,6 +17,7 @@ import (
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/udp2rawcore"
+	"github.com/backpack/backpack/internal/waterwall"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 	"golang.org/x/sys/unix"
 )
@@ -41,7 +42,7 @@ var ctTransportNames = map[string]string{
 	"tcp": "TCP", "tcpmux": "TCP MUX", "stealth": "Stealth", "pck": "PCK",
 	"ws": "WS", "wss": "WSS", "wsmux": "WS MUX", "wssmux": "WSS MUX",
 	"kcp": "KCP FEC", "quic": "QUIC", "udp": "UDP", "udp-padder": "UDP Padder", "xdi": "xDi", ctXdiFEC: "xDi + FEC", "sni": "SNI", "gre": "GRE",
-	"waterwall-packet": "Packet Tunnel / 17", "gretap": "GRETAP", "l2tpv3": "L2TPv3 (IP)", "easytier": easytier.Label + " / TCP",
+	"waterwall-packet": fmt.Sprintf("Packet Tunnel / %d", waterwall.DefaultProtocol), "gretap": "GRETAP", "l2tpv3": "L2TPv3 (IP)", "easytier": easytier.Label + " / TCP",
 	"naive": "Naive / HTTP2", "anytls": "AnyTLS", "xhttp": "XHTTP / TLS", "reality": "REALITY / Vision", "gost": "GOST 3",
 	ctSpoofToKharej: "Iran→Kharej", ctSpoofToIran: "Kharej→Iran",
 }

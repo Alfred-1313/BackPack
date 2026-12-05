@@ -16,6 +16,7 @@ import (
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/node"
 	"github.com/backpack/backpack/internal/omni"
+	"github.com/backpack/backpack/internal/waterwall"
 )
 
 // Tunnel management endpoints.
@@ -52,15 +53,16 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
 func (s *server) handleTunnelOptions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{
-		"cores":                manage.CoreAvailability(r.Context()),
-		"families":             manage.TransportFamilies(),
-		"presets":              manage.Presets(),
-		"setupPerformance":     manage.SetupPerformanceOptions(),
-		"mtProxyReverse":       mtProxyReverseCarriers,
-		"spoofProfiles":        manage.SpoofProfiles(),
-		"pckFlags":             manage.PckFlagCycles(),
-		"interfaces":           manage.RoutableInterfaces(),
-		"reverseSetupFamilies": map[string][]string{"pck": manage.ReverseSetupFamilies("pck")},
+		"cores":                    manage.CoreAvailability(r.Context()),
+		"families":                 manage.TransportFamilies(),
+		"presets":                  manage.Presets(),
+		"setupPerformance":         manage.SetupPerformanceOptions(),
+		"waterwallProtocolDefault": waterwall.DefaultProtocol,
+		"mtProxyReverse":           mtProxyReverseCarriers,
+		"spoofProfiles":            manage.SpoofProfiles(),
+		"pckFlags":                 manage.PckFlagCycles(),
+		"interfaces":               manage.RoutableInterfaces(),
+		"reverseSetupFamilies":     map[string][]string{"pck": manage.ReverseSetupFamilies("pck")},
 		"directSetupFamilies": map[string][]string{
 			"gre": manage.DirectSetupFamilies("gre"), "ip6gre": manage.DirectSetupFamilies("ip6gre"),
 			"xdi": manage.DirectSetupFamilies("xdi"), "sni": manage.DirectSetupFamilies("sni"),

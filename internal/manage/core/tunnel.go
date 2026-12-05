@@ -11,6 +11,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/quota"
@@ -273,6 +274,9 @@ func Delete(name string) error {
 		}
 	}
 	if cfgErr == nil {
+		if err := daggerconnect.CleanupTUN(name, cfg.Dagger); err != nil {
+			return err
+		}
 		network.CleanupPckGuards(cfg.Server.Token, cfg.Client.Token, cfg.L3.Token)
 		// A GRE engine takes its link down when it stops; one that was killed
 		// could not, and the name would then refuse the next tunnel given it.
