@@ -49,6 +49,16 @@ func (s *server) handleOmni(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid OmniTunnel operation", http.StatusBadRequest)
 		return
 	}
+	if form.Args[0] == "remove" && len(form.Args) == 2 {
+		id := "routed:" + strings.TrimSuffix(omni.ServiceName(form.Args[1]), ".service")
+		tunnel, ok := configuredRoutedTunnel(id)
+		if !ok {
+			http.Error(w, "no such OmniTunnel", http.StatusNotFound)
+			return
+		}
+		s.handleRoutedDelete(w, r, tunnel, true)
+		return
+	}
 	var out bytes.Buffer
 	if err := omni.Run(form.Args, strings.NewReader(form.Token), &out, &out); err != nil {
 		http.Error(w, strings.TrimSpace(out.String()+"\n"+err.Error()), http.StatusBadRequest)

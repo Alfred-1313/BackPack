@@ -10,10 +10,10 @@ Each published BackPack update gets its own version. After `v2.0.11`, the next
 patch is `v2.0.12`. GitHub keeps the earlier releases, their signed files and
 the tags that identify their source.
 
-For maintainers, change `VERSION` and `app.Version` together and push the
-version bump to `main`. The Release workflow builds and publishes that new tag
-from the tested commit. If Actions is disabled, publish the tested and signed
-assets directly under the new tag. A source push alone is not a release.
+For maintainers, change `VERSION` and `app.Version` together in a pull
+request. After merging the PR and receiving the owner's publication approval,
+run the Release workflow manually from `main`. If Actions is disabled, publish
+the tested and signed assets directly under the new tag.
 
 Re-running the installer also restarts an already running web panel so it
 serves the installed build immediately. A stopped panel stays stopped. If the

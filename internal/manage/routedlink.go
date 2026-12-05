@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
@@ -170,7 +169,7 @@ func applyRoutedLink(raw string, options LinkApplyOptions) (LinkApplied, error) 
 			return LinkApplied{}, err
 		}
 		return LinkApplied{Name: name, Service: omni.ServiceName(name), Kind: "direct", Transport: "GRE (IPv4)",
-			Active: true, External: true, Updated: moved, Moved: moved}, nil
+			Peer: addr.String(), Active: true, External: true, Updated: moved, Moved: moved}, nil
 	}
 	if options.Host != "" || options.Name != "" {
 		return LinkApplied{}, errors.New("use the routed Setup link with its saved name and addresses")
@@ -236,15 +235,11 @@ func updateOmniGRE(ctx context.Context, name string, changes func(map[string]str
 	if !routedSetupName.MatchString(name) {
 		return false, errors.New("invalid OmniTunnel name")
 	}
-	root := filepath.Join(app.ConfigDir, "omnitunnel", "inst")
-	lock, err := os.OpenFile(filepath.Join(root, ".alloc.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	unlock, err := lockOmniInstances()
 	if err != nil {
 		return false, err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return false, errors.New("OmniTunnel setup is busy; try again shortly")
-	}
+	defer unlock()
 	body, old, err := readOmniInstance(name)
 	if err != nil {
 		return false, err
@@ -264,7 +259,7 @@ func updateOmniGRE(ctx context.Context, name string, changes func(map[string]str
 	if unitErr != nil && !errors.Is(unitErr, os.ErrNotExist) {
 		return false, unitErr
 	}
-	path := filepath.Join(root, name, "instance.conf")
+	path := filepath.Join(omniGREDirectory(name), "instance.conf")
 	if updated != body {
 		if err := app.WriteFileAtomic(path, []byte(updated), 0600); err != nil {
 			return false, err

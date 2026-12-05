@@ -1,6 +1,7 @@
 import { omniOptions, omniRun } from '../api.js';
 import { copyText, flashCopied } from '../lib/dom.js';
 import { openScreen } from '../ui/screen.js';
+import { confirmBox, confirmPeerRemoval } from '../ui/confirm.js';
 import { loadTunnels } from '../store.js';
 
 const actions = [
@@ -43,14 +44,26 @@ export function omniView(ctx) {
       e.preventDefault();
       const [command,title,...keys] = actions[action.selectedIndex];
       const val = k => form.elements[k].value.trim();
-      if (['stop','remove','start','remove-forward','mux-remove','mux-off'].includes(command) && !window.confirm(title+' on '+val('name')+'?')) return;
+      if (command === 'remove' && !await confirmBox({
+        title: 'Remove this OmniTunnel?',
+        body: 'The local configuration and service will be deleted.',
+        lines: [{ text: val('name') }],
+        go: 'Delete', danger: true,
+      })) return;
+      if (['stop','start','remove-forward','mux-remove','mux-off'].includes(command) && !window.confirm(title+' on '+val('name')+'?')) return;
       const args = [command,...keys.filter(k => k !== 'token').map(val)];
       const input = keys.includes('token') ? val('token') : '';
       if (command === 'remove-forward') args.push('--force');
       action.disabled = submit.disabled = true; result.textContent = 'Running...'; copy.hidden = true;
       try {
-        const {output} = await omniRun(args,input);
-        const text = output.replace(/\x1b\[[0-9;]*m/g,'').trim();
+        const response = await omniRun(args,input);
+        if (command === 'remove') {
+          result.textContent = response.peerHint || response.note || 'Tunnel removed.';
+          void loadTunnels();
+          if (response.removeCommand) await confirmPeerRemoval(response);
+          return;
+        }
+        const text = response.output.replace(/\x1b\[[0-9;]*m/g,'').trim();
         result.textContent = text || (command === 'list' ? 'No routed tunnels on this server.' : 'Done');
         token = text.split(/\r?\n/).map(s => s.trim()).find(s => /^[A-Za-z0-9+/]{16,}={0,2}$/.test(s)) || '';
         copy.hidden = !token;

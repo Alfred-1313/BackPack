@@ -1,11 +1,8 @@
 name: Release
 
-# Publish each version once, from a version bump on main.
+# Publish an approved version from main on manual dispatch.
 
 on:
-  push:
-    branches: [main]
-    paths: [VERSION]
   workflow_dispatch:
 
 permissions:

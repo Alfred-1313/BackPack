@@ -109,7 +109,7 @@ func applyEZTunnelPeer(ctx context.Context, l ShareLink, port uint16) (LinkAppli
 	if err := eztunnelcore.Validate(c); err != nil {
 		return LinkApplied{}, err
 	}
-	out := LinkApplied{Name: l.Name, Kind: c.Direction, Transport: eztunnelcore.LabelFor(c.Method)}
+	out := LinkApplied{Name: l.Name, Kind: c.Direction, Transport: eztunnelcore.LabelFor(c.Method), Peer: c.IranHost}
 	if !c.Listens() {
 		out.Dials = net.JoinHostPort(c.IranHost, linkPort(c.Port))
 	}

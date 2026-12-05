@@ -88,6 +88,34 @@ func TestLinkApplyReportsUnverifiedHelpers(t *testing.T) {
 	}
 }
 
+func TestLinkApplyPrintsOnlyTheKnownPeerEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name, peer, dials, want string
+	}{
+		{"IPv4", "198.51.100.41", "", "peer      198.51.100.41"},
+		{"IPv6", "[2001:db8::41]", "", "peer      2001:db8::41"},
+		{"Dialing", "198.51.100.41", "198.51.100.41:443", "dials     198.51.100.41:443"},
+		{"Unknown", "", "", ""},
+		{"Wildcard", "0.0.0.0", "", ""},
+		{"Terminal control", "198.51.100.41\x1b[2J", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := ReportLink(manage.LinkApplied{Name: "qa-kharej", Kind: "direct", Transport: "xdi",
+				Service: "qa-kharej.service", Peer: tc.peer, Dials: tc.dials, Active: true,
+				AwaitPeer: func(time.Duration) (bool, string) { return true, "peer connected" }})
+			if tc.want != "" && !strings.Contains(r.Out, tc.want) {
+				t.Fatalf("missing endpoint %q in %q", tc.want, r.Out)
+			}
+			if !strings.HasPrefix(tc.want, "peer") && strings.Contains(r.Out, "peer      ") {
+				t.Fatalf("unexpected peer row: %q", r.Out)
+			}
+			if r.Code != CodeOK || !strings.Contains(r.Out, "Connected — the tunnel is up.") || !strings.HasSuffix(r.Out, rule) {
+				t.Fatalf("incorrect end of report: %+v", r)
+			}
+		})
+	}
+}
+
 func TestLinkApplyRefusesWhatItCannotDo(t *testing.T) {
 	prevApply, prevRoot := applyLink, isRoot
 	t.Cleanup(func() { applyLink, isRoot = prevApply, prevRoot })

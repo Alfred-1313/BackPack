@@ -2,6 +2,26 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.12
+
+- **Edit Tunnel** opens the same transport cards as Add Tunnel, with the
+  existing Direct or Reverse transport selected and its settings filled in.
+- **MTProxy on routed OmniTunnel transports.** Open the same MTProxy dialog
+  from the tunnel card, configure a public TCP port on Iran and a destination
+  on Kharej, and copy the setup command. The proxy uses the private peer
+  address and its own TCP mapping.
+- **Tunnel cards without chart data** use a compact layout with clearer
+  connection status, latency and endpoint details.
+- **Delete tunnel** shows the Kharej removal command for OmniTunnel and
+  GOST Direct 2 and 3. The command identifies the matching Kharej tunnel
+  even if it has a different local name.
+- **Setup link reports** show the known Iran peer address for listening
+  transports such as XDI, alongside the connection check.
+- **PenguTunnel health** reads the core's local status after Setup and in
+  the tunnel list, with separate messages for listener conflicts, license
+  errors and a missing peer. C-Tunnel and WatTunnel Setup reports wait for
+  the peer state already used by the panel.
+
 ## v2.0.0 — unreleased
 
 ### Added

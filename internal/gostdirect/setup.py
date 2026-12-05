@@ -1,5 +1,6 @@
 """Create one native GOST TCP forward. Iran dials the TLS relay on Kharej."""
 import base64
+import fcntl
 import ipaddress
 import json
 import os
@@ -183,8 +184,17 @@ if __name__ == "__main__":
             if directory.exists():
                 shutil.rmtree(directory)
             print("{}")
-        else:
+        elif form.get("_test"):
             print(json.dumps(install(form)))
+        else:
+            root = Path("/etc/backpack/gost-direct")
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with (root/".setup.lock").open("a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise ValueError("GOST setup is busy; try again shortly") from None
+                print(json.dumps(install(form)))
     except subprocess.CalledProcessError as err:
         sys.exit(err.cmd[0]+": "+(err.stderr.decode(errors="replace").strip() or "service did not become active"))
     except Exception as err:

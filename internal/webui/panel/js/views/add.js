@@ -1,4 +1,4 @@
-import { easyMeshName, transportDisplay, transportOption } from '../lib/transports.js';
+import { easyMeshName, transportOption } from '../lib/transports.js';
 import { coreError, markCoreAvailability } from '../lib/core-availability.js';
 /* Add a tunnel: pick the side, then the transport family, then the transport,
  * then the settings that side actually has.
@@ -69,7 +69,7 @@ export function addView(ctx, replaceName = '') {
         markCoreAvailability(button, transport, opts.cores, chosen.side);
       });
       const requireCore = transport => {
-        const message = coreError(transport, opts.cores, chosen.side);
+        const message = transport ? coreError(transport, opts.cores, chosen.side) : 'Select a transport to continue.';
         if (message) oops(new Error(message));
         return !message;
       };
@@ -168,8 +168,13 @@ export function addView(ctx, replaceName = '') {
          reverse and direct are two different shapes, and each side of a tunnel
          is asked for different things — the Iran side owns the forwarded ports,
          the kharej side owns the address that is dialled. */
-      const chosen = { side: 'server', direction: 'reverse', transport: null,
-                       carrier: 'pck', preset: null };
+      const chosen = {
+        side: 'server',
+        direction: replacement?.direction || 'reverse',
+        transport: replacement?.direction === 'reverse' ? replacement.transport : null,
+        carrier: replacement?.direction === 'direct' ? replacement.transport : 'pck',
+        preset: null,
+      };
       const mtMode = el('select', { id: 'addMTPMode' }, [
         el('option', { value: '', text: 'Off' }),
         el('option', { value: 'native', text: 'MTProto · Fake TLS' }),
@@ -200,8 +205,11 @@ export function addView(ctx, replaceName = '') {
         const choice = directSetup() || reverseSetup();
         return choice?.ctunnel || choice?.wattunnel || choice?.ezTunnel || choice?.udp2raw ? choice : null;
       };
+      const omniMTProxy = () => directSetup()?.mtproxy === 'native';
+      const preparesMTProxy = () => cTunnelSetup()?.ctunnel || omniMTProxy();
+
       function mtProxyModes() {
-        if (cTunnelSetup()?.ctunnel) return ['native'];
+        if (preparesMTProxy()) return ['native'];
         if (chosen.direction === 'direct') {
           if (directSetup() && chosen.carrier !== 'easytier') return [];
           return chosen.carrier === 'pck' ? ['native', 'web'] : ['native'];
@@ -211,8 +219,7 @@ export function addView(ctx, replaceName = '') {
         }
         if (chosen.transport === 'easytier-reverse') return ['native'];
         const carrier = (chosen.transport || '').replace(/^(native|backhaul)-/, '$1/');
-        return (opts.mtProxyReverse || []).includes(carrier) ||
-          ['stealth', 'naive', 'xhttp', 'reality'].includes(carrier) ? ['native', 'web'] : [];
+        return (opts.mtProxyReverse || []).includes(carrier) ? ['native', 'web'] : [];
       }
       function paintMTProxyOptional() {
         const modes = directSetup()?.paqet ? ['native', 'web'] : mtProxyModes();
@@ -607,17 +614,17 @@ export function addView(ctx, replaceName = '') {
       const directCarriers = () => directOpts?.carriers || [];
       async function paintCarriers() {
         const grid = directChoices.querySelector('.trgrid');
-        try { directOpts = await api.directOptions(); } catch (e) { return; }
+        try { directOpts = await api.directOptions(); } catch (e) { oops(e); }
         const carriers = [...directCarriers(), ...managedDirect.values()];
-        if (!carriers.length) return;
-        grid.innerHTML = carriers.map((c, i) => {
+        const editingDirect = replacement?.direction === 'direct';
+        chosen.carrier = editingDirect ? carriers.find(c => c.value === chosen.carrier)?.value : carriers[0]?.value;
+        grid.innerHTML = carriers.map(c => {
           const needsRoot = c.needsRoot ? '<span class="root2">needs root</span>' : '';
-          return `<button class="dc${i === 0 ? ' on' : ''}" data-car="${esc(c.value)}"
+          return `<button class="dc${c.value === chosen.carrier ? ' on' : ''}" data-car="${esc(c.value)}"
             data-fn="setCar" data-args="'${esc(c.value)}'" title="${esc(c.desc || '')}">
             <span class="tn2">${transportOption(c.value, c.label)}${needsRoot}</span></button>`;
         }).join('');
         markCores(grid);
-        chosen.carrier = carriers[0].value;
         applyShape();
         showPresetDefaults();
       }
@@ -629,7 +636,9 @@ export function addView(ctx, replaceName = '') {
         const entries = (opts.families || []).flatMap(family => family.entries)
           .filter(item => chosen.side === 'server' || !item.iranOnly)
           .concat(chosen.side === 'server' ? [...managedReverse.values()] : []);
-        if (!entries.some(item => item.value === chosen.transport)) chosen.transport = entries[0]?.value || null;
+        if (!entries.some(item => item.value === chosen.transport)) {
+          chosen.transport = replacement?.direction === 'reverse' ? null : entries[0]?.value || null;
+        }
         list.innerHTML = entries.map(item => {
           const root2 = /needs root/i.test(item.desc || '') ? '<span class="root2">needs root</span>' : '';
           return `<button class="tr${item.value === chosen.transport ? ' on' : ''}" data-fn="setTr" data-args="'${esc(item.value)}'">
@@ -1215,6 +1224,10 @@ export function addView(ctx, replaceName = '') {
           if (result) {
             result.innerHTML = r.setup ? setupLinkHTML({ ...r.setup, update: true }) : '';
             if (r.setup) bindSetupLink(result);
+            if (omniMTProxy() && mtMode.value) {
+              await showSetupProxy(result, replaceName, mtMode.value, r.setup?.host || store.get().stats?.ipv4,
+                Number(mtEntry.value), Number(mtExit.value));
+            }
           }
           store.refresh();
           building = false;
@@ -1233,7 +1246,7 @@ export function addView(ctx, replaceName = '') {
             result.innerHTML = setupLinkHTML(r);
             bindSetupLink(result);
             if (mtMode.value) {
-              const hint = cTunnelSetup()?.ctunnel ? 'MTProxy setup will appear after Kharej joins.'
+              const hint = preparesMTProxy() ? 'MTProxy setup will appear after Kharej joins.'
                 : 'After Kharej joins, open MTProxy from the tunnel card.';
               result.append(el('p', { class: 'hint', 'data-mtproxy-wait': '', text: hint }));
             }
@@ -1242,10 +1255,11 @@ export function addView(ctx, replaceName = '') {
             let closed = false;
             let hasTunnel = false;
             let preparedProxy = false;
-            const prepareProxy = !!(mtMode.value && cTunnelSetup()?.ctunnel);
+            const prepareProxy = !!(mtMode.value && preparesMTProxy());
             const mode = mtMode.value, port = Number(mtEntry.value), destination = Number(mtExit.value);
             const unsubscribe = store.subscribe(({ tunnels }) => {
-              const tunnel = tunnels.find(t => t.name === (r.name || name));
+              const tunnel = tunnels.find(t => t.name === (r.name || name) &&
+                (!omniMTProxy() || !t.routedID || t.transport === currentSetupID()));
               if (!tunnel || tunnel.state === 'waiting-peer') return;
               if (tunnel.state === 'setup-failed') {
                 if (title) title.textContent = 'Setup failed';
@@ -1268,7 +1282,7 @@ export function addView(ctx, replaceName = '') {
               if (result && prepareProxy && connected && tunnel.mtproxy && !preparedProxy) {
                 preparedProxy = true;
                 result.querySelector('[data-mtproxy-wait]')?.remove();
-                void showSetupProxy(result, name, mode, r.host, port, destination);
+                void showSetupProxy(result, tunnel.routedID || tunnel.name, mode, r.host, port, destination);
               }
             });
             stopSetupStatus = () => { closed = true; unsubscribe(); };
@@ -1453,7 +1467,7 @@ export function addView(ctx, replaceName = '') {
          "now do the other side" link needs. */
       const q = ctx.query;
       if (q.get('side')) chosen.side = q.get('side') === 'kharej' ? 'client' : 'server';
-      if (q.get('kind')) chosen.direction = q.get('kind') === 'direct' ? 'direct' : 'reverse';
+      if (!replacement && q.get('kind')) chosen.direction = q.get('kind') === 'direct' ? 'direct' : 'reverse';
       const markGroup = (fn, value) => {
         const b = [...root.querySelectorAll(`[data-fn="${fn}"]`)]
           .find(x => (x.dataset.args || '').includes(value));
@@ -1466,7 +1480,7 @@ export function addView(ctx, replaceName = '') {
       wireDrawerControls();
       applyShape();
 
-      const stepTo = Number(q.get('step') || 0);
+      const stepTo = replacement ? 0 : Number(q.get('step') || 0);
       if (stepTo) {
         const steps = [...root.querySelectorAll('.step[data-s]')];
         const at = Math.min(stepTo, steps.length - 1);
@@ -2503,97 +2517,21 @@ export function addView(ctx, replaceName = '') {
 
       function stageReplacement() {
         const steps = paneList();
-        const connection = steps[1];
         root.querySelector('.dh .ttl > div').textContent = 'Edit ' + replacement.name;
-        root.querySelector('#dlgSub').textContent = 'Choose a transport and configure both ends.';
+        root.querySelector('#dlgSub').textContent = 'Edit the tunnel settings or select another transport.';
         const settings = el('button', { type: 'button', class: 'mini3', text: 'Edit settings' });
         settings.addEventListener('click', () => go('/t/' + encodeURIComponent(replacement.name) + '/edit?settings=1'));
         root.querySelector('.dh button.x').before(settings);
-        root.querySelector('#trlist').hidden = true;
-        directChoices.classList.add('rebuild-hidden');
-        const selectField = (id, label) => {
-          const select = el('select', { id });
-          const field = el('div', { class: 'f3' }, [el('label', { for: id, text: label }), select]);
-          return { field, select };
-        };
-        const direction = selectField('rebuildDirection', 'Tunnel type');
-        const family = selectField('rebuildFamily', 'Transport family');
-        const transport = selectField('rebuildTransport', 'Transport');
-        const option = (value, text) => el('option', { value, text });
-        direction.select.append(option('reverse', 'Reverse'), option('direct', 'Direct'));
-        connection.prepend(el('div', { class: 'grp3' }, [
-          el('div', { class: 'fgrid rebuild-selects' }, [direction.field, family.field, transport.field]),
-          el('p', { class: 'hint', text: 'Applying changes switches the transport. Run the new Setup command on Kharej.' }),
-        ]));
-
-        const display = entry => transportDisplay(entry.value, entry.label);
-        const related = entries => entries.map(entry => {
-          const { source } = display(entry);
-          return { ...entry, group: source?.split(' \u00b7 ')[0] || (entry.value.startsWith('gost-') ? 'GOST' : 'BackPack') };
-        });
-        const catalog = {
-          reverse: (opts.families || []).flatMap(group => group.entries.map(entry => ({ ...entry, group: group.label })))
-            .concat(related([...managedReverse.values()])),
-          direct: related([...directCarriers(), ...managedDirect.values()]),
-        };
-        const switchDirection = value => {
-          direction.select.value = value;
-          const key = value === 'direct' ? 'dir' : 'rev';
-          root.querySelector('.modeswap [data-args*="' + key + '"]')?.click();
-          root.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === key));
-        };
-        const selectTransport = (value, restore = false) => {
-          if (!value) return;
-          if (!restore && !requireCore(value)) {
-            transport.select.value = chosen.direction === 'direct' ? chosen.carrier : chosen.transport;
-            return;
-          }
-          transport.select.value = value;
-          const fn = chosen.direction === 'direct' ? 'setCar' : 'setTr';
-          const button = [...root.querySelectorAll('[data-fn="' + fn + '"]')]
-            .find(b => b.dataset.args === "'" + value + "'");
-          if (restore) {
-            chosen[chosen.direction === 'direct' ? 'carrier' : 'transport'] = value;
-            if (button) [...button.parentElement.children].forEach(item => item.classList.toggle('on', item === button));
-            applyFields(); applyPresets(); applyShape(); showPresetDefaults();
-          } else button?.click();
-        };
-        const paintTransportSelect = (preferred, restore = false) => {
-          const entries = catalog[chosen.direction];
-          const groups = [...new Set(entries.map(item => item.group))];
-          const selectedFamily = family.select.value;
-          family.select.replaceChildren(option('', 'All families'), ...groups.map(group => option(group, group)));
-          if (groups.includes(selectedFamily)) family.select.value = selectedFamily;
-          transport.select.replaceChildren();
-          for (const group of groups.filter(g => !family.select.value || g === family.select.value)) {
-            const list = entries.filter(entry => entry.group === group).map(entry => {
-              const { name, source } = display(entry);
-              const item = option(entry.value, source && source !== group ? name + ' \u00b7 ' + source : name);
-              markCoreAvailability(item, entry.value, opts.cores, chosen.side);
-              return item;
-            });
-            transport.select.append(el('optgroup', { label: group }, list));
-          }
-          const hasPreferred = [...transport.select.options].some(e => e.value === preferred);
-          const available = [...transport.select.options].find(item => !item.dataset.coreError);
-          const value = hasPreferred ? preferred : available?.value;
-          if (value && (restore || !coreError(value, opts.cores, chosen.side))) selectTransport(value, restore);
-          else transport.select.value = hasPreferred ? preferred : '';
-        };
-        direction.select.addEventListener('change', () => {
-          switchDirection(direction.select.value);
-          family.select.value = '';
-          paintTransportSelect(chosen.direction === 'direct' ? chosen.carrier : chosen.transport);
-        });
-        family.select.addEventListener('change', () => paintTransportSelect(transport.select.value));
-        transport.select.addEventListener('change', () => selectTransport(transport.select.value));
-        root.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => {
-          direction.select.value = chosen.direction;
-          family.select.value = '';
-          paintTransportSelect(chosen.direction === 'direct' ? chosen.carrier : chosen.transport);
-        }));
-        switchDirection(replacement.direction);
-        paintTransportSelect(replacement.transport, true);
+        const direct = chosen.direction === 'direct';
+        const grid = direct ? directChoices.querySelector('.trgrid') : root.querySelector('#trlist');
+        if (!(direct ? chosen.carrier : chosen.transport)) {
+          const notice = el('p', { class: 'core-setup-error', role: 'status',
+            text: 'The current transport is unavailable in this list. Select a transport to continue.' });
+          grid.before(notice);
+          grid.addEventListener('click', event => {
+            if (event.target.closest('button')) notice.remove();
+          });
+        }
 
         for (const field of [root.querySelector('#aname'), directNameRow.querySelector('input')]) {
           field.value = replacement.name;
@@ -2621,7 +2559,9 @@ export function addView(ctx, replaceName = '') {
           directPeer.value = replacement.omniGRE.peerAddr;
           directPeer.readOnly = true;
           restoreWizardFields({routedAcceptUdp: !!replacement.acceptUdp});
-          for (const field of [direction.select, family.select, transport.select]) field.disabled = true;
+          root.querySelector('#dlgSub').textContent = 'Edit the settings of this OmniTunnel GRE link.';
+          root.querySelector('[data-kind="rev"]').disabled = true;
+          grid.querySelectorAll('button:not(.on)').forEach(button => { button.disabled = true; });
           settings.hidden = true;
         }
         if (replacement.direct) restoreDirectSettings(replacement.direct);
@@ -2972,7 +2912,7 @@ export function addView(ctx, replaceName = '') {
           if (![entry, exit].every(port => range.test(port) && Number(port) >= 1 && Number(port) <= 65535)) {
             throw new Error('In Optional → Telegram MTProxy, enter both TCP ports between 1 and 65535.');
           }
-          payload.ports = [payload.ports, mtProxyMapping()].filter(Boolean).join(', ');
+          if (!omniMTProxy()) payload.ports = [payload.ports, mtProxyMapping()].filter(Boolean).join(', ');
         }
         if (chosen.direction === 'direct') {
           payload.side = chosen.side === 'server' ? 'iran' : 'kharej';

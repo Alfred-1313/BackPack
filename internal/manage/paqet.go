@@ -112,6 +112,6 @@ func paqetPeer(l ShareLink, port uint16) (config.PaqetConfig, error) {
 	return c, paqetcore.Validate(c)
 }
 func applyPaqetPeer(ctx context.Context, name string, c config.PaqetConfig) (LinkApplied, error) {
-	out := LinkApplied{Name: name, Kind: "direct", Transport: "KCP / Paqet", StatusUnavailable: true}
+	out := LinkApplied{Name: name, Kind: "direct", Transport: "KCP / Paqet", Peer: c.IranHost, StatusUnavailable: true}
 	return installLinkedHelper(out, func(cfg config.Config) bool { return reflect.DeepEqual(cfg.Paqet, c) }, func() (string, bool, error) { return installPaqet(ctx, name, c) })
 }

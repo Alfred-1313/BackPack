@@ -85,3 +85,11 @@ export function confirmBox({ title, body, lines = [], go = 'Confirm', danger = f
     scrim.addEventListener('click', ev => { if (ev.target === scrim) done(false); });
   });
 }
+export function confirmPeerRemoval(result) {
+  return confirmBox({
+    title: 'Remove the Kharej end',
+    body: result.peerHint,
+    command: result.removeCommand,
+    go: 'Done',
+  });
+}

@@ -111,6 +111,8 @@ func omniTunnelInfo(info TunnelInfo, body []byte, config fs.FS, dir string) (Tun
 		_, tokenErr := fs.Stat(config, path.Join(dir, "setup-token"))
 		info.CanRoutedSetup = info.Role == "iran" && (mode != "hysteria" && mode != "reverse-mux" || tokenErr == nil)
 		info.CanRoutedEdit = mode == "gre" && info.Role == "iran"
+		privatePeer, _ := netip.ParseAddr(fields["PEER_ADDR"])
+		info.MTProxy = info.Role == "iran" && privatePeer.Is4() && privatePeer.IsPrivate() && omni.UsesNATForward(mode)
 		if mode == "gre" {
 			body, _ := fs.ReadFile(config, path.Join(dir, "panel-settings.json"))
 			var saved struct{ Preset string }

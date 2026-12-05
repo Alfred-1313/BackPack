@@ -168,6 +168,9 @@ func Run(configPath string, ctx context.Context) {
 			if errors.Is(err, pengutunnel.ErrLicenseCooldown) {
 				os.Exit(pengutunnel.LicenseCooldownExitCode)
 			}
+			if errors.Is(err, pengutunnel.ErrLicenseUnreachable) {
+				os.Exit(pengutunnel.LicenseUnreachableExitCode)
+			}
 			os.Exit(1)
 		}
 		return

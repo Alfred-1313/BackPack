@@ -1,11 +1,7 @@
 /* What the server means by a tunnel's state.
  *
- * manage.Health reports "online", "offline" or "stopped", and the panel adds
- * "unknown" when it has not been told. The screens used to compare against
- * "running", which nothing on this codebase has ever produced: every screen
- * therefore treated a working tunnel as a dead one — the card said Stopped, the
- * overview counted it among the ones that are not running, and the link test
- * refused to offer it at all.
+ * "online" confirms the peer. A routed tunnel with an active local service
+ * can report "running" while its peer status is unavailable.
  *
  * "offline" is its own answer and not a synonym for stopped: the service is up
  * and the configuration is live, but nothing is answering on the other side.

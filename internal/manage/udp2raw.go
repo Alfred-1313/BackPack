@@ -188,7 +188,7 @@ func applyUDP2RawPeer(ctx context.Context, l ShareLink, port uint16) (LinkApplie
 	if err != nil {
 		return LinkApplied{}, err
 	}
-	out := LinkApplied{Name: l.Name, Kind: "direct", Transport: udp2rawcore.LabelFor(c.Method), StatusUnavailable: true}
+	out := LinkApplied{Name: l.Name, Kind: "direct", Transport: udp2rawcore.LabelFor(c.Method), Peer: c.IranHost, StatusUnavailable: true}
 	return installLinkedHelper(out, func(cfg config.Config) bool { return reflect.DeepEqual(cfg.UDP2Raw, c) },
 		func() (string, bool, error) { return installUDP2Raw(ctx, l.Name, c) })
 }

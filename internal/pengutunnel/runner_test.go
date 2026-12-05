@@ -18,3 +18,13 @@ func TestPenguLicenseCooldown(t *testing.T) {
 		t.Fatal("expected an explicit license rejection to take priority")
 	}
 }
+
+func TestPenguLicenseConnectivityFailureDoesNotStopRetries(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	log := &redactedLog{key: "test-tunnel-secret", cancel: cancel}
+	_, _ = log.Write([]byte("ERR license check failed: cannot reach the license server: DNS is not answering (restarting)\n"))
+	if !log.licenseUnreachable || log.licenseCooldown || log.refused || ctx.Err() != nil {
+		t.Fatal("expected a licensing connectivity failure without treating it as rejection")
+	}
+}

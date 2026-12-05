@@ -42,7 +42,7 @@ func readOmniGRE(name string) (RebuildInfo, error) {
 	}
 	dir := omniGREDirectory(name)
 	pf, err := os.ReadFile(filepath.Join(dir, "pf.conf"))
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return RebuildInfo{}, err
 	}
 	saved, _ := os.ReadFile(filepath.Join(dir, "panel-settings.json"))
@@ -60,26 +60,30 @@ func readOmniGRE(name string) (RebuildInfo, error) {
 	info := RebuildInfo{Name: name, Direction: "direct", Transport: "omni-gre",
 		Revision: helperEditRevision(body + "\x00" + string(pf) + "\x00" + string(tune) + "\x00" + string(saved)),
 		Tuning:   savedSetupTuning("omni-gre", state.Preset, options.Queue, mtu)}
-	seen := map[string]bool{}
+	// The editor has one row per public port. When TCP and UDP have
+	// different destinations, show the TCP mapping and retain the actual file
+	// if the operator only edits other settings.
+	byPort := make(map[string]int)
+	tcp := make(map[string]bool)
 	for line := range strings.SplitSeq(string(pf), "\n") {
-		parts := strings.Split(line, ":")
-		if len(parts) < 2 {
+		protocol, public, dest, ok := parseOmniForward(line)
+		if !ok {
 			continue
 		}
-		if parts[0] == "udp" {
-			info.AcceptUDP = true
+		info.AcceptUDP = info.AcceptUDP || protocol == "udp"
+		port := public
+		if dest != public {
+			port += "=" + dest
 		}
-		if parts[0] != "tcp" && parts[0] != "udp" {
-			continue
-		}
-		port := parts[1]
-		if len(parts) > 2 && parts[2] != "" && parts[2] != port {
-			port += "=" + parts[2]
-		}
-		if !seen[port] {
-			seen[port] = true
+		if i, exists := byPort[public]; exists {
+			if protocol == "tcp" && !tcp[public] {
+				info.Ports[i] = port
+			}
+		} else {
+			byPort[public] = len(info.Ports)
 			info.Ports = append(info.Ports, port)
 		}
+		tcp[public] = tcp[public] || protocol == "tcp"
 	}
 	info.OmniGRE = &RoutedPeerForm{Transport: "gre", Name: name, PeerAddr: values["PEER_IP"],
 		GREKey: values["PORT"], LocalIP: values["TUN_ADDR"] + "/30", PeerIP: values["PEER_ADDR"],
@@ -93,7 +97,7 @@ func SaveOmniGRE(ctx context.Context, name, revision string, form RoutedPeerForm
 	if !routedSetupName.MatchString(name) || form.Name != name || form.Transport != "gre" {
 		return SetupLinkInfo{}, errors.New("edit the current OmniTunnel GRE transport")
 	}
-	unlock, err := lockOmniGRE()
+	unlock, err := lockOmniInstances()
 	if err != nil {
 		return SetupLinkInfo{}, err
 	}
@@ -142,21 +146,23 @@ func SaveOmniGRE(ctx context.Context, name, revision string, form RoutedPeerForm
 	key, _ := strconv.Atoi(form.GREKey)
 	updated := replaceOmniValues(conf, map[string]string{
 		"TUN_ADDR": a, "PEER_ADDR": b, "PORT": strconv.Itoa(key), "MTU": strconv.Itoa(options.MTU)})
-	var mappings strings.Builder
-	for _, mapping := range forward {
-		mappings.WriteString("tcp:" + mapping + "\n")
-		if form.AcceptUDP {
-			mappings.WriteString("udp:" + mapping + "\n")
-		}
-	}
 	settings, _ := json.Marshal(struct{ Preset string }{Preset: form.Tuning.Preset})
 	files := []omniGREFile{
 		{filepath.Join(dir, "instance.conf"), []byte(updated)},
-		{filepath.Join(dir, "pf.conf"), []byte(mappings.String())},
 		{filepath.Join(dir, "panel-settings.json"), settings},
 	}
+	if strings.Join(parsePorts(form.Ports), ", ") != before.OmniGRE.Ports || form.AcceptUDP != before.AcceptUDP {
+		var mappings strings.Builder
+		for _, mapping := range forward {
+			mappings.WriteString("tcp:" + mapping + "\n")
+			if form.AcceptUDP {
+				mappings.WriteString("udp:" + mapping + "\n")
+			}
+		}
+		files = append(files, omniGREFile{filepath.Join(dir, "pf.conf"), []byte(mappings.String())})
+	}
 	var info SetupLinkInfo
-	_, err = saveOmniGREFiles(ctx, name, files, options, func() error {
+	_, err = saveOmniGREFiles(ctx, name, files, &options, func() error {
 		var err error
 		info, err = RoutedSetupLinkFor(name, "omni", "gre")
 		return err
@@ -164,7 +170,7 @@ func SaveOmniGRE(ctx context.Context, name, revision string, form RoutedPeerForm
 	return info, err
 }
 
-func lockOmniGRE() (func(), error) {
+func lockOmniInstances() (func(), error) {
 	lock, err := os.OpenFile(filepath.Join(app.ConfigDir, "omnitunnel", "inst", ".alloc.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
@@ -198,7 +204,7 @@ type omniGREFile struct {
 
 // saveOmniGREFiles runs under the instance allocation lock on either end.
 // Validate the result while the old files can still be restored.
-func saveOmniGREFiles(ctx context.Context, name string, files []omniGREFile, options omni.SetupOptions, validate func() error) (bool, error) {
+func saveOmniGREFiles(ctx context.Context, name string, files []omniGREFile, options *omni.SetupOptions, validate func() error) (bool, error) {
 	unit := omni.ServiceName(name)
 	unitPath := filepath.Join(app.ServiceDir, unit)
 	tunePath := filepath.Join(app.ServiceDir, unit+".d", "backpack-tuning.conf")
@@ -268,8 +274,10 @@ func saveOmniGREFiles(ctx context.Context, name string, files []omniGREFile, opt
 			return restore(err)
 		}
 	}
-	if err := omniGREConfigure(ctx, name, options, active); err != nil {
-		return restore(err)
+	if options != nil {
+		if err := omniGREConfigure(ctx, name, *options, active); err != nil {
+			return restore(err)
+		}
 	}
 	if validate != nil {
 		if err := validate(); err != nil {
@@ -288,7 +296,7 @@ func applyOmniGREEdit(ctx context.Context, result peerJoinResult, fields []strin
 	} else if err != nil {
 		return LinkApplied{}, true, err
 	}
-	unlock, err := lockOmniGRE()
+	unlock, err := lockOmniInstances()
 	if err != nil {
 		return LinkApplied{}, true, err
 	}
@@ -327,10 +335,10 @@ func applyOmniGREEdit(ctx context.Context, result peerJoinResult, fields []strin
 		values["MTU"] = strconv.Itoa(options.MTU)
 	}
 	files := []omniGREFile{{filepath.Join(omniGREDirectory(name), "instance.conf"), []byte(replaceOmniValues(body, values))}}
-	active, err := saveOmniGREFiles(ctx, name, files, options, nil)
+	active, err := saveOmniGREFiles(ctx, name, files, &options, nil)
 	if err != nil {
 		return LinkApplied{}, true, err
 	}
 	return LinkApplied{Name: name, Service: omni.ServiceName(name), Kind: "direct", Transport: omni.Label("gre"),
-		Active: active, External: true, Updated: true, AwaitPeer: routedPeerProbe(a, b)}, true, nil
+		Peer: fields[3], Active: active, External: true, Updated: true, AwaitPeer: routedPeerProbe(a, b)}, true, nil
 }

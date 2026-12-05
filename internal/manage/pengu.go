@@ -13,6 +13,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage/core"
+	"github.com/backpack/backpack/internal/manage/health"
 	"github.com/backpack/backpack/internal/pengutunnel"
 )
 
@@ -170,6 +171,9 @@ func installPengu(ctx context.Context, name string, c config.PenguConfig) (strin
 	if err := checkPenguLocal(c); err != nil {
 		return "", false, err
 	}
+	if err := checkHelperEditPorts(config.Config{}, config.Config{Pengu: c}); err != nil {
+		return "", false, err
+	}
 	return installHelperTunnel(ctx, name, struct {
 		Pengu config.PenguConfig `toml:"pengu"`
 	}{c}, pengutunnel.Ensure)
@@ -211,7 +215,7 @@ func applyPenguPeer(ctx context.Context, name string, c config.PenguConfig) (Lin
 		return LinkApplied{}, err
 	}
 	mode, _ := pengutunnel.Find(c.Mode)
-	out := LinkApplied{Name: name, Kind: c.Direction, Transport: mode.Label, StatusUnavailable: true}
+	out := LinkApplied{Name: name, Kind: c.Direction, Transport: mode.Label, Peer: c.IranHost}
 	if !mode.IPX && (!pengutunnel.Listens(c) || mode.Dualway) {
 		port := c.Port
 		if mode.Dualway {
@@ -228,8 +232,10 @@ func applyPenguPeer(ctx context.Context, name string, c config.PenguConfig) (Lin
 	done, err := installLinkedHelper(out, func(cfg config.Config) bool {
 		return reflect.DeepEqual(cfg.Pengu, c)
 	}, func() (string, bool, error) { return installPengu(ctx, name, c) })
-	if err == nil && !done.Active && helperExitedWith(done.Service, pengutunnel.LicenseExitCode) {
-		err = pengutunnel.ErrLicenseRejected
+	if !done.Active {
+		if failure := health.PenguStartupError(done.Service); failure != nil {
+			err = failure
+		}
 	}
 	return done, err
 }

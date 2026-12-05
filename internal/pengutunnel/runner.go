@@ -26,9 +26,11 @@ import (
 const Version = "v6.3.1"
 const LicenseExitCode = 78
 const LicenseCooldownExitCode = 79
+const LicenseUnreachableExitCode = 80
 
 var ErrLicenseRejected = errors.New("PenguTunnel license rejected: ask PenguCloud to activate this Iran origin IP")
 var ErrLicenseCooldown = errors.New("PenguTunnel license checks are temporarily rate-limited")
+var ErrLicenseUnreachable = errors.New("PenguTunnel could not reach the license server. Check DNS and connectivity on Kharej")
 
 const licenseFile = "/etc/backpack/pengutunnel.license"
 const maxCoreSize = 32 << 20
@@ -263,15 +265,19 @@ func Run(ctx context.Context, name string, c config.PenguConfig) error {
 	if err != nil && log.licenseCooldown {
 		return ErrLicenseCooldown
 	}
+	if err != nil && log.licenseUnreachable {
+		return ErrLicenseUnreachable
+	}
 	return err
 }
 
 type redactedLog struct {
-	key, license    string
-	line            []byte
-	refused         bool
-	licenseCooldown bool
-	cancel          context.CancelFunc
+	key, license       string
+	line               []byte
+	refused            bool
+	licenseCooldown    bool
+	licenseUnreachable bool
+	cancel             context.CancelFunc
 }
 
 func (log *redactedLog) Write(p []byte) (int, error) {
@@ -302,6 +308,7 @@ func (log *redactedLog) flush() {
 		}
 		if strings.Contains(lower, "license check failed") {
 			log.licenseCooldown = strings.Contains(lower, "too many refused license checks")
+			log.licenseUnreachable = strings.Contains(lower, "cannot reach the license server")
 		}
 		fmt.Fprintln(os.Stderr, line)
 	}

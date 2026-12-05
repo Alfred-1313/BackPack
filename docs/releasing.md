@@ -48,13 +48,14 @@ Bump the patch version for each BackPack update and set the same version in
 `VERSION`, `internal/app/app.go` and the changelog. The next version after
 `v2.0.11` is `v2.0.12`.
 
-Push the version bump to `main`. The Release workflow tests that commit,
-builds the Linux amd64 archive, signs `SHA256SUMS` and publishes a new tag
-and release. A manual workflow run from `main` uses the same version checks.
-If Actions is disabled, publish the tested assets and signed checksums
-directly under a new tag pointing to the tested commit. Verify the tag and
-the public assets after publishing. Keep existing tags, releases and assets
-available for rollback.
+Open a pull request against `main` for the version bump and its changes.
+After the owner approves publication and the PR is merged, run the Release
+workflow manually from `main`. It tests that commit, builds the Linux amd64
+archive, signs `SHA256SUMS` and publishes a new tag and release as latest.
+If Actions is disabled, publish the approved, tested assets and signed
+checksums directly under a new tag pointing to the tested commit. Verify the
+tag and the public assets after publishing. Keep existing tags, releases and
+assets available for rollback.
 
 What is signed is the **tag and the list together** (`backpack release <tag>`,
 a newline, then `SHA256SUMS`), not the list alone. The list names archives,

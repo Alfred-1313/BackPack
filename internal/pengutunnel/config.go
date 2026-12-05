@@ -132,6 +132,12 @@ func validatePorts(c config.PenguConfig, tun bool) error {
 		if !ok {
 			return fmt.Errorf("invalid port range %q", m[3])
 		}
+		first, _, _ := strings.Cut(m[3], "-")
+		start, _ := strconv.Atoi(first)
+		covers := func(port uint16) bool { return start <= int(port) && int(port) < start+count }
+		if !tun && m[1] == "" && (covers(c.HealthPort) || Listens(c) && covers(ListenPort(c))) {
+			return fmt.Errorf("TCP forward %q overlaps a PenguTunnel listener on this server", rule)
+		}
 		if m[5] != "" {
 			target, ok := portRange(m[5])
 			if !ok || target != count {
