@@ -355,8 +355,17 @@ func StartDirectPeerSetup(ctx context.Context, form NewDirectTunnel) (SetupLinkI
 	if form.EasyTierReverse {
 		kind = "reverse"
 	}
-	if form.Carrier == l3.CarrierEasyTier && form.Token == "" {
-		form.Token = randomToken(64)
+	if form.Carrier == l3.CarrierEasyTier {
+		if form.Token == "" {
+			form.Token = randomToken(64)
+		}
+		if strings.TrimSpace(form.LocalIP) == "" && strings.TrimSpace(form.PeerIP) == "" {
+			local, peer, err := SuggestDirectSubnet("")
+			if err != nil {
+				return SetupLinkInfo{}, err
+			}
+			form.LocalIP, form.PeerIP = local, peer
+		}
 	}
 	family := form.SetupFamily
 	if family == "" && form.Carrier == l3.CarrierIP6GRE {

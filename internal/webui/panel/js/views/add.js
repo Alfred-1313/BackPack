@@ -3006,7 +3006,10 @@ export function addView(ctx, replaceName = '') {
             throw new Error('Enter a mesh port from 1 to 65535.');
           }
           return createDestination('direct-peer', {
-            ...payload, side: 'iran', carrier: 'easytier', tunnelPort: port, setupFamily,
+            name: payload.name, token: payload.token, ports: payload.ports,
+            side: 'iran', carrier: 'easytier', tunnelPort: port, setupFamily,
+            peerAddr: payload.peerAddr, localIp: payload.localIp, peerIp: payload.peerIp, autoMtu: payload.autoMtu,
+            maxConnections: payload.maxConnections, bandwidthMbps: payload.bandwidthMbps,
             easytierProtocol: easyTierProtocol.value, easytierReverse: chosen.direction === 'reverse',
             acceptUdp: !!payload.routedAcceptUdp, preset: tuning?.preset, mtu: tuning?.value,
           }, api.directPeerSetup);

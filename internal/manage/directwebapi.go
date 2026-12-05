@@ -263,6 +263,14 @@ func SuggestDirectDefaults(side string) map[string]any {
 		s = sideKharej
 	}
 	local, peer := freeL3Subnet(s)
+	// A different server can already have the first free block on this one.
+	// Use the same randomized, locally checked pool as the wizard's Random action.
+	if near, far, err := SuggestDirectSubnet(""); err == nil {
+		local, peer = near, far
+		if s == sideKharej {
+			local, peer = far+"/30", hostOf(near)
+		}
+	}
 	out := map[string]any{
 		"localIp": local,
 		"peerIp":  peer,
