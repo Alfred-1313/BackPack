@@ -343,7 +343,6 @@ ${t.quotaSettable || t.botRelay || st ? `<div class="mfoot">
   <div class="card-actions">
     ${!t.routedID || t.canRoutedEdit ? `<button class="btn" data-act="edit" title="Edit" aria-label="Edit tunnel">${BTN.edit}</button>` : ''}
     <button class="btn" data-act="logs" title="Logs">${BTN.logs}</button>
-    ${t.routedID && t.canRoutedSetup ? `<button class="btn" data-act="share" title="Setup link" aria-label="Setup link">${svg('link')}</button>` : ''}
     <button class="btn" data-act="detail" title="Metrics">${BTN.chart}</button>
     <button class="btn" data-act="more" title="Tunnel actions" aria-label="Tunnel actions" aria-haspopup="true">${BTN.more}</button>
   </div>
