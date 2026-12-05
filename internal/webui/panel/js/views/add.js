@@ -2617,6 +2617,7 @@ export function addView(ctx, replaceName = '') {
           omniLocal.value = replacement.omniGRE.localIp;
           omniPeer.value = replacement.omniGRE.peerIp;
           directPeer.value = replacement.omniGRE.peerAddr;
+          directPeer.readOnly = true;
           restoreWizardFields({routedAcceptUdp: !!replacement.acceptUdp});
           for (const field of [direction.select, family.select, transport.select]) field.disabled = true;
           settings.hidden = true;
@@ -2821,6 +2822,7 @@ export function addView(ctx, replaceName = '') {
         const body = {
           name: relevant(name) ? name.value.trim() : '',
           editing: replacement?.name || '',
+          editingID: replaceName?.startsWith('routed:') ? replaceName : undefined,
           ports: localForward && relevant(forward) ? forward.value.trim() : '',
           proxy: localForward ? mtProxyMapping() : '',
           tcp: !udpOnly,

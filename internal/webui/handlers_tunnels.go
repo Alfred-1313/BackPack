@@ -93,20 +93,26 @@ func (s *server) handleForwardPortCheck(w http.ResponseWriter, r *http.Request) 
 	}
 	var check struct {
 		manage.ForwardPortCheck
-		Name    string `json:"name"`
-		Editing string `json:"editing"`
+		Name      string `json:"name"`
+		Editing   string `json:"editing"`
+		EditingID string `json:"editingID"`
 	}
 	if err := decodeJSON(w, r, &check); err != nil {
 		http.Error(w, "invalid tunnel fields", http.StatusBadRequest)
 		return
 	}
 	name := strings.TrimSpace(check.Name)
-	if !tunnelNameTaken(app.ConfigDir, app.ServiceDir, check.Editing) {
-		check.Previous = nil
+	if check.EditingID != "" {
+		tunnel, ok := configuredRoutedTunnel(check.EditingID)
+		if !ok || tunnel.info.Name != check.Editing {
+			check.EditingID, check.Editing, check.Previous = "", "", nil
+		}
+	} else if !tunnelNameTaken(app.ConfigDir, app.ServiceDir, check.Editing) {
+		check.Editing, check.Previous = "", nil
 	}
 	editing := ""
 	if check.Previous != nil {
-		editing = check.Editing
+		editing = check.EditingID
 	}
 	if check.Ports != "" || check.Proxy != "" || check.TunnelPort != "" || len(check.Auxiliary) != 0 {
 		check.Reserved = routedPortReservations(os.DirFS(app.ConfigDir), os.DirFS(app.ServiceDir), editing)
@@ -144,7 +150,7 @@ func routedPortReservations(config, services fs.FS, editing string) string {
 	var ports []string
 	for _, tunnel := range routedInventory(config, services) {
 		info := tunnel.info
-		if !tunnel.registered || info.Name == editing || tunnel.unit != omni.ServiceName(info.Name) || info.Role != "iran" || info.Ports == "" {
+		if !tunnel.registered || info.RoutedID == editing || tunnel.unit != omni.ServiceName(info.Name) || info.Role != "iran" || info.Ports == "" {
 			continue
 		}
 		dir := "omnitunnel/inst/" + info.Name + "/"
@@ -414,9 +420,7 @@ func (s *server) handleTunnelAction(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if s.tunnelCache != nil {
-			s.tunnelCache.Forget()
-		}
+		s.tunnelList.invalidate()
 		writeJSON(w, map[string]any{"status": "ok", "restarted": ok, "failed": failed})
 		return
 	}
@@ -446,6 +450,7 @@ func (s *server) handleTunnelAction(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		s.tunnelList.invalidate()
 		writeJSON(w, out)
 		return
 	default:
@@ -456,6 +461,7 @@ func (s *server) handleTunnelAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.tunnelList.invalidate()
 	writeJSON(w, s.alsoOnNode(name, action))
 }
 

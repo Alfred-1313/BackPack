@@ -2,6 +2,8 @@ package manage
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -84,5 +86,86 @@ func TestOmniGREEditPersistsAndRollsBackTheActualFiles(t *testing.T) {
 	}
 	if strings.Join(actions, ",") != "stop,start,stop,start,stop,start" {
 		t.Fatalf("failed edit did not remove the new link before restoring the old one: %v", actions)
+	}
+}
+
+// Follow the actual CLI link route with a pre-existing Kharej instance.
+func TestEditedOmniGRESetupLinkUpdatesOnlyTheMatchingKharejTunnel(t *testing.T) {
+	if os.Getenv("BACKPACK_ISOLATED_VM") != "1" {
+		t.Skip("requires the isolated Linux fixture")
+	}
+	name := "gre-far-edit-regression"
+	dir := omniGREDirectory(name)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("fixture name is already in use")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	conf := filepath.Join(dir, "instance.conf")
+	original := "TYPE=gre\nROLE=server\nLOCAL_IP=198.51.100.4\nPEER_IP=192.0.2.12\nPORT=4512\nKEY=\nTUN_ADDR=10.10.7.2\nPEER_ADDR=10.10.7.1\nDEV=bpo-far-edit\nMTU=1400\n"
+	if err := os.WriteFile(conf, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	forwards := filepath.Join(dir, "pf.conf")
+	if err := os.WriteFile(forwards, []byte("tcp:48001:48002\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	oldRun, oldConfigure, oldState := omniGRECommand, omniGREConfigure, omniGREState
+	defer func() { omniGRECommand, omniGREConfigure, omniGREState = oldRun, oldConfigure, oldState }()
+	running := true
+	var actions []string
+	var applied omni.SetupOptions
+	omniGREState = func(string) (bool, bool) { return running, true }
+	omniGRECommand = func(_ context.Context, _ string, args ...string) (string, error) {
+		actions = append(actions, args[0])
+		return "", nil
+	}
+	omniGREConfigure = func(_ context.Context, _ string, options omni.SetupOptions, active bool) error {
+		if active != running {
+			t.Fatal("stopped tunnel must not be started by an edit")
+		}
+		applied = options
+		return nil
+	}
+	iran := map[string]string{"TYPE": "gre", "LOCAL_IP": "192.0.2.12", "PEER_IP": "198.51.100.4", "PORT": "4513",
+		"TUN_ADDR": "10.10.8.1", "PEER_ADDR": "10.10.8.2"}
+	options := omni.SetupOptions{Queue: 4096, MTU: 1320}
+	setup := func() string {
+		data, err := json.Marshal(peerJoinResult{Driver: "omni", Mode: "gre", Name: name,
+			Token: omniTokenFromInstance(name, iran), OmniOptions: options})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return routedLinkScheme + base64.RawURLEncoding.EncodeToString(data)
+	}
+	out, err := applyRoutedLink(setup(), LinkApplyOptions{})
+	if err != nil || !out.Active || !out.Updated || applied != options || strings.Join(actions, ",") != "stop,start" {
+		t.Fatalf("edited Setup did not update the existing Kharej tunnel: %+v %v, %v", out, err, actions)
+	}
+	body, values, err := readOmniInstance(name)
+	if err != nil || values["PORT"] != "4513" || values["MTU"] != "1320" ||
+		values["TUN_ADDR"] != "10.10.8.2" || values["PEER_ADDR"] != "10.10.8.1" {
+		t.Fatalf("settings did not reach Kharej: %s %v", body, err)
+	}
+	if got, _ := os.ReadFile(forwards); string(got) != "tcp:48001:48002\n" {
+		t.Fatal("editing changed Kharej's own forwarding rules")
+	}
+	iran["LOCAL_IP"] = "192.0.2.13"
+	if _, err := applyRoutedLink(setup(), LinkApplyOptions{}); err == nil || !strings.Contains(err.Error(), "Move On") {
+		t.Fatalf("normal edit accepted an Iran address change: %v", err)
+	}
+	iran["LOCAL_IP"] = "192.0.2.12"
+	iran["KEY"] = strings.Repeat("ab", 32)
+	if _, err := applyRoutedLink(setup(), LinkApplyOptions{}); err == nil {
+		t.Fatal("a different engine secret was accepted")
+	}
+	delete(iran, "KEY")
+	running = false
+	actions = nil
+	options.MTU = 1350
+	if out, err := applyRoutedLink(setup(), LinkApplyOptions{}); err != nil || out.Active || !out.Updated || len(actions) != 0 {
+		t.Fatalf("stopped tunnel settings did not save without a restart: %+v %v", out, err)
 	}
 }

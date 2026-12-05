@@ -44,7 +44,7 @@ func TestRoutedPortReservationsKeepTheConfiguredProtocols(t *testing.T) {
 	if got := routedPortReservations(config, services, ""); got != "tcp:8080,udp:8081,tcp:8443" {
 		t.Fatalf("unexpected routed port reservations %q", got)
 	}
-	if got := routedPortReservations(config, services, "a"); got != "tcp:8443" {
+	if got := routedPortReservations(config, services, "routed:backpack-omni-a"); got != "tcp:8443" {
 		t.Fatalf("the edited tunnel must not reserve its own ports: %q", got)
 	}
 }

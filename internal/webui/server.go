@@ -199,7 +199,6 @@ func (s *sessionStore) clear() {
 
 type server struct {
 	mtProxyTraffic mtProxyTraffic
-	tunnelCache    *core.TTLCache[[]TunnelInfo]
 	tunnelList     tunnelList
 	authMu         sync.Mutex
 	sessions       *sessionStore
@@ -269,7 +268,6 @@ func Serve() error {
 		return err
 	}
 	srv := newServer()
-	srv.tunnelCache = core.NewTTLCache[[]TunnelInfo](850*time.Millisecond, time.Minute)
 
 	// The SOCKS5 relay, the watchdog, the Telegram bot and the alerts all
 	// deliberately run elsewhere — in the backpack-monitor service. See

@@ -176,9 +176,10 @@ func applyRoutedLink(raw string, options LinkApplyOptions) (LinkApplied, error) 
 		return LinkApplied{}, errors.New("use the routed Setup link with its saved name and addresses")
 	}
 	if fields != nil {
-		if _, old, err := readOmniInstance(result.Name); err == nil && old["ROLE"] == "server" &&
-			old["TYPE"] == "gre" && old["PEER_IP"] != fields[3] {
-			return LinkApplied{}, errors.New("an existing GRE tunnel points to another Iran address; use Move On in the panel")
+		ctx, cancel := context.WithTimeout(context.Background(), 65*time.Second)
+		defer cancel()
+		if out, handled, err := applyOmniGREEdit(ctx, result, fields); handled {
+			return out, err
 		}
 	}
 	return applyPeerJoinResult(result, options)

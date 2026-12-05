@@ -272,8 +272,6 @@ func (s *server) handleRoutedQuota(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if s.tunnelCache != nil {
-		s.tunnelCache.Forget()
-	}
+	s.tunnelList.invalidate()
 	writeJSON(w, out)
 }

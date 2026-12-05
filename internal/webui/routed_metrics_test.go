@@ -57,3 +57,13 @@ func TestTunnelListKeepsEveryCardWhileHealthChecksAreBlocked(t *testing.T) {
 	close(gate)
 	<-done
 }
+
+func TestTunnelListShowsEditedPortsWithoutWaitingForTelemetry(t *testing.T) {
+	row := TunnelInfo{Name: "gre", RoutedID: "routed:backpack-omni-gre", Transport: "omni-gre", Role: "iran", Ports: "8080", Ping: 37}
+	list := &tunnelList{rows: map[string]TunnelInfo{row.RoutedID: row}, at: time.Now()}
+	row.Ports = "2083"
+	got := list.poll([]TunnelInfo{row}, func() []TunnelInfo { return nil })[0]
+	if got.Ports != "2083" || got.Ping != 37 {
+		t.Fatalf("saved configuration did not show beside the retained metrics: %+v", got)
+	}
+}

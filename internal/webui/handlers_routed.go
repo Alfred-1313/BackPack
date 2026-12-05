@@ -93,9 +93,7 @@ func (s *server) handleRoutedAction(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	err := performRoutedAction(ctx, tunnel, r.FormValue("action"))
-	if s.tunnelCache != nil {
-		s.tunnelCache.Forget()
-	}
+	s.tunnelList.invalidate()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -124,9 +122,7 @@ func (s *server) handleRoutedMove(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
 	info, err := manage.PrepareOmniGREMove(ctx, tunnel.info.Name, strings.TrimSpace(req.Host))
-	if s.tunnelCache != nil {
-		s.tunnelCache.Forget()
-	}
+	s.tunnelList.invalidate()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -173,9 +169,7 @@ func (s *server) handleRoutedRebuild(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 65*time.Second)
 	defer cancel()
 	setup, err := manage.SaveOmniGRE(ctx, tunnel.info.Name, request.Revision, form)
-	if s.tunnelCache != nil {
-		s.tunnelCache.Forget()
-	}
+	s.tunnelList.invalidate()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
