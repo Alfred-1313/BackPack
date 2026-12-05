@@ -2049,7 +2049,8 @@ export function addView(ctx, replaceName = '') {
         };
         const certFile = field('certFile', 'TLS certificate path on Iran', { required: true, pattern: '/.*', placeholder: '/etc/ssl/certs/tunnel.pem' });
         const keyFile = field('keyFile', 'TLS private key path on Iran', { required: true, pattern: '/.*', placeholder: '/etc/ssl/private/tunnel.key' });
-        const tlsSNI = field('tlsSNI', 'TLS server name', { placeholder: 'Use the Iran address', maxlength: 253 });
+        const tlsSNI = field('tlsSNI', 'TLS server name', { placeholder: opts.backhaulAnyTLSSNI || 'www.digikala.com', maxlength: 253 });
+        tlsSNI.row.append(el('div', { class: 'hint', text: 'Use a DNS hostname, not an IP address. Leave blank to use the Iran hostname or the core installer’s default SNI.' }));
         const edge = field('edge', 'WebSocket edge address', { placeholder: 'Optional', maxlength: 253 });
         const tcp = tuningSwitch('Carry UDP over TCP', 'Allows UDP port forwarding through this Backhaul TCP tunnel.');
         const group = el('div', { class: 'grp3', hidden: true }, [

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/node"
@@ -58,6 +59,7 @@ func (s *server) handleTunnelOptions(w http.ResponseWriter, r *http.Request) {
 		"presets":                  manage.Presets(),
 		"setupPerformance":         manage.SetupPerformanceOptions(),
 		"waterwallProtocolDefault": waterwall.DefaultProtocol,
+		"backhaulAnyTLSSNI":        backhaulpremium.DefaultAnyTLSSNI,
 		"mtProxyReverse":           mtProxyReverseCarriers,
 		"spoofProfiles":            manage.SpoofProfiles(),
 		"pckFlags":                 manage.PckFlagCycles(),
