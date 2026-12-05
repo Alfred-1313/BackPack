@@ -381,6 +381,13 @@ export function addView(ctx, replaceName = '') {
       const directFields = directArea.querySelector('[name="name"]').closest('.grp3');
       const directPeer = directFields.querySelector('[data-when="server"] [name="peerAddr"]');
       const directPort = directFields.querySelector('[name="tunnelPort"]');
+      const omniGreKey = el('input', { id: 'omniGreKey', type: 'number', min: 1, max: 65535, step: 1,
+        placeholder: 'Automatic', 'aria-describedby': 'omniGreKeyHint' });
+      const omniGreKeyRow = el('div', { class: 'f3', hidden: true },
+        el('label', { for: omniGreKey.id, text: 'GRE key' }), omniGreKey,
+        el('div', { id: 'omniGreKeyHint', class: 'hint',
+          text: 'Optional. OmniTunnel uses the same key on both servers.' }));
+      directPort.closest('.f3').after(omniGreKeyRow);
       const directToken = directFields.querySelector('[data-when="server-!gre"] [name="token"]');
       const directForward = directFields.querySelector('[name="ports"]');
       const directNameRow = directFields.querySelector('[name="name"]').closest('.f3');
@@ -568,10 +575,12 @@ export function addView(ctx, replaceName = '') {
       /* What /api/direct/options said: the presets with what each sets in the PCK
          engine, and the lists its fine-tune menus offer. */
       let directOpts = null;
+      const directCarriers = () => (directOpts?.carriers || []).filter(
+        item => item.value !== 'gre' || replacement?.transport === 'gre');
       async function paintCarriers() {
         const grid = directChoices.querySelector('.trgrid');
         try { directOpts = await api.directOptions(); } catch (e) { return; }
-        const carriers = [...(directOpts.carriers || []), ...managedDirect.values()];
+        const carriers = [...directCarriers(), ...managedDirect.values()];
         if (!carriers.length) return;
         grid.innerHTML = carriers.map((c, i) => {
           const needsRoot = c.needsRoot ? '<span class="root2">needs root</span>' : '';
@@ -915,6 +924,7 @@ export function addView(ctx, replaceName = '') {
             gost ? 'Enter the port GOST listens on in Kharej.' : 'Leave blank to allocate a tunnel port automatically.')
           : isEasyTier ? 'Kharej listens on this port. Blank uses 2090.'
             : 'Kharej binds it; Iran reaches it. On PCK nothing else may use this port on the kharej.';
+        omniGreKeyRow.hidden = !routed?.greKey;
         if (routed) {
           directPort.closest('.f3').hidden = !routed.port;
           directToken.closest('.f3').hidden = !routed.secret;
@@ -2477,7 +2487,7 @@ export function addView(ctx, replaceName = '') {
         const catalog = {
           reverse: (opts.families || []).flatMap(group => group.entries.map(entry => ({ ...entry, group: group.label })))
             .concat(related([...managedReverse.values()])),
-          direct: related([...(directOpts?.carriers || []), ...managedDirect.values()]),
+          direct: related([...directCarriers(), ...managedDirect.values()]),
         };
         const switchDirection = value => {
           direction.select.value = value;
@@ -3052,9 +3062,11 @@ export function addView(ctx, replaceName = '') {
         }
         const routed = setup || directSetup();
         if (routed) {
+          if (routed.greKey && !omniGreKey.checkValidity()) throw new Error('Enter a GRE key from 1 to 65535.');
           return createDestination('routed', {
             name: payload.name, transport: routed.mode, ports: payload.ports || '', secret: payload.token || '',
             peerAddr: payload.peerAddr || '', port: payload.tunnelPort || '', acceptUdp: !!payload.routedAcceptUdp, tuning,
+            greKey: routed.greKey ? omniGreKey.value : undefined,
           }, api.routedPeerSetup);
         }
         if (waterWallSelected()) {

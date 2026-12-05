@@ -62,7 +62,7 @@ func TestConnectionTestCoversEveryPanelTransport(t *testing.T) {
 	}
 	for _, mode := range pengutunnel.Options() {
 		assertTest("direct", pengutunnel.Prefix+"direct-"+mode.ID)
-		if !mode.IPX {
+		if !mode.IPX && !mode.Dualway {
 			assertTest("reverse", pengutunnel.Prefix+"reverse-"+mode.ID)
 		}
 	}
@@ -78,6 +78,19 @@ func TestConnectionTestCoversEveryPanelTransport(t *testing.T) {
 	assertTest(matrix.Reverse, matrix.ReverseID)
 	assertTest("direct", ctGostDirect)
 	assertTest("direct", "gost-direct-v2")
+}
+
+func TestOmniGREHasItsOwnDirectConnectionTest(t *testing.T) {
+	_, err := ConnTestSelection("direct", "latency", ConnTestProtocols{Direct: []string{"gre", "omni-gre"}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range ctExtraCases() {
+		if c.tr == "omni-gre" && c.kind == "direct" && c.extra {
+			return
+		}
+	}
+	t.Fatal("omni-gre must use the OmniTunnel helper test")
 }
 
 func TestConnectionTestRoutedLinksMirrorTheKernelSettings(t *testing.T) {

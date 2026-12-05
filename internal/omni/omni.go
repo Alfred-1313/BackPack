@@ -51,21 +51,21 @@ func Label(mode string) string {
 func Options() []map[string]string {
 	out := make([]map[string]string, 0, len(transports))
 	for _, t := range transports {
-		// BackPack offers native GRE for IPv4 and IPv6.
-		// Existing helper tunnels and tokens still use the legacy mode.
-		if t.value == "gre" {
-			continue
-		}
 		direction := "direct"
 		if t.value == "reverse-mux" {
 			direction = "reverse"
 		}
 		item := map[string]string{"value": t.value, "label": t.title, "desc": t.description, "direction": direction}
-		if t.value != "icmp" && t.value != "reverse-mux" {
+		switch t.value {
+		case "gre":
+			item["greKey"] = "1"
+			item["needsRoot"] = "1"
+		case "icmp", "reverse-mux":
+		default:
 			item["port"] = "1"
 		}
 		switch t.value {
-		case "icmp", "fou", "vxlan":
+		case "gre", "icmp", "fou", "vxlan":
 		default:
 			item["secret"] = "1"
 		}

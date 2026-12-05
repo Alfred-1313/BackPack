@@ -85,7 +85,7 @@ func buildSetupPerformance() map[string]SetupPerformance {
 	}
 	for _, mode := range omni.Options() {
 		p := performance("Interface transmit queue (packets)", 256, 1000, 4096, 32, 16384)
-		p.Restart = mode["value"] != "fou" && mode["value"] != "vxlan"
+		p.Restart = mode["value"] != "gre" && mode["value"] != "fou" && mode["value"] != "vxlan"
 		switch mode["value"] {
 		case "mux", "ws":
 			p = performance("Parallel connections", 8, 16, 32, 1, 64)

@@ -5,6 +5,7 @@ The first BackPack-compatible package is based on commit `acf4e6e`.
 
 | OmniTunnel mode | What it carries |
 | --- | --- |
+| GRE (IPv4) | IP packets over kernel GRE, managed by OmniTunnel. |
 | ICMP | Plain IP packets over ICMP. Use native xDi for BackPack's encrypted ICMP mode. |
 | Routed UDP, TCP, Mux and WS | Complete IP packets through an encrypted UDP, TCP or WebSocket carrier. |
 | Hysteria2 | TCP and UDP port forwards over QUIC, using certificate verification. |
@@ -14,8 +15,10 @@ The first BackPack-compatible package is based on commit `acf4e6e`.
 | Stripe | Routed IP using multiple TCP connections. |
 | Ackless | Routed IP using authenticated raw TCP packets. |
 
-Choose BackPack’s **GRE** under **Direct** for plain kernel GRE over IPv4
-or IPv6. Existing helper GRE tunnels and their setup tokens are still supported.
+Under **Direct**, **GRE (IPv4) · OmniTunnel** uses the OmniTunnel manager
+and shares the GRE key and private addresses in the setup token. The panel
+offers it for new GRE tunnels. Existing BackPack GRE tunnels can still be
+edited in the panel. The BackPack CLI also supports native GRE over IPv6.
 
 ## Install
 
@@ -46,7 +49,8 @@ path they were created with.
 
 1. Choose the carrier under **Setup Iran ? Direct** in the CLI or
    **Add a tunnel ? Direct ? Tunnel** in the panel. Enter the IPv4 addresses
-   assigned to the two servers. You can specify the listener port on Kharej.
+   assigned to the two servers. Carriers with a listener accept a port on Kharej.
+   For OmniTunnel GRE, enter a key from 1 to 65535 or let OmniTunnel allocate one.
    Select Reverse for Reverse Mux. Stripe needs a free block of 400 consecutive TCP ports starting there.
 2. On Kharej, choose the same transport and apply the setup token. The CLI
    also accepts it through `sudo backpack omni join`. Keep the token private.
@@ -56,7 +60,7 @@ path they were created with.
    resulting token with **Apply Reverse Mux Token** on Kharej.
 
 **Manage → Routed tunnels** in the web panel lists and manages existing helper tunnels. Their systemd units start with `backpack-omni-` and its configurations live in
-`/etc/backpack/omnitunnel`. ICMP, FoU and VXLAN carry traffic in the clear.
+`/etc/backpack/omnitunnel`. GRE, ICMP, FoU and VXLAN carry traffic in the clear.
 Reverse Mux protects forwarded TCP streams through Chisel. Route any other
 sensitive traffic through encryption of its own.
 
@@ -68,7 +72,8 @@ last forward.
 ## Connection Test
 
 The standard Connection Test includes the helper carriers and GOST
-Direct when both servers use a current build. Its native GRE row tests plain kernel GRE.
+Direct when both servers use a current build. The BackPack and OmniTunnel GRE rows
+each test a pair created by their own engine.
 On IPv4, the tester creates one temporary pair at a time and sends a random
 512-byte payload through it before speed testing starts. **Echo received**
 means the payload returned intact. **Retry pending** shows the reason the

@@ -22,15 +22,20 @@ func TestEveryOmniTransportCanReachTheManualSetupCommand(t *testing.T) {
 	}
 }
 
-func TestOfferedCarriersKeepFoUAndLeaveGREToNativeSetup(t *testing.T) {
-	offered := make(map[string]bool)
+func TestOfferedCarriersMatchOmniTunnel(t *testing.T) {
+	offered := make(map[string]map[string]string)
 	for _, option := range Options() {
-		offered[option["value"]] = true
+		offered[option["value"]] = option
 	}
 	for _, transport := range transports {
-		if got, want := offered[transport.value], transport.value != "gre"; got != want {
-			t.Errorf("offered[%q] = %t, want %t", transport.value, got, want)
+		if offered[transport.value] == nil {
+			t.Errorf("%s is missing from the OmniTunnel options", transport.value)
 		}
+	}
+	gre := offered["gre"]
+	if gre["direction"] != "direct" || gre["port"] != "" || gre["secret"] != "" ||
+		gre["greKey"] != "1" || gre["udp"] != "1" || gre["needsRoot"] != "1" {
+		t.Errorf("OmniTunnel GRE settings: %v", gre)
 	}
 }
 

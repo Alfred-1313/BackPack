@@ -629,15 +629,19 @@ func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode str
 			return err
 		}
 	}
-	job := ctExtraJob{Action: "port", Name: c.name, Mode: mode}
-	r, err := ctrl.exchange(ctx, c.extraWorker, job)
-	if err != nil {
-		return err
+	job := ctExtraJob{Name: c.name, Mode: mode}
+	var port string
+	if mode != "gre" {
+		job.Action = "port"
+		r, err := ctrl.exchange(ctx, c.extraWorker, job)
+		if err != nil {
+			return err
+		}
+		if r.Port < 1 || r.Port > 65535 {
+			return errors.New("invalid test port selected on Kharej")
+		}
+		port = strconv.Itoa(r.Port)
 	}
-	if r.Port < 1 || r.Port > 65535 {
-		return errors.New("invalid test port selected on Kharej")
-	}
-	port := strconv.Itoa(r.Port)
 	if gostVersion != 0 {
 		c.entry = ctPickPort(map[int]bool{}, false)
 		if c.entry == 0 {
@@ -657,7 +661,11 @@ func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode str
 		return err
 	}
 	c.localStarted = true
-	output, err := ctOmniRun(ctx, "", "setup", mode, c.name, near, far, port)
+	args := []string{"setup", mode, c.name, near, far}
+	if port != "" {
+		args = append(args, port)
+	}
+	output, err := ctOmniRun(ctx, "", args...)
 	if err != nil {
 		return err
 	}

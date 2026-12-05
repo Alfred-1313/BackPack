@@ -662,7 +662,8 @@ func chooseDirectCarrier(extended bool) (string, bool) {
 		)
 		for _, item := range omni.Options() {
 			if item["direction"] == "direct" {
-				carriers = append(carriers, map[string]string{"value": "omni:" + item["value"], "label": item["label"], "desc": item["desc"]})
+				carriers = append(carriers, map[string]string{"value": "omni:" + item["value"], "label": item["label"] + " · OmniTunnel",
+					"desc": item["desc"], "needsRoot": item["needsRoot"]})
 			}
 		}
 	}

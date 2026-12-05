@@ -24,6 +24,7 @@ type RoutedPeerForm struct {
 	Name      string      `json:"name"`
 	PeerAddr  string      `json:"peerAddr"`
 	Port      string      `json:"port"`
+	GREKey    string      `json:"greKey"`
 	Secret    string      `json:"secret"`
 	Ports     string      `json:"ports"`
 	AcceptUDP bool        `json:"acceptUdp"`
@@ -41,6 +42,17 @@ func StartRoutedPeerSetup(ctx context.Context, form RoutedPeerForm) (SetupLinkIn
 	form.Name = strings.TrimSpace(form.Name)
 	form.PeerAddr = strings.TrimSpace(form.PeerAddr)
 	form.Port = strings.TrimSpace(form.Port)
+	form.GREKey = strings.TrimSpace(form.GREKey)
+	if form.GREKey != "" {
+		if form.Transport != "gre" || !validPort(form.GREKey) {
+			return SetupLinkInfo{}, errors.New("enter an OmniTunnel GRE key from 1 to 65535")
+		}
+		key, _ := strconv.Atoi(form.GREKey)
+		form.GREKey = strconv.Itoa(key)
+	}
+	if form.Transport == "gre" && form.Port != "" {
+		return SetupLinkInfo{}, errors.New("OmniTunnel GRE uses a GRE key instead of a tunnel port")
+	}
 	if !routedSetupName.MatchString(form.Name) {
 		return SetupLinkInfo{}, errors.New("use 1–32 letters, digits, underscores or hyphens for the tunnel name")
 	}
@@ -188,8 +200,9 @@ func setupRoutedOmni(ctx context.Context, form RoutedPeerForm, host, peer string
 		return peerJoinResult{}, fmt.Errorf("forwarded ports already in use on Iran: %s", strings.Join(busy, ", "))
 	}
 	args := []string{"setup", form.Transport, form.Name, host, peer}
-	if form.Port != "" {
-		args = append(args, form.Port)
+	peerValue := orDefault(form.GREKey, form.Port)
+	if peerValue != "" {
+		args = append(args, peerValue)
 	}
 	key := routedKey(form.Secret)
 	var out bytes.Buffer
@@ -213,8 +226,8 @@ func setupRoutedOmni(ctx context.Context, form RoutedPeerForm, host, peer string
 	if err != nil {
 		return rollback(err)
 	}
-	if form.Port != "" && fields[4] != form.Port {
-		return rollback(errors.New("the manager could not use the requested tunnel port"))
+	if peerValue != "" && fields[4] != peerValue {
+		return rollback(errors.New("the manager could not use the requested tunnel port or GRE key"))
 	}
 	if key != "" && fields[5] != key {
 		return rollback(errors.New("the OmniTunnel helper needs the BackPack update for a custom secret"))
