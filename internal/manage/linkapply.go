@@ -41,7 +41,7 @@ type LinkApplied struct {
 	Kind              string // "reverse" or "direct"
 	Transport         string
 	Dials             string // reverse: the Iran address this side dials
-	Peer              string // point-to-point: the other end's underlay address
+	Peer              string // other end's address from the link or the applied settings
 	Backups           []string
 	Active            bool
 	External          bool
@@ -340,7 +340,9 @@ func applyDirectLink(link ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 		done.Peer = n.PeerAddr
 		return done, err
 	} else if n.Carrier == l3.CarrierWaterWall {
-		return applyWaterWallPeer(n)
+		done, err := applyWaterWallPeer(n)
+		done.Peer = n.PeerAddr
+		return done, err
 	}
 	form.Name = freeName(form.Name)
 	n := form.ToNewDirectTunnel()
@@ -354,7 +356,10 @@ func applyDirectLink(link ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 	if err != nil {
 		return LinkApplied{}, err
 	}
-	done := LinkApplied{Name: form.Name, Service: service, Kind: "direct", Transport: link.Tr, Active: active}
+	// Listening carriers such as XDI keep the peer's address in the Setup
+	// link even though their service only needs a local bind address.
+	peer := orDefault(n.PeerAddr, orDefault(n.SpoofPeerIP, link.Host))
+	done := LinkApplied{Name: form.Name, Service: service, Kind: "direct", Transport: link.Tr, Peer: peer, Active: active}
 	if link.Tr == l3.CarrierEasyTier {
 		done.AwaitPeer = routedPeerProbe(hostOf(form.LocalIP), hostOf(form.PeerIP))
 		if n.EasyTierReverse {

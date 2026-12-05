@@ -340,5 +340,5 @@ func applyOmniGREEdit(ctx context.Context, result peerJoinResult, fields []strin
 		return LinkApplied{}, true, err
 	}
 	return LinkApplied{Name: name, Service: omni.ServiceName(name), Kind: "direct", Transport: omni.Label("gre"),
-		Active: active, External: true, Updated: true, AwaitPeer: routedPeerProbe(a, b)}, true, nil
+		Peer: fields[3], Active: active, External: true, Updated: true, AwaitPeer: routedPeerProbe(a, b)}, true, nil
 }

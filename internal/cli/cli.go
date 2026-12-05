@@ -30,10 +30,12 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/gostcore"
@@ -758,9 +760,11 @@ func ReportLink(done manage.LinkApplied) Result {
 	say("  %s Tunnel %q %s   %s\n", ok, done.Name, verb, paint("2", done.Kind+" · "+strings.ToUpper(done.Transport)))
 	if done.Dials != "" {
 		row("dials", done.Dials)
-	}
-	if done.Peer != "" {
-		row("peer", done.Peer)
+	} else if peer := strings.Trim(strings.TrimSpace(done.Peer), "[]"); peer != "" &&
+		strings.IndexFunc(peer, unicode.IsControl) < 0 {
+		if addr, err := netip.ParseAddr(peer); err != nil || !addr.Unmap().IsUnspecified() {
+			row("peer", peer)
+		}
 	}
 	if len(done.Backups) > 0 {
 		row("backups", strings.Join(done.Backups, ", ")+" — tried in turn if the main one stops answering")

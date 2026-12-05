@@ -156,7 +156,7 @@ func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 
 func applyBackhaulPeer(ctx context.Context, name string, c config.BackhaulConfig) (LinkApplied, error) {
 	link := backhaulShare(name, c)
-	out := LinkApplied{Name: name, Kind: link.Kind, Transport: c.Mode, StatusUnavailable: !c.Native}
+	out := LinkApplied{Name: name, Kind: link.Kind, Transport: c.Mode, Peer: c.IranHost, StatusUnavailable: !c.Native}
 	out.Backups = link.Hosts
 	if c.Port != 0 && c.Mode != "tun-ipx" {
 		out.Dials = net.JoinHostPort(c.IranHost, link.Port)
@@ -220,12 +220,12 @@ func awaitLicensedTUN(service string, probe func(time.Duration) (bool, string), 
 
 func applyDaggerPeer(ctx context.Context, name string, c config.DaggerConfig) (LinkApplied, error) {
 	link := daggerShare(name, c)
-	out := LinkApplied{Name: name, Kind: link.Kind, Transport: c.Flavor, StatusUnavailable: true}
-	if c.Port != 0 {
-		host := c.IranIP
-		if c.Flavor == "dc6" {
-			host = c.IranIPv6
-		}
+	host := c.IranIP
+	if c.Flavor == "dc6" {
+		host = c.IranIPv6
+	}
+	out := LinkApplied{Name: name, Kind: link.Kind, Transport: c.Flavor, Peer: host, StatusUnavailable: true}
+	if c.Port != 0 && host != "" {
 		out.Dials = net.JoinHostPort(host, linkPort(c.Port))
 	}
 	if c.Flavor == "tun" {

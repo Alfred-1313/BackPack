@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/backpack/backpack/internal/app"
 )
 
 func TestPeerSetupAuthenticatesAndUsesObservedAddress(t *testing.T) {
@@ -71,8 +75,8 @@ func TestPeerSetupAuthenticatesAndUsesObservedAddress(t *testing.T) {
 	}
 	for _, raw := range []string{link, peerJoinScheme + base64.RawURLEncoding.EncodeToString(legacy)} {
 		result, err := fetchPeerJoin(raw)
-		if err != nil || result.Name != "127.0.0.1" {
-			t.Fatalf("observed peer %q: %v", result.Name, err)
+		if err != nil || result.Name != "127.0.0.1" || result.setupHost != "127.0.0.1" {
+			t.Fatalf("observed peer %q, setup endpoint %q: %v", result.Name, result.setupHost, err)
 		}
 	}
 	if len(PendingPeerSetups()) != 0 {
@@ -86,5 +90,54 @@ func TestPeerSetupAuthenticatesAndUsesObservedAddress(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("temporary setup listener did not shut down")
+	}
+}
+
+func TestApplyPeerSetupReportsIranAddressForXDI(t *testing.T) {
+	if os.Getenv("BACKPACK_ISOLATED_VM") != "1" {
+		t.Skip("requires a private Linux fixture for configs and service files")
+	}
+	const name = "qa-report-xdi"
+	const iran = "198.51.100.41"
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\n[ \"$1\" != is-active ] || printf 'active\\n'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if err := os.MkdirAll(app.ServiceDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	peerName := name + "-kharej"
+	configPath := app.ConfigPath(peerName)
+	unitPath := filepath.Join(app.ServiceDir, app.ServiceName(peerName))
+	for _, path := range []string{configPath, unitPath} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("fixture path already exists: %s", path)
+		}
+		t.Cleanup(func() { _ = os.Remove(path) })
+	}
+	raw, err := (ShareLink{Name: name, From: "iran", Kind: "direct", Tr: "xdi", Host: iran,
+		Tok: "fixture-xdi-token", Port: "2443", LocalIP: "10.201.31.1/30", PeerIP: "10.201.31.2"}).Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	info, err := startPeerJoin(ctx, "127.0.0.1", name, "direct", func(context.Context, string, string) (peerJoinResult, error) {
+		return peerJoinResult{Link: raw}, nil
+	}, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, err := ApplySetupLink(FindSetupLink(info.Apply), LinkApplyOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied.Name != peerName || applied.Peer != iran || applied.Dials != "" || !applied.Active {
+		t.Fatalf("incorrect XDI setup report: %+v", applied)
+	}
+	saved, err := LoadTunnelConfig(applied.Name)
+	if err != nil || saved.L3.Addr != "0.0.0.0:2443" || saved.L3.PeerIP != "10.201.31.1" {
+		t.Fatalf("the peer must be reported from the Setup link, not the listen or inner tunnel address: %+v, %v", saved.L3, err)
 	}
 }

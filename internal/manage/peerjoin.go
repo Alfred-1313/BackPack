@@ -47,6 +47,7 @@ type peerJoinResult struct {
 	MuxToken                        string
 	OmniOptions                     omni.SetupOptions
 	Matrix                          *config.MatrixConfig `json:",omitempty"`
+	setupHost                       string
 }
 
 // beginPeerJoin lets the Kharej operator supply the peer via an authenticated
@@ -317,6 +318,7 @@ func fetchPeerJoin(raw string) (peerJoinResult, error) {
 	}
 	var out peerJoinResult
 	err = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&out)
+	out.setupHost = addr.Addr().String()
 	if err == nil && link.Matrix {
 		if out.Driver != matrix.ID || out.Matrix == nil {
 			return peerJoinResult{}, errors.New("invalid Matrix Setup response")
@@ -423,10 +425,14 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 		if err != nil {
 			return LinkApplied{}, err
 		}
+		var done LinkApplied
 		if importedLink(link.Tr) {
-			return applyImportedLink(link, options)
+			done, err = applyImportedLink(link, options)
+		} else {
+			done, err = applyDirectLink(link, options)
 		}
-		return applyDirectLink(link, options)
+		done.Peer = orDefault(done.Peer, result.setupHost)
+		return done, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 	defer cancel()
@@ -444,7 +450,9 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 		done.Service, done.Active, err = installMatrix(ctx, done.Name, *result.Matrix)
 		done.External = false
 		if err == nil && len(result.Matrix.Peers) > 0 {
-			done.AwaitPeer = matrixWaitPeer(done.Name, result.Matrix.Peers[0])
+			peer := result.Matrix.Peers[0]
+			done.Peer = peer.Address
+			done.AwaitPeer = matrixWaitPeer(done.Name, peer)
 		}
 		return done, err
 	case "gost":
@@ -454,6 +462,9 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 		}
 		out, err := gostdirect.Install(ctx, gostdirect.Form{Action: "join", Token: result.Token})
 		done.Service, done.Active = out.Unit, err == nil
+		// The GOST token describes its local listener on Kharej. The
+		// authenticated Setup request names the Iran host when available.
+		done.Peer = result.setupHost
 		return done, err
 	case "omni":
 		if result.Mode == "reverse-mux" {
@@ -485,8 +496,11 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 		if err != nil && output.Len() != 0 {
 			err = errors.New(ctExtraError(errors.New(output.String())))
 		}
-		if fields, fieldErr := ctOmniTokenFields(result.Token); fieldErr == nil && !strings.HasPrefix(result.Mode, "hysteria") {
-			done.AwaitPeer = routedPeerProbe(fields[6], fields[7])
+		if fields, fieldErr := ctOmniTokenFields(result.Token); fieldErr == nil {
+			done.Peer = fields[3]
+			if !strings.HasPrefix(result.Mode, "hysteria") {
+				done.AwaitPeer = routedPeerProbe(fields[6], fields[7])
+			}
 		}
 		return done, err
 	default:

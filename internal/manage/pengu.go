@@ -211,7 +211,7 @@ func applyPenguPeer(ctx context.Context, name string, c config.PenguConfig) (Lin
 		return LinkApplied{}, err
 	}
 	mode, _ := pengutunnel.Find(c.Mode)
-	out := LinkApplied{Name: name, Kind: c.Direction, Transport: mode.Label, StatusUnavailable: true}
+	out := LinkApplied{Name: name, Kind: c.Direction, Transport: mode.Label, Peer: c.IranHost, StatusUnavailable: true}
 	if !mode.IPX && (!pengutunnel.Listens(c) || mode.Dualway) {
 		port := c.Port
 		if mode.Dualway {

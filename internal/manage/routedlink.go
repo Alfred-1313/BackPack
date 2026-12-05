@@ -169,7 +169,7 @@ func applyRoutedLink(raw string, options LinkApplyOptions) (LinkApplied, error) 
 			return LinkApplied{}, err
 		}
 		return LinkApplied{Name: name, Service: omni.ServiceName(name), Kind: "direct", Transport: "GRE (IPv4)",
-			Active: true, External: true, Updated: moved, Moved: moved}, nil
+			Peer: addr.String(), Active: true, External: true, Updated: moved, Moved: moved}, nil
 	}
 	if options.Host != "" || options.Name != "" {
 		return LinkApplied{}, errors.New("use the routed Setup link with its saved name and addresses")

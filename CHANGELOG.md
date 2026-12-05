@@ -15,6 +15,8 @@ All notable changes to Backpack are documented here.
 - **Delete tunnel** shows the Kharej removal command for OmniTunnel and
   GOST Direct 2 and 3. The command identifies the matching Kharej tunnel
   even if it has a different local name.
+- **Setup link reports** show the known Iran peer address for listening
+  transports such as XDI, alongside the connection check.
 
 ## v2.0.0 — unreleased
 
