@@ -107,7 +107,7 @@ func RemoveLinkedPeer(raw, name string) (string, error) {
 type noLinkedPeerError string
 
 func (e noLinkedPeerError) Error() string {
-	return fmt.Sprintf("no matching Kharej tunnel for %q was found on this server", string(e))
+	return fmt.Sprintf("No matching Kharej tunnel for %q.", string(e))
 }
 
 func findRemovalPeer(link removalLink, name string, tunnels []Tunnel, load func(string) (config.Config, error)) (Tunnel, error) {

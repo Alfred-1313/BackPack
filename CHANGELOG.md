@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.21
+
+- **Kharej tunnel removal** prints a compact heading and a colored result.
+  Successful removal names the deleted tunnel; an unmatched removal link gets
+  a shorter error that identifies the requested tunnel.
+
 ## v2.0.20
 
 - **Tunnel card actions** keep Setup link in the three-dot menu for every
