@@ -95,6 +95,9 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 	case cfg.Pengu.Present():
 		c := cfg.Pengu
 		rules = c.Ports
+		if c.HealthPort != 0 {
+			binds[helperBind{"tcp", net.JoinHostPort("127.0.0.1", linkPort(c.HealthPort))}] = true
+		}
 		if c.Port != 0 && pengutunnel.Listens(c) {
 			mode, _ := pengutunnel.Find(c.Mode)
 			binds[helperBind{mode.Network(), ":" + linkPort(pengutunnel.ListenPort(c))}] = true

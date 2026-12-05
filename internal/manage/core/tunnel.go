@@ -25,6 +25,7 @@ type Tunnel struct {
 	Transport          string
 	MatrixDirection    string
 	EasyTierReverse    bool
+	PenguHealthPort    uint16
 	PenguDirection     string
 	CTunnelDirection   string
 	WatTunnelDirection string
@@ -145,6 +146,7 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 		c := cfg.Pengu
 		t.Role, t.Transport, t.Ports = "server", "pengu/"+c.Mode, c.Ports
 		t.PenguDirection, t.Addr = c.Direction, c.KharejHost
+		t.PenguHealthPort = c.HealthPort
 		if c.Side == "kharej" {
 			t.Role, t.Addr = "client", c.IranHost
 		}

@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -86,6 +87,23 @@ func TestPenguDualwayKeepsTheLocalUDPListener(t *testing.T) {
 		if !binds[helperBind{"udp", want}] || len(binds) != 1 {
 			t.Fatalf("%s listener reservations = %v", side, binds)
 		}
+	}
+}
+
+func TestPenguPreflightChecksTheLoopbackHealthPort(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	port := uint16(listener.Addr().(*net.TCPAddr).Port)
+	cfg := config.Config{Pengu: config.PenguConfig{Mode: "xhttp", Direction: "direct",
+		Side: "iran", HealthPort: port, Port: 2443, Ports: []string{"6869"}}}
+	if err := checkHelperEditPorts(config.Config{}, cfg); err == nil || !strings.Contains(err.Error(), linkPort(port)) {
+		t.Fatalf("unexpected health port check: %v", err)
+	}
+	if err := checkHelperEditPorts(cfg, cfg); err != nil {
+		t.Fatalf("editing the existing tunnel should keep its listener: %v", err)
 	}
 }
 

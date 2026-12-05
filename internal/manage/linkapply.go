@@ -430,6 +430,9 @@ func AwaitLinkedTunnel(name string, within time.Duration) (connected bool, detai
 		if h.Connected {
 			return true, h.Detail
 		}
+		if strings.HasPrefix(t.Transport, "pengu/") && !h.Active && h.State == "offline" {
+			return false, h.Detail
+		}
 		if time.Now().After(deadline) {
 			return false, h.Detail
 		}

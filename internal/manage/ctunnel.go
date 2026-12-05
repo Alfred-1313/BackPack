@@ -117,7 +117,7 @@ func applyCTunnelPeer(ctx context.Context, l ShareLink, port uint16) (LinkApplie
 	if err := ctunnelcore.Validate(c); err != nil {
 		return LinkApplied{}, err
 	}
-	out := LinkApplied{Name: l.Name, Kind: c.Direction, Transport: ctunnelcore.LabelFor(c.Method), Peer: c.IranHost, StatusUnavailable: true}
+	out := LinkApplied{Name: l.Name, Kind: c.Direction, Transport: ctunnelcore.LabelFor(c.Method), Peer: c.IranHost}
 	if !c.Listens() {
 		out.Dials = net.JoinHostPort(c.IranHost, linkPort(c.Port))
 	}

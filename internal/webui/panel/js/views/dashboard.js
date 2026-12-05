@@ -204,7 +204,7 @@ function statusBadge(t) {
   const state = stateTone(t);
   const tone = state === 'ok' && t.kcpLossPercent > 2 ? 'warn' : state;
   const dot = tone === 'warn' ? 'dot wr' : tone === 'off' ? 'dot off' : 'dot';
-  return `<span class="stt tone-${tone}"><span class="${dot}" aria-hidden="true"></span>${stateLabel(t)}</span>`;
+  return `<span class="stt tone-${tone}"${t.stateDetail ? ` title="${esc(t.stateDetail)}"` : ''}><span class="${dot}" aria-hidden="true"></span>${stateLabel(t)}</span>`;
 }
 
 function latencyReading(t) {
@@ -309,6 +309,8 @@ ${field(t, idx)}
        udp or quic carrier. Said in the engine's words, so "Stopped" is not
        read as something Start will fix. -->
   ${t.unrunnable ? `<div class="nosvc">${esc(t.unrunnable)}</div>` : ''}
+  ${t.stateDetail && (!isUp(t) || (t.transport.startsWith('pengu/') && t.state === 'running')) && !t.unrunnable
+    ? `<div class="nosvc">${esc(t.stateDetail)}</div>` : ''}
 
   ${st ? `
   ${latencyHTML(t)}
@@ -497,7 +499,7 @@ function paintReading(el, t) {
 /* Keep readings and chart changes out of the card's structural signature. */
 function cardSig(t) {
   return JSON.stringify([
-    t.state, t.quotaHit, t.kcpLossPercent > 2, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.addr, t.peerIP, t.ports,
+    t.state, t.stateDetail, t.quotaHit, t.kcpLossPercent > 2, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.addr, t.peerIP, t.ports,
     t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort,
     t.preset, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.interface, t.canRoutedSetup, t.canRoutedEdit, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
   ]);

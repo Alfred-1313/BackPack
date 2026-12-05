@@ -54,6 +54,7 @@ type TunnelInfo struct {
 	MTProxy      bool    `json:"mtproxy,omitempty"`
 	MTProxyBytes *uint64 `json:"mtproxyBytes,omitempty"`
 	State        string  `json:"state"`
+	StateDetail  string  `json:"stateDetail,omitempty"`
 	Ping         int     `json:"ping"` // milliseconds, -1 = n/a
 	PeerLocation string  `json:"peerLocation"`
 	PeerISP      string  `json:"peerISP"`
@@ -274,8 +275,9 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 	if snapErr == nil && h.Active && time.Since(snap.Taken) <= 90*time.Second && (snap.Connected == nil || *snap.Connected) {
 		info.PeerIP = peerHost(snap.Peer)
 	}
-	if t.UsesExternalHelper() {
+	if t.UsesExternalHelper() || t.Transport == "matrix" {
 		info.State = h.State
+		info.StateDetail = h.Detail
 	} else if carrier, ok := strings.CutPrefix(t.Transport, "l3/"); ok && (l3.KernelCarrier(carrier) || carrier == l3.CarrierL2TPv3) {
 		observeKernelTunnel(&info, t, h)
 	} else if !manage.DialsOut(t) {

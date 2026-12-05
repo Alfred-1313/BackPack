@@ -17,6 +17,10 @@ All notable changes to Backpack are documented here.
   even if it has a different local name.
 - **Setup link reports** show the known Iran peer address for listening
   transports such as XDI, alongside the connection check.
+- **PenguTunnel health** reads the core's local status after Setup and in
+  the tunnel list, with separate messages for listener conflicts, license
+  errors and a missing peer. C-Tunnel and WatTunnel Setup reports wait for
+  the peer state already used by the panel.
 
 ## v2.0.0 — unreleased
 

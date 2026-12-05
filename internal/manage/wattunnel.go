@@ -102,7 +102,7 @@ func applyWatTunnelPeer(ctx context.Context, l ShareLink, port uint16) (LinkAppl
 	if err := wattunnelcore.Validate(c); err != nil {
 		return LinkApplied{}, err
 	}
-	out := LinkApplied{Name: l.Name, Kind: c.Direction, Transport: wattunnelcore.LabelFor(c.Method), Peer: c.IranHost, StatusUnavailable: true}
+	out := LinkApplied{Name: l.Name, Kind: c.Direction, Transport: wattunnelcore.LabelFor(c.Method), Peer: c.IranHost}
 	if !c.Listens() {
 		out.Dials = net.JoinHostPort(c.IranHost, linkPort(c.Port))
 	}

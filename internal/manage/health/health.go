@@ -12,6 +12,7 @@ import (
 	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
+	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 )
@@ -91,6 +92,11 @@ func tunnelHealthWith(t core.Tunnel, pairs [][2]string) Health {
 		h.State, h.Detail = "stopped", "no systemd unit — the tunnel is not installed"
 	case !h.Active:
 		h.State, h.Detail = "stopped", "service is not running"
+		if t.PenguHealthPort != 0 {
+			if failure := PenguStartupError(t.Service); failure != nil {
+				h.State, h.Detail = "offline", failure.Error()
+			}
+		}
 	case strings.HasPrefix(t.Transport, "ctunnel/"):
 		h.Connected = ctunnelcore.Connected(t.Name)
 		if h.Connected {
@@ -106,7 +112,7 @@ func tunnelHealthWith(t core.Tunnel, pairs [][2]string) Health {
 			h.State, h.Detail = "offline", "EZTunnel is waiting for an authenticated session"
 		}
 	case strings.HasPrefix(t.Transport, "udp2raw/"):
-		h.State, h.Detail = "unknown", "udp2raw service is active. Use Connection Test to verify traffic."
+		h.State, h.Detail = "running", "udp2raw is running. Use Connection test to verify traffic."
 	case strings.HasPrefix(t.Transport, "wattunnel/"):
 		h.Connected = wattunnelcore.Connected(t.Name)
 		if h.Connected {
@@ -114,8 +120,20 @@ func tunnelHealthWith(t core.Tunnel, pairs [][2]string) Health {
 		} else {
 			h.State, h.Detail = "offline", "WatTunnel is waiting for an authenticated peer"
 		}
+	case strings.HasPrefix(t.Transport, "pengu/"):
+		readPenguHealth(t, &h)
+	case t.Transport == "matrix":
+		h.State, h.Detail = "offline", "Matrix is waiting for an authenticated node"
+		if cfg, err := core.LoadTunnelConfig(t.Name); err == nil {
+			for _, peer := range cfg.Matrix.Peers {
+				if matrix.Online(t.Name, peer.Name) {
+					h.State, h.Detail, h.Connected = "online", "Matrix reports an authenticated node", true
+					break
+				}
+			}
+		}
 	case t.UsesExternalHelper():
-		h.State, h.Detail = "unknown", "Tunnel engine is active; see its log for peer status"
+		h.State, h.Detail = "running", "Tunnel engine is running; see its log for peer status"
 	default:
 		if !tunnelspec.IsDirectKind(t) {
 			if strings.HasPrefix(t.Transport, "native/") {
