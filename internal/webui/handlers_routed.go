@@ -41,8 +41,6 @@ func performRoutedAction(ctx context.Context, tunnel routedTunnel, action string
 			if !tunnel.registered {
 				return nil
 			}
-		case "delete":
-			action = "remove"
 		default:
 			return errors.New("unknown tunnel action")
 		}
@@ -90,15 +88,38 @@ func (s *server) handleRoutedAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such routed tunnel", http.StatusNotFound)
 		return
 	}
+	action := r.FormValue("action")
+	if action == "delete" {
+		s.handleRoutedDelete(w, r, tunnel, r.FormValue("alsoFarEnd") == "1")
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	err := performRoutedAction(ctx, tunnel, r.FormValue("action"))
+	err := performRoutedAction(ctx, tunnel, action)
 	s.tunnelList.invalidate()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, map[string]string{"status": "ok"})
+}
+
+func (s *server) handleRoutedDelete(w http.ResponseWriter, r *http.Request, tunnel routedTunnel, alsoFar bool) {
+	w.Header().Set("Cache-Control", "no-store")
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	driver := "gost"
+	if tunnel.unit == omni.ServiceName(tunnel.info.Name) {
+		driver = "omni"
+	}
+	alsoFar = alsoFar && tunnel.info.Role == "iran"
+	link, err := manage.DeleteRoutedTunnel(ctx, driver, tunnel.info.Name, alsoFar)
+	s.tunnelList.invalidate()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, tunnelRemovalResponse(alsoFar, link))
 }
 
 func (s *server) handleRoutedMove(w http.ResponseWriter, r *http.Request) {

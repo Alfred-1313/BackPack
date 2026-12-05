@@ -74,7 +74,7 @@ func parseOmniForward(line string) (protocol, public, destination string, ok boo
 func ApplyOmniMTProxyForward(ctx context.Context, name, rule string, remove bool) error {
 	omniGREEditMu.Lock()
 	defer omniGREEditMu.Unlock()
-	unlock, err := lockOmniGRE()
+	unlock, err := lockOmniInstances()
 	if err != nil {
 		return err
 	}

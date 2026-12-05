@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage"
@@ -413,7 +414,10 @@ func (s *server) handleTunnelAction(w http.ResponseWriter, r *http.Request) {
 		ok, failed := manage.RestartAll()
 		for _, tunnel := range readRoutedInventory() {
 			if tunnel.registered {
-				if err := manage.RestartService(tunnel.unit); err != nil {
+				ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+				err := performRoutedAction(ctx, tunnel, "restart")
+				cancel()
+				if err != nil {
 					failed++
 				} else {
 					ok++
@@ -445,6 +449,7 @@ func (s *server) handleTunnelAction(w http.ResponseWriter, r *http.Request) {
 	case "restart":
 		err = manage.Restart(name)
 	case "delete":
+		w.Header().Set("Cache-Control", "no-store")
 		out, err := s.deleteTunnelEnds(tunnel, r.FormValue("alsoFarEnd") == "1")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -474,17 +479,8 @@ func (s *server) deleteTunnelEnds(t manage.Tunnel, alsoFar bool) (map[string]any
 	if err := manage.Delete(t.Name); err != nil {
 		return nil, err
 	}
-	out := map[string]any{"status": "ok", "note": "Removed on Iran."}
-	if !alsoFar {
-		out["note"] = "Removed from this server."
-		return out, nil
-	}
-	if link == "" {
-		out["status"] = "partial"
-		out["peerHint"] = "This tunnel's Kharej end could not be identified. Remove its matching tunnel on Kharej."
-		return out, nil
-	}
-	if paired {
+	out := tunnelRemovalResponse(alsoFar, link)
+	if paired && link != "" {
 		peer := node.NameRequest{}
 		run := s.nodes.Runner()
 		if run != nil {
@@ -497,16 +493,26 @@ func (s *server) deleteTunnelEnds(t manage.Tunnel, alsoFar bool) (map[string]any
 						_ = s.want.Forget(pair.Node, pair.PeerName)
 					}
 				}
-				out["note"] = "Removed from both servers."
-				return out, nil
+				return map[string]any{"status": "ok", "note": "Removed from both servers."}, nil
 			}
 			out["peerError"] = err.Error()
 		}
 	}
-	out["status"] = "partial"
+	return out, nil
+}
+
+func tunnelRemovalResponse(alsoFar bool, link string) map[string]any {
+	if !alsoFar {
+		return map[string]any{"status": "ok", "note": "Removed from this server."}
+	}
+	out := map[string]any{"status": "partial"}
+	if link == "" {
+		out["peerHint"] = "This tunnel's Kharej end could not be identified. Remove its matching tunnel on Kharej."
+		return out
+	}
 	out["peerHint"] = "Run this command as root on the Kharej server to finish removing the tunnel."
 	out["removeCommand"] = "sudo backpack link remove '" + link + "'"
-	return out, nil
+	return out
 }
 
 // The direct-tunnel half of the panel's setup form.

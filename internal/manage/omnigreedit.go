@@ -97,7 +97,7 @@ func SaveOmniGRE(ctx context.Context, name, revision string, form RoutedPeerForm
 	if !routedSetupName.MatchString(name) || form.Name != name || form.Transport != "gre" {
 		return SetupLinkInfo{}, errors.New("edit the current OmniTunnel GRE transport")
 	}
-	unlock, err := lockOmniGRE()
+	unlock, err := lockOmniInstances()
 	if err != nil {
 		return SetupLinkInfo{}, err
 	}
@@ -170,7 +170,7 @@ func SaveOmniGRE(ctx context.Context, name, revision string, form RoutedPeerForm
 	return info, err
 }
 
-func lockOmniGRE() (func(), error) {
+func lockOmniInstances() (func(), error) {
 	lock, err := os.OpenFile(filepath.Join(app.ConfigDir, "omnitunnel", "inst", ".alloc.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
@@ -296,7 +296,7 @@ func applyOmniGREEdit(ctx context.Context, result peerJoinResult, fields []strin
 	} else if err != nil {
 		return LinkApplied{}, true, err
 	}
-	unlock, err := lockOmniGRE()
+	unlock, err := lockOmniInstances()
 	if err != nil {
 		return LinkApplied{}, true, err
 	}

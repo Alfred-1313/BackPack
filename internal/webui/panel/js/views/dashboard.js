@@ -13,7 +13,7 @@ import { bytes, speed, kindLabel, flag, addressParts } from '../lib/format.js';
 import * as store from '../store.js';
 import * as api from '../api.js';
 import { toast, oops, onFix } from '../ui/toast.js';
-import { confirmBox } from '../ui/confirm.js';
+import { confirmBox, confirmPeerRemoval } from '../ui/confirm.js';
 import { go } from '../router.js';
 import { statsOf, trendText, NEUTRAL_PCT } from '../lib/trend.js';
 import { svg } from '../lib/icons.js';
@@ -367,8 +367,8 @@ ${st ? `<div class="permenu">
   ${t.routedID ? '' : t.node
     ? `<button data-do="unlink"><span>${svg('link')}</span>Unlink from ${esc(t.node)}</button>`
     : `<button data-do="adopt"><span>${svg('link')}</span>Link to a server…</button>`}
-  ${!t.routedID || t.transport?.startsWith('omni-') ? `<div class="sep2"></div>
-  <button class="danger" data-do="delete"><span>${svg('trash')}</span>Delete</button>` : ''}
+  <div class="sep2"></div>
+  <button class="danger" data-do="delete"><span>${svg('trash')}</span>Delete</button>
 </div>
 </div>`;
 }
@@ -713,7 +713,9 @@ export function dashboard(ctx) {
     const extra = {};
     if (action === 'delete') {
       const t = store.tunnel(name);
-      const iran = !t?.routedID && t?.role !== 'client' && t?.role !== 'kharej';
+      const iran = t?.transport === 'matrix'
+        ? (t.direction === 'reverse') === (t.role === 'main')
+        : t?.role === 'iran' || t?.role === 'server';
       const ok = await confirmBox({
         title: `Delete <q>${esc(t?.name || name)}</q>?`,
         body: iran && !t?.node
@@ -747,19 +749,14 @@ export function dashboard(ctx) {
     }
     cardEl.style.opacity = '.5';
     try {
-      const r = name.startsWith('routed:') ? await api.routedAction(name, action) : await api.tunnelAction(name, action, extra);
+      const r = name.startsWith('routed:') ? await api.routedAction(name, action, extra) : await api.tunnelAction(name, action, extra);
       /* A tunnel built across a managed server is one tunnel in two places, and
          the button reaches both. When only one end moved, that is the thing
          worth saying — "Tunnel stopped" over a far end still dialling is the
          message that costs somebody an afternoon. */
       if (r?.removeCommand) {
         store.refresh();
-        await confirmBox({
-          title: 'Remove the Kharej end',
-          body: r.peerHint,
-          command: r.removeCommand,
-          go: 'Done',
-        });
+        await confirmPeerRemoval(r);
       } else if (r && r.status === 'partial') {
         toast(r.peerHint || r.peerError || 'Only this end changed.', true);
       } else {

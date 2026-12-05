@@ -12,6 +12,9 @@ All notable changes to Backpack are documented here.
   address and its own TCP mapping.
 - **Tunnel cards without chart data** use a compact layout with clearer
   connection status, latency and endpoint details.
+- **Delete tunnel** shows the Kharej removal command for OmniTunnel and
+  GOST Direct 2 and 3. The command identifies the matching Kharej tunnel
+  even if it has a different local name.
 
 ## v2.0.0 — unreleased
 

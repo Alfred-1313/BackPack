@@ -19,8 +19,9 @@ import (
 const removalScheme = "backpack-remove://1."
 
 type removalLink struct {
-	Name string `json:"n"`
-	ID   string `json:"i"`
+	Name   string `json:"n"`
+	ID     string `json:"i"`
+	Driver string `json:"d,omitempty"`
 }
 
 // RemovalLinkFor captures the matching identity before Iran's config is
@@ -37,7 +38,11 @@ func RemovalLinkFor(t Tunnel) (string, error) {
 	if side != "iran" || id == "" {
 		return "", fmt.Errorf("this tunnel cannot identify a single Kharej end")
 	}
-	raw, err := json.Marshal(removalLink{Name: t.Name, ID: id})
+	return encodeRemovalLink(removalLink{Name: t.Name, ID: id})
+}
+
+func encodeRemovalLink(link removalLink) (string, error) {
+	raw, err := json.Marshal(link)
 	if err != nil {
 		return "", err
 	}
@@ -58,6 +63,9 @@ func parseRemovalLink(raw string) (removalLink, error) {
 	if _, err := hex.DecodeString(link.ID); err != nil {
 		return removalLink{}, fmt.Errorf("invalid tunnel removal fingerprint")
 	}
+	if link.Driver != "" && (routedRemovalDir(link.Driver) == "" || !validRoutedRemovalName(link.Name)) {
+		return removalLink{}, fmt.Errorf("invalid routed tunnel removal link")
+	}
 	return link, nil
 }
 
@@ -67,6 +75,9 @@ func RemoveLinkedPeer(raw, name string) (string, error) {
 	link, err := parseRemovalLink(raw)
 	if err != nil {
 		return "", err
+	}
+	if link.Driver != "" {
+		return removeRoutedLinkedPeer(link, name)
 	}
 	if name != "" {
 		if err := core.CheckName(name); err != nil {
