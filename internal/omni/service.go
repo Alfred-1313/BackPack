@@ -30,6 +30,31 @@ func tuningPath(name string) string {
 	return filepath.Join(app.ServiceDir, ServiceName(name)+".d", "backpack-tuning.conf")
 }
 
+func ReadSetupOptions(name string) SetupOptions {
+	var options SetupOptions
+	if !namePattern.MatchString(name) {
+		return options
+	}
+	body, _ := os.ReadFile(tuningPath(name))
+	for line := range strings.SplitSeq(string(body), "\n") {
+		if value, ok := strings.CutPrefix(line, "RestartSec="); ok {
+			options.RestartSeconds, _ = strconv.Atoi(value)
+		}
+		if strings.HasPrefix(line, "ExecStartPost=") {
+			args := strings.Fields(line)
+			for i, arg := range args[:max(0, len(args)-1)] {
+				switch arg {
+				case "txqueuelen":
+					options.Queue, _ = strconv.Atoi(args[i+1])
+				case "mtu":
+					options.MTU, _ = strconv.Atoi(args[i+1])
+				}
+			}
+		}
+	}
+	return options
+}
+
 var interfaceName = regexp.MustCompile(`^bpo[A-Za-z0-9_-]{1,12}$`)
 
 // ConfigureService preserves settings when the pinned manager rewrites its

@@ -20,7 +20,7 @@ export function shareView(ctx) {
       const fl = root.querySelector('.dh .fl');
       if (fl) fl.textContent = flag(t?.peerCountry) || flag(t?.country) || '·';
       const sub = root.querySelector('.dh .ttl small');
-      if (sub) sub.textContent = name;
+      if (sub) sub.textContent = t?.name || name;
       const body = root.querySelector('#shareBody');
       bindSetupLink(body);
       if (t?.transport === 'matrix') {
@@ -31,9 +31,14 @@ export function shareView(ctx) {
         return;
       }
 
+      const routed = name.startsWith('routed:');
       const draw = async host => {
         try {
           const info = await api.tunnelLink(name, host);
+          if (routed) {
+            body.innerHTML = setupLinkHTML({ ...info, detectedHost: store.get().stats?.ipv4 });
+            return;
+          }
           body.innerHTML = setupLinkHTML(info) + `
             <div class="sh-host"><label for="shHost">Address it names</label>
               <input id="shHost" value="${esc(info.host || '')}" placeholder="this server's IP or domain" spellcheck="false">
@@ -44,6 +49,25 @@ export function shareView(ctx) {
       };
       body.addEventListener('click', ev => {
         if (ev.target.closest('#shRedo')) draw(body.querySelector('#shHost')?.value.trim());
+      });
+      body.addEventListener('submit', async ev => {
+        const form = ev.target;
+        if (!form.matches('[data-routed-move]')) return;
+        ev.preventDefault();
+        const button = form.querySelector('button');
+        const error = body.querySelector('[data-routed-move-error]');
+        error.hidden = true;
+        button.disabled = true;
+        try {
+          const info = await api.prepareRoutedMove(name, form.elements.host.value.trim());
+          body.innerHTML = setupLinkHTML({ ...info, preparedMove: true });
+          void store.loadTunnels();
+        } catch (err) {
+          error.textContent = err.message;
+          error.hidden = false;
+        } finally {
+          button.disabled = false;
+        }
       });
       await draw('');
       ctx.setTeardown(close);

@@ -38,6 +38,7 @@ export const stateLabel = t => (limitReached(t) ? 'Limit reached' : serviceDown(
   online: 'Online',
   running: 'Running',
   starting: 'Starting',
+  unregistered: 'Needs setup',
   offline: 'Offline',
   stopped: 'Stopped',
 }[t && t.state] || (/^(dagger|backhaul)\//.test(t?.transport) && t.state === 'unknown' ? 'Service active' : 'Unknown')));

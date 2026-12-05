@@ -144,7 +144,7 @@ func routedPortReservations(config, services fs.FS, editing string) string {
 	var ports []string
 	for _, tunnel := range routedInventory(config, services) {
 		info := tunnel.info
-		if info.Name == editing || tunnel.unit != omni.ServiceName(info.Name) || info.Role != "iran" || info.Ports == "" {
+		if !tunnel.registered || info.Name == editing || tunnel.unit != omni.ServiceName(info.Name) || info.Role != "iran" || info.Ports == "" {
 			continue
 		}
 		dir := "omnitunnel/inst/" + info.Name + "/"
@@ -405,6 +405,18 @@ func (s *server) handleTunnelAction(w http.ResponseWriter, r *http.Request) {
 	// is required.
 	if action == "restartall" {
 		ok, failed := manage.RestartAll()
+		for _, tunnel := range readRoutedInventory() {
+			if tunnel.registered {
+				if err := manage.RestartService(tunnel.unit); err != nil {
+					failed++
+				} else {
+					ok++
+				}
+			}
+		}
+		if s.tunnelCache != nil {
+			s.tunnelCache.Forget()
+		}
 		writeJSON(w, map[string]any{"status": "ok", "restarted": ok, "failed": failed})
 		return
 	}

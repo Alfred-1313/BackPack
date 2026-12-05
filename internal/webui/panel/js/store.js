@@ -10,7 +10,7 @@
 
 import * as api from './api.js';
 
-const state = { stats: null, tunnels: [], alerts: null, error: null };
+const state = { stats: null, tunnels: [], alerts: null, error: null, tunnelError: null, tunnelsLoaded: false };
 const subs = new Set();
 let timers = [];
 let tunnelRequest;
@@ -37,8 +37,13 @@ export function loadTunnels() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 4000);
   tunnelRequest = api.tunnels(controller.signal)
-    .then(rows => { state.tunnels = rows || []; state.error = null; })
-    .catch(error => { state.error = error; })
+    .then(rows => {
+      if (!Array.isArray(rows)) throw new Error('The server returned an invalid tunnel list.');
+      state.tunnels = rows;
+      state.tunnelError = null;
+    })
+    .catch(error => { state.tunnelError = error; })
+    .then(() => { state.tunnelsLoaded = true; })
     .then(() => { emit(); return state.tunnels; })
     .finally(() => {
       clearTimeout(timeout);

@@ -31,6 +31,7 @@ type SetupLinkInfo struct {
 	Install string `json:"install,omitempty"`
 	// MovePeerApply is the explicit, root-only command for replacing an existing peer.
 	MovePeerApply string `json:"movePeerApply,omitempty"`
+	PrepareMove   bool   `json:"prepareMove,omitempty"`
 	// Where is the menu path on the other server that takes the link.
 	Where string `json:"where"`
 	// Host is the address of this server the link names; empty when none was

@@ -56,9 +56,13 @@ export function setupLinkHTML(info) {
     ${kharej ? `
       <div class="sl-h"><b>On ${terminal}, as root</b><small>Backpack already installed</small></div>
       ${line(TERM, info.apply, 'the command')}
-      ${info.movePeerApply ? `<details class="ct-more"><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>Move an existing tunnel</summary>
-        <p>After restoring a backup on a new Iran server, run this command on Kharej. It switches the matching tunnel to the new Iran address and rolls back if the connection fails.${info.movePeerApply.includes("IRAN_SERVER_IP ") ? " Replace IRAN_SERVER_IP with the new server?s IP." : ""}</p>
-        ${line(TERM, info.movePeerApply, 'the tunnel transfer command')}</details>` : ''}
+      ${info.movePeerApply ? `<details class="ct-more" ${info.preparedMove ? 'open' : ''}><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>Move On</summary>
+        <p>Run the transfer command on Kharej after you restore the tunnel on the new Iran server. Kharej switches the matching tunnel and rolls back if the new peer fails to answer.${info.movePeerApply.includes("IRAN_SERVER_IP ") ? " Replace IRAN_SERVER_IP with the new server's IP." : ""}</p>
+        ${info.prepareMove ? `<form class="sh-host" data-routed-move>
+          <label for="routedMoveHost">New Iran IPv4</label>
+          <input id="routedMoveHost" name="host" value="${esc(info.detectedHost || '')}" placeholder="This server's IPv4 address" required>
+          <button type="submit">Prepare transfer</button>
+        </form><p data-routed-move-error hidden role="alert"></p>` : line(TERM, info.movePeerApply, 'the tunnel transfer command')}</details>` : ''}
       ${info.install ? `      <details class="ct-more"><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>Install Backpack on ${terminal}</summary>
         <p>Installs Backpack and sets this tunnel up in one go.</p>
         ${line(TERM, info.install, 'the install command')}</details>` : ''}

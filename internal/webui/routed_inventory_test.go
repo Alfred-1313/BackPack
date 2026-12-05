@@ -33,7 +33,7 @@ func TestRoutedInventoryIncludesEveryOmniCarrierAndBothGOSTVersions(t *testing.T
 	services["bp-gost-direct-v3.service"] = &fstest.MapFile{}
 
 	inventory := routedInventory(config, services)
-	if got, want := len(inventory), len(omni.Options())+2; got != want {
+	if got, want := len(inventory), len(omni.Options())+3; got != want {
 		t.Fatalf("got %d inventory entries, want %d", got, want)
 	}
 	rows := appendRoutedTunnels([]TunnelInfo{{Name: "gre", Transport: "l3/gre"}}, inventory, func(args ...string) (string, error) {
@@ -41,6 +41,12 @@ func TestRoutedInventoryIncludesEveryOmniCarrierAndBothGOSTVersions(t *testing.T
 	}, func([]string) map[string]time.Time { return nil })
 	byMode := make(map[string]TunnelInfo, len(rows))
 	for _, row := range rows {
+		if row.Name == "half-setup" {
+			if row.State != "unregistered" || !row.CanRoutedSetup {
+				t.Errorf("restored OmniTunnel should still offer Setup: %+v", row)
+			}
+			continue
+		}
 		byMode[row.Transport] = row
 	}
 	for _, option := range omni.Options() {
@@ -70,6 +76,19 @@ func TestRoutedInventoryIncludesEveryOmniCarrierAndBothGOSTVersions(t *testing.T
 	delete(config, "omnitunnel/inst/gre/instance.conf")
 	if got := len(routedInventory(config, services)); got != len(inventory)-1 {
 		t.Fatalf("deleted tunnel remained in inventory: %d", got)
+	}
+}
+
+func TestRoutedInterfaceTrafficIsReadFromTheManagedDevice(t *testing.T) {
+	fsys := fstest.MapFS{
+		"bpo-test/statistics/rx_bytes": {Data: []byte("128\n")},
+		"bpo-test/statistics/tx_bytes": {Data: []byte("256\n")},
+	}
+	if rx, tx, ok := routedInterfaceTraffic(fsys, "bpo-test"); !ok || rx != 128 || tx != 256 {
+		t.Fatalf("unexpected counters: %d %d %v", rx, tx, ok)
+	}
+	if _, _, ok := routedInterfaceTraffic(fsys, "../bpo-test"); ok {
+		t.Fatal("read an interface outside the managed device names")
 	}
 }
 

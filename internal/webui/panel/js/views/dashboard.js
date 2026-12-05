@@ -228,9 +228,9 @@ function card(t, idx) {
   const per = periodOf(t.name);
   const fmt = fmtOf(t.name);
 
-  return `<div class="c7 ${off ? 'off' : ''} st-${up ? 'online' : esc(t.state || 'unknown')}" data-name="${esc(t.routedID || t.name)}">
+  return `<div class="c7 ${t.routedID ? 'c7-routed' : ''} ${off ? 'off' : ''} st-${up ? 'online' : esc(t.state || 'unknown')}" data-name="${esc(t.routedID || t.name)}">
 <div class="inner">
-${field(t, idx)}
+${t.routedID ? '' : field(t, idx)}
   <div class="hd">
     <div class="fl">${flag(t.peerCountry) || flag(t.country) || '·'}</div>
     <div class="id">
@@ -240,7 +240,7 @@ ${field(t, idx)}
            always say about the far end is where it is, which is more use than
            a line saying nothing. -->
       <small>${esc([t.peerLocation, t.peerISP].filter(Boolean).join(' · ')
-                || ip || '—')}</small>
+                || ip || (t.role === 'kharej' ? 'Kharej' : 'Iran'))}</small>
     </div>
     ${st ? `<div class="vw" role="group" aria-label="Chart shape">
       <button data-view="curve" class="${view === 'curve' ? 'on' : ''}" title="Line">${VIEW.curve}</button>
@@ -275,14 +275,19 @@ ${field(t, idx)}
   <div class="hcap">${esc(trafficCaption(t))}</div>`}
 
   <div class="lines">
+    ${t.routedID ? [
+      ip && `<span class="ip">${esc(ip)}</span>`,
+      port && `<span class="pt">port ${esc(port)}</span>`,
+      t.interface && `<span class="pt">${esc(t.interface)}</span>`,
+    ].filter(Boolean).join('<span class="sep"></span>') : `
     <span class="ip">${esc(ip || '—')}</span><span class="sep"></span>
-    <span class="pt">${t.carrier === 'l2tpv3' ? 'L2TPv3' : t.carrier === 'gretap' ? 'GRETAP' : /^(ip6)?gre$/i.test(t.carrier || '') ? 'GRE' : `port ${esc(port || t.tunnelPort || '—')}`}</span>
+    <span class="pt">${t.carrier === 'l2tpv3' ? 'L2TPv3' : t.carrier === 'gretap' ? 'GRETAP' : /^(ip6)?gre$/i.test(t.carrier || '') ? 'GRE' : `port ${esc(port || t.tunnelPort || '—')}`}</span>`}
   </div>
 </div>
 
 <!-- The bottom band: flush with the card's edge, opaque, and the chart above
      stops where it starts. -->
-<div class="mfoot">
+${t.routedID ? '' : `<div class="mfoot">
   <span class="relaymark">${t.botRelay ? `<span class="relay" title="Bot Relay">${RELAY_SVG}</span>` : ''}</span>
   ${t.quotaSettable ? quotaMeter(t) : `<span class="sp2"></span>
   ${st ? `<span class="mstats">
@@ -292,16 +297,16 @@ ${field(t, idx)}
     </span>` : ''}`}
 </div>
 
-<div class="mtp-usages">${proxyMeters(t.mtproxyUsage)}</div>
+<div class="mtp-usages">${proxyMeters(t.mtproxyUsage)}</div>`}
 
 <div class="foot">
-  ${t.routedID ? '' : `<span class="tot">${trafficBreakdown(t)}</span>`}
+  ${!t.routedID || t.hasInterfaceTraffic ? `<span class="tot">${trafficBreakdown(t)}</span>` : ''}
   <span class="sp2"></span>
   ${t.routedID ? '' : `<button class="btn" data-act="edit" title="Edit" aria-label="Edit tunnel">${BTN.edit}</button>`}
   <button class="btn" data-act="logs" title="Logs">${BTN.logs}</button>
-  ${t.transport?.startsWith('omni-') ? `<button class="btn" data-act="omni" title="Manage routed tunnel" aria-label="Manage ${esc(t.name)}">${BTN.more}</button>` : ''}
-  ${t.routedID ? '' : `<button class="btn" data-act="detail" title="Metrics">${BTN.chart}</button>
-  <button class="btn" data-act="more" title="Start, stop, restart, delete">${BTN.more}</button>`}
+  ${t.routedID && t.canRoutedSetup ? `<button class="btn" data-act="share" title="Setup link" aria-label="Setup link">${svg('link')}</button>` : ''}
+  ${t.routedID ? '' : `<button class="btn" data-act="detail" title="Metrics">${BTN.chart}</button>`}
+  <button class="btn" data-act="more" title="Tunnel actions" aria-label="Tunnel actions" aria-haspopup="true">${BTN.more}</button>
 </div>
 
 ${st ? `<div class="permenu">
@@ -310,11 +315,16 @@ ${st ? `<div class="permenu">
     title="${esc(o.note)}">${esc(o.label)}</button>`).join('')}
 </div>` : ''}
 
-${t.routedID ? '' : `<div class="card-more">
+<div class="card-more">
   <button data-do="start"><span>${svg('play')}</span>Start</button>
   <button data-do="stop"><span>${svg('stop')}</span>Stop</button>
   <button data-do="restart"><span>${svg('restart')}</span>Restart</button>
   <div class="sep2"></div>
+  ${t.routedID ? `
+    ${t.transport?.startsWith('omni-') ? `<button data-do="omni"><span>${BTN.more}</span>Settings</button>` : ''}
+    ${t.canRoutedSetup ? `<button data-do="share"><span>${svg('link')}</span>Setup link…</button>` : ''}
+    ${t.transport?.startsWith('omni-') ? `<button class="danger" data-do="delete"><span>${svg('trash')}</span>Delete</button>` : ''}
+  ` : `
   <!-- Offered only while the other end is unknown. Everything the fleet does
        for a tunnel is gated on knowing where that end lives, and a tunnel not
        built through the fleet has never had a way to say. -->
@@ -325,8 +335,8 @@ ${t.routedID ? '' : `<div class="card-more">
     ? `<button data-do="unlink"><span>${svg('link')}</span>Unlink from ${esc(t.node)}</button>`
     : `<button data-do="adopt"><span>${svg('link')}</span>Link to a server…</button>`}
   <div class="sep2"></div>
-  <button class="danger" data-do="delete"><span>${svg('trash')}</span>Delete</button>
-</div>`}
+  <button class="danger" data-do="delete"><span>${svg('trash')}</span>Delete</button>`}
+</div>
 </div>`;
 }
 
@@ -434,7 +444,11 @@ function trafficBreakdown(t) {
 function paintReading(el, t) {
   const hasPing = t.ping !== undefined && t.ping >= 0;
   if (t.routedID) {
-    el.querySelector('.hcap').textContent = t.uptime ? 'up ' + t.uptime : '';
+    const uptime = el.querySelector('.hcap');
+    uptime.textContent = t.uptime ? 'up ' + t.uptime : '';
+    uptime.hidden = !t.uptime;
+    const total = el.querySelector('.tot');
+    if (total) total.innerHTML = trafficBreakdown(t);
     return;
   }
   const ping = el.querySelector('.headline');
@@ -452,7 +466,7 @@ function cardSig(t) {
   return JSON.stringify([
     t.state, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.addr, t.peerIP, t.ports,
     t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort,
-    t.preset, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, seriesOf(t).length >= 2,
+    t.preset, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.interface, t.canRoutedSetup, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
   ]);
 }
 
@@ -471,7 +485,7 @@ export function dashboard(ctx) {
 
   const grid = $('#tGrid', view);
   const held = new Map();
-  let lastRows;
+  let lastRows, lastError, lastLoaded;
 
   /* Painting without rebuilding.
    *
@@ -488,13 +502,17 @@ export function dashboard(ctx) {
    */
   const paint = state => {
     const tuns = state.tunnels;
-    if (lastRows === tuns) return;
+    if (lastRows === tuns && lastError === state.tunnelError && lastLoaded === state.tunnelsLoaded) return;
     lastRows = tuns;
+    lastError = state.tunnelError;
+    lastLoaded = state.tunnelsLoaded;
     $('#tCount', view).textContent = String(tuns.length);
 
     if (!tuns.length) {
       held.clear();
-      if (!grid.querySelector('.emptybox')) grid.innerHTML = EMPTY;
+      const text = state.tunnelError ? 'Could not load the tunnel list. Retrying…'
+        : !state.tunnelsLoaded ? 'Loading tunnels…' : '';
+      grid.innerHTML = text ? `<div class="emptybox" role="status"><b>${text}</b></div>` : EMPTY;
       return;
     }
     if (grid.querySelector('.emptybox')) grid.innerHTML = '';
@@ -529,7 +547,8 @@ export function dashboard(ctx) {
       }
       const proxyUsage = proxyMeters(t.mtproxyUsage);
       if (h.proxyUsage !== proxyUsage) {
-        h.el.querySelector('.mtp-usages').innerHTML = proxyUsage;
+        const usage = h.el.querySelector('.mtp-usages');
+        if (usage) usage.innerHTML = proxyUsage;
         h.proxyUsage = proxyUsage;
       }
       at = h.el;
@@ -591,6 +610,7 @@ export function dashboard(ctx) {
       case 'more': {
         ev.stopPropagation();
         const sheet = btn.closest('.c7').querySelector('.card-more');
+        if (!sheet) return;
         const was = sheet.classList.contains('on');
         view.querySelectorAll('.card-more.on').forEach(s => s.classList.remove('on'));
         sheet.classList.toggle('on', !was);
@@ -603,11 +623,7 @@ export function dashboard(ctx) {
         break;
       }
       case 'logs':   go(`/t/${encodeURIComponent(name)}/logs`); break;
-      case 'omni': {
-        const tunnel = store.tunnel(name);
-        if (tunnel) go('/omni?name=' + encodeURIComponent(tunnel.name));
-        break;
-      }
+      case 'share': go(`/t/${encodeURIComponent(name)}/share`); break;
       case 'detail': go(`/t/${encodeURIComponent(name)}/metrics`); break;
       /* The link test is no longer a button on the card: the card is for the
          tunnel, and measuring the path is the Connection Test section's job.
@@ -637,6 +653,11 @@ export function dashboard(ctx) {
     const action = btn.dataset.do;
     cardEl.querySelector('.card-more').classList.remove('on');
 
+    if (action === 'omni') {
+      const tunnel = store.tunnel(name);
+      if (tunnel) go('/omni?name=' + encodeURIComponent(tunnel.name));
+      return;
+    }
     if (action === 'share') { go(`/t/${encodeURIComponent(name)}/share`); return; }
     if (action === 'mtproxy') { go(`/t/${encodeURIComponent(name)}/mtproxy`); return; }
     if (action === 'adopt') { await linkToServer(name); store.refresh(); return; }
@@ -656,13 +677,13 @@ export function dashboard(ctx) {
     const extra = {};
     if (action === 'delete') {
       const t = store.tunnel(name);
-      const iran = t?.role !== 'client' && t?.role !== 'kharej';
+      const iran = !t?.routedID && t?.role !== 'client' && t?.role !== 'kharej';
       const ok = await confirmBox({
         title: `Delete <q>${esc(name)}</q>?`,
         body: iran && !t?.node
           ? 'Delete this end on Iran, then use the removal command to delete its other end on Kharej.'
           : 'Its config and its service are removed. This cannot be undone.',
-        lines: [
+        lines: t?.routedID ? [] : [
           { text: `/etc/backpack/${name}.toml` },
           { text: `backpack-${name}.service` },
         ],
@@ -690,7 +711,7 @@ export function dashboard(ctx) {
     }
     cardEl.style.opacity = '.5';
     try {
-      const r = await api.tunnelAction(name, action, extra);
+      const r = name.startsWith('routed:') ? await api.routedAction(name, action) : await api.tunnelAction(name, action, extra);
       /* A tunnel built across a managed server is one tunnel in two places, and
          the button reaches both. When only one end moved, that is the thing
          worth saying — "Tunnel stopped" over a far end still dialling is the

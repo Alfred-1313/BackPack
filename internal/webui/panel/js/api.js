@@ -76,6 +76,8 @@ export const unlinkTunnel = async name => {
   if (!r.ok) throw new Error(await r.text() || r.statusText);
   return r.json();
 };
+export const routedAction = (name, action) => post('/api/routed/action', new URLSearchParams({name, action}));
+export const prepareRoutedMove = (name, host) => post('/api/routed/move', {name, host});
 export const restartAll = () =>
   post('/api/tunnel/action', new URLSearchParams({ action: 'restartall' }));
 export const tunnelSettings = name =>

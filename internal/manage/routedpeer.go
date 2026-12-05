@@ -5,9 +5,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,6 +27,8 @@ type RoutedPeerForm struct {
 	PeerAddr  string      `json:"peerAddr"`
 	Port      string      `json:"port"`
 	GREKey    string      `json:"greKey"`
+	LocalIP   string      `json:"localIp"`
+	PeerIP    string      `json:"peerIp"`
 	Secret    string      `json:"secret"`
 	Ports     string      `json:"ports"`
 	AcceptUDP bool        `json:"acceptUdp"`
@@ -43,6 +47,15 @@ func StartRoutedPeerSetup(ctx context.Context, form RoutedPeerForm) (SetupLinkIn
 	form.PeerAddr = strings.TrimSpace(form.PeerAddr)
 	form.Port = strings.TrimSpace(form.Port)
 	form.GREKey = strings.TrimSpace(form.GREKey)
+	form.LocalIP, form.PeerIP = strings.TrimSpace(form.LocalIP), strings.TrimSpace(form.PeerIP)
+	if form.LocalIP != "" || form.PeerIP != "" {
+		if form.Transport != "gre" {
+			return SetupLinkInfo{}, errors.New("custom private addresses are available for OmniTunnel GRE")
+		}
+		if _, _, err := validateOmniGREPair(form.LocalIP, form.PeerIP); err != nil {
+			return SetupLinkInfo{}, err
+		}
+	}
 	if form.GREKey != "" {
 		if form.Transport != "gre" || !validPort(form.GREKey) {
 			return SetupLinkInfo{}, errors.New("enter an OmniTunnel GRE key from 1 to 65535")
@@ -236,14 +249,17 @@ func setupRoutedOmni(ctx context.Context, form RoutedPeerForm, host, peer string
 		options.BandwidthMbps > 0 && fields[8] != strconv.Itoa(options.BandwidthMbps) {
 		return rollback(errors.New("the OmniTunnel helper did not use the requested performance settings"))
 	}
+	if form.LocalIP != "" {
+		token, err = configureOmniGREPair(ctx, form.Name, form.LocalIP, form.PeerIP, fields)
+		if err != nil {
+			return rollback(err)
+		}
+	}
 	if err := omni.ConfigureService(ctx, form.Name, options); err != nil {
 		return rollback(err)
 	}
 	result := peerJoinResult{Driver: "omni", Token: token, Mode: form.Transport, Name: form.Name, OmniOptions: options}
-	if len(ports) == 0 {
-		return result, nil
-	}
-	if form.Transport == "reverse-mux" {
+	if len(ports) != 0 && form.Transport == "reverse-mux" {
 		output, err := ctOmniRun(ctx, "", "mux-setup-forwards", form.Name, strings.Join(ports, ","))
 		if err != nil {
 			return rollback(err)
@@ -255,12 +271,22 @@ func setupRoutedOmni(ctx context.Context, form RoutedPeerForm, host, peer string
 		if len(result.MuxToken) >= 32<<10 {
 			return rollback(errors.New("these Reverse Mux forwards exceed the Setup command's capacity"))
 		}
-	} else {
+	} else if len(ports) != 0 {
 		protocol := "tcp"
 		if form.AcceptUDP {
 			protocol = "both"
 		}
 		if _, err := ctOmniRun(ctx, "", "forward", form.Name, protocol, strings.Join(ports, ",")); err != nil {
+			return rollback(err)
+		}
+	}
+	if form.Transport == "hysteria" || form.Transport == "reverse-mux" {
+		body, err := json.Marshal(result)
+		if err != nil {
+			return rollback(err)
+		}
+		file := filepath.Join(app.ConfigDir, "omnitunnel", "inst", form.Name, "setup-token")
+		if err := app.WriteFileAtomic(file, body, 0600); err != nil {
 			return rollback(err)
 		}
 	}

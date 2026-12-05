@@ -1,0 +1,134 @@
+package webui
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/manage"
+	"github.com/backpack/backpack/internal/omni"
+)
+
+func readRoutedInventory() []routedTunnel {
+	return routedInventory(os.DirFS(app.ConfigDir), os.DirFS(app.ServiceDir))
+}
+
+func configuredRoutedTunnel(id string) (routedTunnel, bool) {
+	if _, ok := routedLogUnit(id); !ok {
+		return routedTunnel{}, false
+	}
+	for _, tunnel := range readRoutedInventory() {
+		if tunnel.info.RoutedID == id {
+			return tunnel, true
+		}
+	}
+	return routedTunnel{}, false
+}
+
+func performRoutedAction(ctx context.Context, tunnel routedTunnel, action string) error {
+	if tunnel.unit == omni.ServiceName(tunnel.info.Name) {
+		switch action {
+		case "start", "restart":
+			action = "start"
+		case "stop":
+			if !tunnel.registered {
+				return nil
+			}
+		case "delete":
+			action = "remove"
+		default:
+			return errors.New("unknown tunnel action")
+		}
+		var out bytes.Buffer
+		if err := omni.RunContext(ctx, []string{action, tunnel.info.Name}, nil, &out, &out); err != nil {
+			if message := strings.TrimSpace(out.String()); message != "" {
+				return errors.New(message)
+			}
+			return err
+		}
+		return nil
+	}
+	if !tunnel.registered {
+		if action == "stop" {
+			return nil
+		}
+		return errors.New("this GOST tunnel has a saved configuration but no installed service")
+	}
+	switch action {
+	case "start", "stop", "restart":
+		args := []string{action, "--", tunnel.unit}
+		if action == "start" {
+			args = []string{"enable", "--now", "--", tunnel.unit}
+		}
+		if out, err := manage.Systemctl(args...); err != nil {
+			return fmt.Errorf("%s %s: %s: %w", action, tunnel.info.Name, out, err)
+		}
+		return nil
+	default:
+		return errors.New("unknown tunnel action")
+	}
+}
+
+func (s *server) handleRoutedAction(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	tunnel, ok := configuredRoutedTunnel(r.FormValue("name"))
+	if !ok {
+		http.Error(w, "no such routed tunnel", http.StatusNotFound)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	err := performRoutedAction(ctx, tunnel, r.FormValue("action"))
+	if s.tunnelCache != nil {
+		s.tunnelCache.Forget()
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]string{"status": "ok"})
+}
+
+func (s *server) handleRoutedMove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+		Host string `json:"host"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		http.Error(w, "invalid transfer request", http.StatusBadRequest)
+		return
+	}
+	tunnel, ok := configuredRoutedTunnel(req.Name)
+	if !ok || tunnel.info.Transport != "omni-gre" || tunnel.info.Role != "iran" {
+		http.Error(w, "open Move On from the Iran end of an OmniTunnel GRE tunnel", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	info, err := manage.PrepareOmniGREMove(ctx, tunnel.info.Name, strings.TrimSpace(req.Host))
+	if s.tunnelCache != nil {
+		s.tunnelCache.Forget()
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, info)
+}

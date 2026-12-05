@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
 	"path"
 	"regexp"
 	"sort"
@@ -18,11 +19,13 @@ import (
 )
 
 var routedInstanceName = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+var routedInterfaceName = regexp.MustCompile(`^bpo[A-Za-z0-9_-]{1,12}$`)
 var temporaryOmniInstance = regexp.MustCompile("^bpct[a-f0-9]{12}$")
 
 type routedTunnel struct {
-	info TunnelInfo
-	unit string
+	info       TunnelInfo
+	unit       string
+	registered bool
 }
 
 // Each manager writes its own persistent config and systemd unit. Read both
@@ -42,14 +45,12 @@ func routedInventory(config, services fs.FS) []routedTunnel {
 		for _, entry := range entries {
 			name := entry.Name()
 			if !entry.IsDir() || !routedInstanceName.MatchString(name) ||
-				family.configName == "instance.conf" && temporaryOmniInstance.MatchString(name) {
+				temporaryOmniInstance.MatchString(name) {
 				continue
 			}
 			unit := family.unitName(name)
-			unitFile, err := fs.Stat(services, unit)
-			if err != nil || !unitFile.Mode().IsRegular() {
-				continue
-			}
+			unitFile, unitErr := fs.Stat(services, unit)
+			registered := unitErr == nil && unitFile.Mode().IsRegular()
 			dir := path.Join(family.dir, name)
 			body, err := fs.ReadFile(config, path.Join(dir, family.configName))
 			if err != nil {
@@ -57,9 +58,17 @@ func routedInventory(config, services fs.FS) []routedTunnel {
 			}
 			info := TunnelInfo{Name: name, RoutedID: "routed:" + strings.TrimSuffix(unit, ".service"),
 				Direction: "direct", Role: "iran", Ping: -1, State: "stopped"}
-			if info, ok := family.read(info, body, config, dir); ok {
-				rows = append(rows, routedTunnel{info, unit})
+			parsed, ok := family.read(info, body, config, dir)
+			if !ok {
+				parsed = info
+				if family.configName == "instance.conf" {
+					parsed.Transport, parsed.Carrier = "omni", "OmniTunnel"
+				} else {
+					parsed.Transport, parsed.Carrier = gostdirect.ModeV3, "GOST"
+				}
+				parsed.Unrunnable = "Could not read this tunnel's configuration."
 			}
+			rows = append(rows, routedTunnel{parsed, unit, registered})
 		}
 	}
 	return rows
@@ -95,6 +104,11 @@ func omniTunnelInfo(info TunnelInfo, body []byte, config fs.FS, dir string) (Tun
 			info.Addr, info.TunnelPort = net.JoinHostPort(info.PeerIP, port), port
 		}
 		info.Ports = omniForwardPorts(config, dir, mode)
+		if routedInterfaceName.MatchString(fields["DEV"]) && mode != "hysteria" {
+			info.Interface = fields["DEV"]
+		}
+		_, tokenErr := fs.Stat(config, path.Join(dir, "setup-token"))
+		info.CanRoutedSetup = info.Role == "iran" && (mode != "hysteria" && mode != "reverse-mux" || tokenErr == nil)
 		return info, true
 	}
 	return info, false
@@ -124,7 +138,7 @@ func omniForwardPorts(config fs.FS, dir, mode string) string {
 	return strings.Join(ports, ", ")
 }
 
-func gostTunnelInfo(info TunnelInfo, body []byte, _ fs.FS, _ string) (TunnelInfo, bool) {
+func gostTunnelInfo(info TunnelInfo, body []byte, config fs.FS, dir string) (TunnelInfo, bool) {
 	var cfg struct {
 		ServeNodes []string
 		ChainNodes []string
@@ -172,11 +186,12 @@ func gostTunnelInfo(info TunnelInfo, body []byte, _ fs.FS, _ string) (TunnelInfo
 		return info, true
 	}
 	host, remotePort, err := net.SplitHostPort(peer)
-	address, addrErr := netip.ParseAddr(host)
-	if err != nil || addrErr != nil || !address.Is4() || address.IsUnspecified() || inventoryPort(remotePort) == "" {
+	if err != nil || host == "" || inventoryPort(remotePort) == "" {
 		return info, false
 	}
 	info.Addr, info.PeerIP, info.TunnelPort, info.Ports = peer, host, remotePort, localPort
+	_, err = fs.Stat(config, path.Join(dir, "setup-token"))
+	info.CanRoutedSetup = err == nil
 	return info, true
 }
 
@@ -200,7 +215,13 @@ func appendRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(..
 	started := since(units)
 	for _, t := range routed {
 		info := t.info
-		switch states[t.unit] {
+		state := states[t.unit]
+		if state == "" && !t.registered {
+			info.State = "unregistered"
+			rows = append(rows, info)
+			continue
+		}
+		switch state {
 		case "active", "reloading":
 			info.State = "running"
 			if at, ok := started[t.unit]; ok {
@@ -214,6 +235,12 @@ func appendRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(..
 			info.State = "stopped"
 		default:
 			info.State = "unknown"
+		}
+		if info.State == "running" && info.Interface != "" {
+			info.InBytes, info.OutBytes, info.HasInterfaceTraffic = routedInterfaceTraffic(os.DirFS("/sys/class/net"), info.Interface)
+		}
+		if info.PeerIP != "" {
+			locate(&info, info.PeerIP)
 		}
 		rows = append(rows, info)
 	}
@@ -259,4 +286,20 @@ func routedLogUnit(id string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func routedInterfaceTraffic(interfaces fs.FS, name string) (rx, tx uint64, ok bool) {
+	if !routedInterfaceName.MatchString(name) {
+		return 0, 0, false
+	}
+	read := func(counter string) (uint64, error) {
+		body, err := fs.ReadFile(interfaces, path.Join(name, "statistics", counter))
+		if err != nil {
+			return 0, err
+		}
+		return strconv.ParseUint(strings.TrimSpace(string(body)), 10, 64)
+	}
+	rx, a := read("rx_bytes")
+	tx, b := read("tx_bytes")
+	return rx, tx, a == nil && b == nil
 }

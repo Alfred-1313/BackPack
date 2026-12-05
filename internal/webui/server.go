@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -462,6 +461,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/direct/create", s.requireAuth(s.handleDirectCreate))
 	mux.HandleFunc("/api/direct/peer-setup", s.requireAdmin(s.handleDirectPeerSetup))
 	mux.HandleFunc("/api/routed/peer-setup", s.requireAdmin(s.handleRoutedPeerSetup))
+	mux.HandleFunc("/api/routed/action", s.requireAdmin(s.handleRoutedAction))
+	mux.HandleFunc("/api/routed/move", s.requireAdmin(s.handleRoutedMove))
 	mux.HandleFunc("/api/tunnel/settings", s.requireAuth(s.handleTunnelSettings))
 	// Managed servers: the fleet and the login each one is reached with. See
 	// handlers_nodes.go.
@@ -812,7 +813,7 @@ func (s *server) handleTunnels(w http.ResponseWriter, r *http.Request) {
 	read := func() []TunnelInfo {
 		rows := gatherTunnels(s.nodes.Runner())
 		s.mtProxyTraffic.fill(rows)
-		return appendRoutedTunnels(rows, routedInventory(os.DirFS(app.ConfigDir), os.DirFS(app.ServiceDir)), manage.Systemctl, serviceSince)
+		return appendRoutedTunnels(rows, readRoutedInventory(), manage.Systemctl, serviceSince)
 	}
 	if s.tunnelCache != nil {
 		writeJSON(w, s.tunnelCache.Get("", read))

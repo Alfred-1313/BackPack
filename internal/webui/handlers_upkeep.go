@@ -22,6 +22,7 @@ import (
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/manage/core"
+	"github.com/backpack/backpack/internal/omni"
 )
 
 // --- setup link --------------------------------------------------------------
@@ -33,7 +34,22 @@ func (s *server) handleTunnelLink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing name", http.StatusBadRequest)
 		return
 	}
-	info, err := manage.SetupLinkFor(name, r.URL.Query().Get("host"))
+	var info manage.SetupLinkInfo
+	var err error
+	if strings.HasPrefix(name, "routed:") {
+		tunnel, ok := configuredRoutedTunnel(name)
+		if !ok || !tunnel.info.CanRoutedSetup {
+			http.Error(w, "Setup link is unavailable for this end of the tunnel", http.StatusNotFound)
+			return
+		}
+		driver, mode := "gost", tunnel.info.Transport
+		if tunnel.unit == omni.ServiceName(tunnel.info.Name) {
+			driver, mode = "omni", strings.TrimPrefix(mode, "omni-")
+		}
+		info, err = manage.RoutedSetupLinkFor(tunnel.info.Name, driver, mode)
+	} else {
+		info, err = manage.SetupLinkFor(name, r.URL.Query().Get("host"))
+	}
 	if err != nil {
 		http.Error(w, "could not build the link: "+err.Error(), http.StatusBadRequest)
 		return

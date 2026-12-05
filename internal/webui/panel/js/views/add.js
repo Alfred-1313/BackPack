@@ -385,11 +385,41 @@ export function addView(ctx, replaceName = '') {
       const directPort = directFields.querySelector('[name="tunnelPort"]');
       const omniGreKey = el('input', { id: 'omniGreKey', type: 'number', min: 1, max: 65535, step: 1,
         placeholder: 'Automatic', 'aria-describedby': 'omniGreKeyHint' });
+      const randomOmniKey = el('button', { type: 'button', class: 'mini3 rnd', text: 'Random',
+        'aria-label': 'Generate a random OmniTunnel GRE key', 'aria-controls': omniGreKey.id });
+      randomOmniKey.addEventListener('click', () => {
+        omniGreKey.value = 1 + (crypto.getRandomValues(new Uint16Array(1))[0] % 65535);
+      });
       const omniGreKeyRow = el('div', { class: 'f3', hidden: true },
-        el('label', { for: omniGreKey.id, text: 'GRE key' }), omniGreKey,
+        el('label', { for: omniGreKey.id, text: 'GRE key' }),
+        el('div', {class: 'withb'}, omniGreKey, randomOmniKey),
         el('div', { id: 'omniGreKeyHint', class: 'hint',
-          text: 'Optional. OmniTunnel uses the same key on both servers.' }));
+          text: 'Optional number from 1 to 65535. The Setup link shares the key with Kharej.' }));
+      const omniLocal = el('input', { id: 'omniGreLocal', type: 'text', placeholder: 'Automatic or 10.10.1.1/30' });
+      const omniPeer = el('input', { id: 'omniGrePeer', type: 'text', placeholder: 'Automatic or 10.10.1.2' });
+      const randomOmniSubnet = el('button', { type: 'button', class: 'mini3 subnet-random full',
+        text: 'Random', 'aria-label': 'Choose a random GRE private network' });
+      const omniGreNetwork = el('div', { class: 'grp3', 'data-mode': 'dir', hidden: true },
+        el('div', { class: 'gl3', text: 'Private network' }),
+        el('div', { class: 'fgrid' },
+          el('div', { class: 'f3' }, el('label', { for: omniLocal.id, text: 'This end' }), omniLocal),
+          el('div', { class: 'f3' }, el('label', { for: omniPeer.id, text: 'The other end' }), omniPeer),
+          randomOmniSubnet,
+          el('div', { class: 'hint full', text: 'Keep both blank to allocate a pair automatically.' })));
+      randomOmniSubnet.addEventListener('click', async () => {
+        randomOmniSubnet.disabled = true;
+        const before = [omniLocal.value, omniPeer.value];
+        try {
+          const { localIp, peerIp } = await api.directSuggestSubnet(before[0]);
+          if (omniLocal.value === before[0] && omniPeer.value === before[1]) {
+            omniLocal.value = localIp;
+            omniPeer.value = peerIp;
+          }
+        } catch (e) { oops(e); }
+        finally { randomOmniSubnet.disabled = false; }
+      });
       directPort.closest('.f3').after(omniGreKeyRow);
+      directFields.after(omniGreNetwork);
       const directToken = directFields.querySelector('[data-when="server-!gre"] [name="token"]');
       const directForward = directFields.querySelector('[name="ports"]');
       const directNameRow = directFields.querySelector('[name="name"]').closest('.f3');
@@ -423,8 +453,10 @@ export function addView(ctx, replaceName = '') {
         if (directToken.value) flashCopied(copyToken, await copyText(directToken.value.trim()));
       });
       const forwardUDP = el('div', { class: 'tg3 full', hidden: true },
-        el('div', { class: 'tx' }, el('b', { text: 'Forward UDP as well as TCP' })),
-        el('div', { class: 'sw3', 'data-name': 'routedAcceptUdp', 'aria-label': 'Forward UDP as well as TCP' }, el('i')));
+        el('div', { class: 'tx' }, el('b', { text: 'Forward UDP as well as TCP' }),
+          el('span', { id: 'routedUdpHelp', text: 'Off: TCP only. On: each listed port forwards both TCP and UDP. This changes the port forwards.' })),
+        el('div', { class: 'sw3', 'data-name': 'routedAcceptUdp', 'aria-label': 'Forward UDP as well as TCP',
+          'aria-describedby': 'routedUdpHelp' }, el('i')));
       directForward.closest('.f3').after(forwardUDP);
       const directPortValues = { native: '', routed: '', matrix: '' };
       let directPortMode = 'native';
@@ -922,6 +954,13 @@ export function addView(ctx, replaceName = '') {
           : isEasyTier ? 'Kharej listens on this port. Blank uses 2090.'
             : 'Kharej binds it; Iran reaches it. On PCK nothing else may use this port on the kharej.';
         omniGreKeyRow.hidden = !routed?.greKey;
+        omniGreNetwork.hidden = !direct || !routed?.greKey;
+        if (routed?.greKey) {
+          root.querySelector('#greEncryptionNote').closest('.f3').hidden = false;
+          for (const input of [tunnelLocalIP, tunnelPeerIP, greKeyInput, directArea.querySelector('[name="greLocal"]')]) {
+            input.closest('.f3').hidden = true;
+          }
+        }
         if (routed) {
           directPort.closest('.f3').hidden = !routed.port;
           directToken.closest('.f3').hidden = !routed.secret;
@@ -956,6 +995,7 @@ export function addView(ctx, replaceName = '') {
            they belong to, because the container that used to decide it is no
            longer their parent. */
         root.querySelectorAll('[data-mode]').forEach(g => {
+          if (g === omniGreNetwork) return;
           const wrong = g.dataset.mode !== (direct ? 'dir' : 'rev');
           g.hidden = wrong ||
             (!!setup && (!g.closest('.step3rev') || g.classList.contains('dr2b'))) ||
@@ -3089,6 +3129,8 @@ export function addView(ctx, replaceName = '') {
             name: payload.name, transport: routed.mode, ports: payload.ports || '', secret: payload.token || '',
             peerAddr: payload.peerAddr || '', port: payload.tunnelPort || '', acceptUdp: !!payload.routedAcceptUdp, tuning,
             greKey: routed.greKey ? omniGreKey.value : undefined,
+            localIp: routed.greKey ? omniLocal.value.trim() : undefined,
+            peerIp: routed.greKey ? omniPeer.value.trim() : undefined,
           }, api.routedPeerSetup);
         }
         if (waterWallSelected()) {
