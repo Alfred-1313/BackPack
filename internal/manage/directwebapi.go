@@ -14,7 +14,6 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/easytier"
-	"github.com/backpack/backpack/internal/manage/tunnelspec"
 	"github.com/backpack/backpack/internal/optimize"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/tunnel/paqet"
@@ -888,6 +887,8 @@ func offeredOnPanel(name string) bool {
 // pointers are for: a zero that means "set this to zero" and a zero that means
 // "the form did not ask" are otherwise the same value.
 func EditDirectSettings(name string, e DirectEdit) error {
+	rebuildMu.Lock()
+	defer rebuildMu.Unlock()
 	// Read through the loader first: it is what refuses a name that is not a
 	// tunnel's, before the path is built from it.
 	if _, err := LoadTunnelConfig(name); err != nil {
@@ -901,7 +902,7 @@ func EditDirectSettings(name string, e DirectEdit) error {
 	if err != nil {
 		return err
 	}
-	return tunnelspec.ApplyBody(name, body, "panel edit")
+	return writeHelperEdit(name, string(raw), body)
 }
 
 // editedDirectBody is the file the panel's edit writes, with no filesystem in
@@ -1049,13 +1050,12 @@ func editedL3(name string, cfg config.Config, e DirectEdit) (config.L3Config, er
 	if e.Preset != nil && *e.Preset != cfg.L3.Preset && !strings.EqualFold(strings.TrimSpace(l.Carrier), l3.CarrierPck) {
 		spec := directSpecFrom(name, l)
 		findL3Preset(strings.ToLower(strings.TrimSpace(*e.Preset))).apply(&spec)
-		// Decoded over the config as it was, so a key the spec does not carry
-		// keeps its value instead of falling to zero.
-		again := cfg
-		if _, err := toml.Decode(spec.Render(), &again); err != nil {
-			return l, err
+		if e.MTU == nil && (l.Carrier == l3.CarrierGRE || l.Carrier == l3.CarrierIP6GRE) &&
+			(l.MTU == 0 || l.MTU == setupPerformance[l.Carrier].Values[cfg.L3.Preset]) {
+			spec.MTU = setupPerformance[l.Carrier].Values[spec.Preset]
 		}
-		l = again.L3
+		l.Preset, l.MTU = spec.Preset, spec.MTU
+		l.TxQueueLen, l.SockBuf, l.Qdisc = spec.TxQueueLen, spec.SockBuf, spec.Qdisc
 	}
 	engine, err := l3.ConfigFromTable(l)
 	if err != nil {

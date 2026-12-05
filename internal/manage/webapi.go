@@ -652,7 +652,7 @@ func specFromNew(n NewTunnel) (TunnelSpec, error) {
 	}
 	ApplyPreset(&s, n.Preset)
 	if n.Tune != nil {
-		n.Tune.apply(&s)
+		n.Tune.changedFrom(tuneOf(s)).apply(&s)
 	}
 
 	// A WSS server terminates TLS and cannot start without a certificate. The

@@ -125,6 +125,35 @@ func buildSetupPerformance() map[string]SetupPerformance {
 	return m
 }
 
+// savedSetupTuning restores a named preset and only displays an override when
+// the stored value differs from what that preset sets.
+func savedSetupTuning(id, preset string, value, mtu int) *SetupTuning {
+	option, ok := setupPerformance[id]
+	if !ok {
+		return nil
+	}
+	if _, ok := option.Values[preset]; !ok {
+		preset = PresetTurbo
+		if option.Label == option.OverrideLabel {
+			for _, candidate := range []string{PresetTurbo, PresetBalance, PresetAggressive} {
+				if option.Values[candidate] == value {
+					preset = candidate
+					break
+				}
+			}
+		}
+	}
+	out := &SetupTuning{Preset: preset}
+	if value > 0 && value >= option.Min && value <= option.Max &&
+		(option.Label != option.OverrideLabel || value != option.Values[preset]) {
+		out.Value = &value
+	}
+	if mtu > 0 && option.MTU {
+		out.MTU = &mtu
+	}
+	return out
+}
+
 func SetupPerformanceOptions() map[string]SetupPerformance { return setupPerformance }
 
 func setupTuningValue(id string, t SetupTuning) (int, error) {

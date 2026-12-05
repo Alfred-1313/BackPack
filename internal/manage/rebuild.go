@@ -6,16 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
+	"github.com/backpack/backpack/internal/tunnel/l3"
 )
 
 const rebuildScheme = "backpack://r."
@@ -30,6 +33,16 @@ type PahlaviRebuild struct {
 }
 
 type DaggerRebuild struct {
+	IranIP         string `json:"iranIP,omitempty"`
+	IranIPv6       string `json:"iranIPv6,omitempty"`
+	TUNProfile     string `json:"tunProfile,omitempty"`
+	TUNPort        uint16 `json:"tunPort,omitempty"`
+	IranTunnelIP   string `json:"iranTunnelIP,omitempty"`
+	KharejTunnelIP string `json:"kharejTunnelIP,omitempty"`
+	Ports          string `json:"ports,omitempty"`
+	QuantumProfile string `json:"quantumProfile,omitempty"`
+	QuantumMTU     int    `json:"quantumMTU,omitempty"`
+	QuantumCipher  string `json:"quantumCipher,omitempty"`
 	HTTPHost       string `json:"httpHost,omitempty"`
 	HTTPPath       string `json:"httpPath,omitempty"`
 	UploadMode     string `json:"uploadMode,omitempty"`
@@ -39,12 +52,29 @@ type DaggerRebuild struct {
 }
 
 type BackhaulRebuild struct {
-	Edge           string `json:"edge,omitempty"`
-	CertFile       string `json:"certFile,omitempty"`
-	KeyFile        string `json:"keyFile,omitempty"`
-	TLSSNI         string `json:"tlsSNI,omitempty"`
-	AcceptUDP      bool   `json:"acceptUDP,omitempty"`
-	ConnectionPool int    `json:"connectionPool,omitempty"`
+	Edge           string                     `json:"edge,omitempty"`
+	CertFile       string                     `json:"certFile,omitempty"`
+	KeyFile        string                     `json:"keyFile,omitempty"`
+	TLSSNI         string                     `json:"tlsSNI,omitempty"`
+	AcceptUDP      bool                       `json:"acceptUDP,omitempty"`
+	ConnectionPool int                        `json:"connectionPool,omitempty"`
+	IranHost       string                     `json:"iranHost,omitempty"`
+	IranTunnel     string                     `json:"iranTunnel,omitempty"`
+	KharejTunnel   string                     `json:"kharejTunnel,omitempty"`
+	IPXProfile     string                     `json:"ipxProfile,omitempty"`
+	HealthPort     uint16                     `json:"healthPort,omitempty"`
+	HTTPPath       string                     `json:"httpPath,omitempty"`
+	HTTPHost       string                     `json:"httpHost,omitempty"`
+	Mux            *config.BackhaulMuxOptions `json:"mux,omitempty"`
+}
+
+type DirectRebuild struct {
+	DirectSettings
+	config.RoutedLinkSettings
+	PeerAddr    string `json:"peerAddr"`
+	GRELocal    string `json:"greLocal"`
+	SetupFamily string `json:"setupFamily"`
+	SNIDomain   string `json:"sniDomain"`
 }
 
 // RebuildInfo supplies the common fields of the existing tunnel to Add Tunnel.
@@ -66,6 +96,11 @@ type RebuildInfo struct {
 	EZTunnelUDP     bool                `json:"ezTunnelUDP,omitempty"`
 	CTunnelProfile  string              `json:"ctunnelProfile,omitempty"`
 	CTunnelSNI      string              `json:"ctunnelSNI,omitempty"`
+	Direct          *DirectRebuild      `json:"direct,omitempty"`
+	Reverse         *TunnelSettings     `json:"reverse,omitempty"`
+	Tuning          *SetupTuning        `json:"tuning,omitempty"`
+	MatrixSubnet    string              `json:"matrixSubnet,omitempty"`
+	AcceptUDP       bool                `json:"acceptUdp,omitempty"`
 }
 
 func ReadRebuild(name string) (RebuildInfo, error) {
@@ -124,6 +159,9 @@ func readRebuild(name string) (RebuildInfo, error) {
 		case cfg.Matrix.Present():
 			info.Direction = cfg.Matrix.Direction
 			info.Transport = "matrix-" + info.Direction
+			info.Port = linkPort(cfg.Matrix.Local.Port)
+			info.MatrixSubnet, info.AcceptUDP = cfg.Matrix.Subnet, cfg.Matrix.AcceptUDP
+			info.Tuning = savedSetupTuning(info.Transport, "", cfg.Matrix.TxQueueLen, cfg.Matrix.MTU)
 		case cfg.Pengu.Present():
 			c := cfg.Pengu
 			info.Direction, info.Preset = c.Direction, c.Preset
@@ -138,39 +176,73 @@ func readRebuild(name string) (RebuildInfo, error) {
 		case cfg.Backhaul.Present():
 			c := cfg.Backhaul
 			info.Preset = c.Preset
+			info.Backhaul = &BackhaulRebuild{Edge: c.Edge, CertFile: c.CertFile, KeyFile: c.KeyFile,
+				TLSSNI: c.TLSSNI, AcceptUDP: c.AcceptUDP, ConnectionPool: c.Lanes,
+				IranHost: c.IranHost, IranTunnel: c.IranTunnel, KharejTunnel: c.KharejTunnel,
+				IPXProfile: c.IPXProfile, HealthPort: c.HealthPort, HTTPPath: c.HTTPPath, HTTPHost: c.HTTPHost, Mux: c.Mux}
+			value := c.Lanes
 			if c.Mode == "tun-ipx" {
-				info.Direction, info.Port = "direct", ""
-			} else if !c.Native && c.Mode != "tun-tcp" {
-				info.Backhaul = &BackhaulRebuild{Edge: c.Edge, CertFile: c.CertFile, KeyFile: c.KeyFile,
-					TLSSNI: c.TLSSNI, AcceptUDP: c.AcceptUDP, ConnectionPool: c.Lanes}
+				info.Direction, info.Port, value = "direct", "", c.MTU
+			} else if c.Mode == "tun-tcp" {
+				value = c.PacketQueue
 			}
+			info.Tuning = savedSetupTuning(info.Transport, c.Preset, value, c.MTU)
 		case cfg.Dagger.Present():
 			c := cfg.Dagger
+			info.Dagger = &DaggerRebuild{HTTPHost: c.HTTPHost, HTTPPath: c.HTTPPath, UploadMode: c.UploadMode,
+				CertFile: c.CertFile, KeyFile: c.KeyFile, ConnectionPool: c.ConnectionPool, IranIP: c.IranIP,
+				IranIPv6: c.IranIPv6, TUNProfile: c.TUNProfile, TUNPort: c.TUNPort, IranTunnelIP: c.IranTunnelIP,
+				KharejTunnelIP: c.KharejTunnelIP, Ports: c.Ports, QuantumMTU: c.QuantumMTU, QuantumCipher: c.QuantumCipher}
+			value := c.ConnectionPool
 			if c.Flavor == "tun" {
-				info.Direction, info.Port = "direct", ""
-			} else {
-				info.Dagger = &DaggerRebuild{HTTPHost: c.HTTPHost, HTTPPath: c.HTTPPath, UploadMode: c.UploadMode,
-					CertFile: c.CertFile, KeyFile: c.KeyFile, ConnectionPool: c.ConnectionPool}
-			}
-			if c.Flavor == "quantum-gaming" {
+				info.Direction, info.Port, value = "direct", "", c.HeartbeatSeconds
+			} else if c.Flavor == "quantum-gaming" {
 				info.Transport = "dagger-quantum"
+				info.Dagger.QuantumProfile = "gaming"
 			}
+			info.Tuning = savedSetupTuning(info.Transport, "", value, 0)
 		case cfg.L3.Enabled():
 			info.Direction, info.Transport, info.Preset = "direct", cfg.L3.Carrier, cfg.L3.Preset
+			if cfg.L3.Carrier == l3.CarrierIP6GRE {
+				info.Transport = l3.CarrierGRE
+			}
+			if l3.PortlessLinkCarrier(cfg.L3.Carrier) {
+				info.Port = ""
+			}
+			info.Direct = directRebuildOf(name, cfg.L3)
 			if t.EasyTierReverse {
 				info.Direction, info.Transport = "reverse", "easytier-reverse"
 			}
 		default:
 			if settings, err := TunnelSettingsOf(name); err == nil {
 				info.Port, info.Ports, info.Preset = settings.TunnelPort, settings.Ports, settings.Preset
+				info.Reverse = &settings
 				if settings.BindHost != "" && settings.BindHost != "0.0.0.0" && settings.BindHost != "::" {
 					info.Port = t.Addr
 				}
 			}
 		}
+		if info.Direct != nil {
+			info.Tuning = savedSetupTuning(info.Transport, info.Preset, info.Direct.MTU, 0)
+		}
 		return info, nil
 	}
 	return RebuildInfo{}, fmt.Errorf("tunnel %q was not found", name)
+}
+
+func directRebuildOf(name string, c config.L3Config) *DirectRebuild {
+	settings := directSettingsFrom(name, c)
+	settings.Token = ""
+	peer := strings.Trim(c.Addr, "[]")
+	if host, _, err := net.SplitHostPort(c.Addr); err == nil {
+		peer = host
+	}
+	family := "ipv4"
+	if c.Carrier == l3.CarrierIP6GRE || strings.Contains(peer, ":") {
+		family = "ipv6"
+	}
+	return &DirectRebuild{DirectSettings: settings, RoutedLinkSettings: c.RoutedLinkSettings,
+		PeerAddr: peer, GRELocal: c.GRELocal, SetupFamily: family, SNIDomain: c.SNIDomain}
 }
 
 // RebuildPlan authorizes replacing exactly the configuration shown in Edit.
@@ -203,6 +275,71 @@ func (p RebuildPlan) WithPeerJoin(ctx context.Context, external bool) context.Co
 func canStageRebuild(ctx context.Context, name string) bool {
 	p, ok := ctx.Value(rebuildContextKey{}).(RebuildPlan)
 	return ok && p.name == name
+}
+
+// EditGRE uses the existing tunnel when its endpoints and private network
+// are unchanged. The peer command is only needed for settings shared by both ends.
+func (p RebuildPlan) EditGRE(form NewDirectTunnel, host string) (bool, *SetupLinkInfo, error) {
+	if !l3.KernelCarrier(form.Carrier) {
+		return false, nil, nil
+	}
+	rebuildMu.Lock()
+	defer rebuildMu.Unlock()
+	raw, err := os.ReadFile(app.ConfigPath(p.name))
+	if err != nil {
+		return false, nil, err
+	}
+	if helperEditRevision(string(raw)) != p.revision {
+		return false, nil, errors.New("the tunnel changed after Edit opened. Reopen Edit to continue")
+	}
+	var cfg config.Config
+	if _, err := toml.Decode(string(raw), &cfg); err != nil {
+		return false, nil, err
+	}
+	c := cfg.L3
+	if c.Carrier == l3.CarrierIP6GRE && form.Carrier == l3.CarrierGRE && form.SetupFamily == "ipv6" {
+		form.Carrier = l3.CarrierIP6GRE
+	}
+	if !sameGREWizardLink(c, form) || c.Carrier == l3.CarrierGRE && form.SetupFamily == "ipv6" {
+		return false, nil, nil
+	}
+	preset := orDefault(form.Preset, PresetTurbo)
+	mtu := form.MTU
+	tuning := SetupTuning{Preset: preset}
+	if mtu != 0 {
+		tuning.Value = &mtu
+	}
+	value, err := setupTuningValue(c.Carrier, tuning)
+	if err != nil {
+		return true, nil, err
+	}
+	if c.Carrier == l3.CarrierGRE || c.Carrier == l3.CarrierIP6GRE {
+		mtu = value
+	}
+	change := DirectEdit{Preset: &preset, MTU: &mtu, AutoMTU: form.AutoMTU,
+		Ports: &form.Ports, AcceptUDP: &form.AcceptUDP, MaxConnections: &form.MaxConnections, BandwidthMbps: &form.BandwidthMbps}
+	body, err := editedDirectBody(p.name, string(raw), change)
+	if err != nil {
+		return true, nil, err
+	}
+	if err := writeHelperEdit(p.name, string(raw), body); err != nil {
+		return true, nil, err
+	}
+	if preset == orDefault(c.Preset, PresetTurbo) && mtu == c.MTU && (form.AutoMTU == nil || *form.AutoMTU == c.AutoMTUEnabled()) {
+		return true, nil, nil
+	}
+	info, err := SetupLinkFor(p.name, host)
+	if err != nil {
+		return true, nil, fmt.Errorf("settings saved on Iran; could not generate the Kharej command: %w", err)
+	}
+	info.Install, info.MovePeerApply = "", ""
+	return true, &info, nil
+}
+
+func sameGREWizardLink(c config.L3Config, f NewDirectTunnel) bool {
+	return c.Enabled() && c.Carrier == f.Carrier &&
+		(f.PeerAddr == "" || sameGREEndpoint(c.Addr, f.PeerAddr)) &&
+		(f.GRELocal == "" || c.GRELocal == f.GRELocal) && c.LocalIP == f.LocalIP && c.PeerIP == f.PeerIP && c.GREKey == f.GREKey
 }
 
 func (p RebuildPlan) Apply(create func() error) error {

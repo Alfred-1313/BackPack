@@ -57,6 +57,13 @@ func IsActive(service string) bool {
 	})
 }
 
+// ReadActive refreshes the service state before an operation that needs to
+// distinguish an active service from one the operator has already stopped.
+func ReadActive(service string) bool {
+	unitCache.Forget()
+	return IsActive(service)
+}
+
 // IsEnabled reports whether a unit is enabled at boot.
 func IsEnabled(service string) bool {
 	out, _ := Systemctl("is-enabled", service)

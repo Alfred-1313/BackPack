@@ -324,9 +324,13 @@ export function addView(ctx, replaceName = '') {
       const routedGRE = () => greSelected() && chosen.carrier !== 'gretap';
       const ezTunnelProfile = {label: 'Tunnel connections', overrideLabel: 'Tunnel connections',
         values: {balance: 2, turbo: 3, aggressive: 6}};
-      const setupProfile = () => cTunnelSetup()?.ezTunnel
-        ? ezTunnelProfile : opts.setupPerformance?.[currentSetupID()];
+      const watTunnelProfile = {label: 'Carrier connections', overrideLabel: 'Carrier connections',
+        values: {balance: 4, turbo: 8, aggressive: 16}};
+      const setupProfile = () => cTunnelSetup()?.ezTunnel ? ezTunnelProfile
+        : cTunnelSetup()?.wattunnel ? watTunnelProfile : opts.setupPerformance?.[currentSetupID()];
       const setupChoices = new Map();
+      const restoredTune = new Map();
+      let restoredPreset;
       let paqetFields;
       let cTunnelSecret, cTunnelProfile, cTunnelSNI, cTunnelSecretRow, cTunnelPerformance, udp2rawFields, ezTunnelFields;
       let setupGroups, lastSetupProfile, daggerFields, backhaulFields, penguFields, pahlaviGroup, pahlaviSync, pahlaviAuto;
@@ -682,7 +686,7 @@ export function addView(ctx, replaceName = '') {
             input.checked = sw.classList.contains('on');
             delete input.dataset.drawn;
             sw.setAttribute('aria-checked', String(input.checked));
-            if (name === 'tune.acceptUDP' || name === 'routedAcceptUdp') scheduleForwardCheck();
+            if (['tune.acceptUDP', 'routedAcceptUdp', 'acceptUdp'].includes(name)) scheduleForwardCheck();
           };
           sw.addEventListener('click', flip);
           sw.addEventListener('keydown', ev => {
@@ -787,7 +791,7 @@ export function addView(ctx, replaceName = '') {
        * whenever the field appears, in whatever order the rest of the bind
        * happens to run. */
       function applySuggestion() {
-        if (!suggestion) return;
+        if (!suggestion || replacement && currentSetupID() === replacement.transport) return;
         for (const name of SUGGESTED_FIELDS) {
           const value = suggestion[name];
           if (!value) continue;
@@ -1156,12 +1160,12 @@ export function addView(ctx, replaceName = '') {
 
         const { r, name } = out;
         settle(0, true);
-        if (out.performanceEdit) {
+        if (out.savedInPlace) {
           if (rows[1]) rows[1].hidden = true;
           spin?.setAttribute('hidden', '');
-          if (title) title.textContent = r.unchanged ? 'Performance unchanged' : 'Performance saved on Iran';
+          if (title) title.textContent = r.unchanged ? 'No settings changed' : 'Settings saved on Iran';
           if (sub) sub.textContent = r.node ? `Also saved on ${r.node}.`
-            : r.setup ? 'Run the command on Kharej to apply the same profile there.' : '';
+            : r.setup ? 'Run the command on Kharej to apply the shared settings there.' : '';
           if (result) {
             result.innerHTML = r.setup ? setupLinkHTML({ ...r.setup, update: true }) : '';
             if (r.setup) bindSetupLink(result);
@@ -1784,7 +1788,7 @@ export function addView(ctx, replaceName = '') {
           card.addEventListener('click', () => {
             const id = currentSetupID();
             setupChoices.set(id, preset);
-            if (!greSelected()) value.input.value = '';
+            value.input.value = '';
             paintSetupTuning();
           });
           cards.append(card);
@@ -1879,7 +1883,7 @@ export function addView(ctx, replaceName = '') {
           ? 'Leave blank to use the preset. The Setup command shares the starting MTU with Kharej.'
           : 'Leave blank for automatic MTU. The Setup command shares a custom value with Kharej.';
         waterWallFields.hidden = !waterWall;
-        value.row.hidden = waterWall || profile === ezTunnelProfile;
+        value.row.hidden = waterWall || profile === ezTunnelProfile || profile === watTunnelProfile;
         optional.hidden = !profile || nativeMux ||
           (valueInPerformance && !profile.restart && !profile.mtu && !(showAddress && !hasDaggerRoute));
         optional.style.display = '';
@@ -1893,7 +1897,7 @@ export function addView(ctx, replaceName = '') {
           lastSetupProfile = null;
           return;
         }
-        if (profile === ezTunnelProfile) {
+        if (profile === ezTunnelProfile || profile === watTunnelProfile) {
           group.parentElement.querySelectorAll('[data-mode]').forEach(standard => { standard.hidden = true; });
         }
         if (greSelected() || pairedDirect() || officialDagger() === 'tun' || directSetup()?.mode === 'matrix' || directSetup()?.pengu || directSetup()?.paqet) {
@@ -1950,7 +1954,7 @@ export function addView(ctx, replaceName = '') {
       }
 
       function readTuningField({ input, row, title }) {
-        if (row.hidden || !input.value) return undefined;
+        if (!inShape(row) || !input.value) return undefined;
         if (!input.checkValidity()) throw new Error(`${title.textContent} must be between ${input.min} and ${input.max}.`);
         return input.valueAsNumber;
       }
@@ -2259,6 +2263,17 @@ export function addView(ctx, replaceName = '') {
         });
         const directPerformance = perf.querySelector('[data-mode="dir"]');
         const directLimits = directPerformance?.querySelector(':scope > .fgrid');
+        if (directLimits) {
+          const autoMTU = tuningSwitch('Auto MTU', 'Measure the path and adjust the tunnel MTU after startup.');
+          const control = autoMTU.row.querySelector('button');
+          control.classList.add('on');
+          control.setAttribute('aria-checked', 'true');
+          const value = el('input', {type: 'checkbox', name: 'autoMtu', hidden: true, checked: true});
+          control.after(value);
+          control.addEventListener('click', () => { value.checked = autoMTU.checked(); });
+          autoMTU.row.dataset.when = '!pck';
+          directLimits.append(autoMTU.row);
+        }
         if (directLimits) opt.append(el('div', { class: 'grp3', 'data-mode': 'dir' }, [
           el('div', { class: 'gl3', text: 'Forwarding limits' }), directLimits,
         ]));
@@ -2383,6 +2398,52 @@ export function addView(ctx, replaceName = '') {
         return {group, cipher, bufferKiB, mtuWarning, heartbeatBytes, sequenceMode, seqRow, fixGRO: gro.input,
           manualFirewall: manual.input, manualRow: manual.wrap};
       }
+      function restoreWizardFields(values) {
+        for (const input of root.querySelectorAll('input[name], select[name]')) {
+          if (!inShape(input.parentElement) || ['name', 'ports', 'token', 'tunnelPort'].includes(input.name)) continue;
+          const value = input.name.split('.').reduce((target, key) => target?.[key], values);
+          if (value === undefined || value === null) continue;
+          if (input.type === 'checkbox') {
+            input.checked = !!value;
+            const control = input.previousElementSibling;
+            if (control?.getAttribute('role') === 'switch') {
+              control.classList.toggle('on', input.checked);
+              control.setAttribute('aria-checked', String(input.checked));
+            }
+          } else {
+            input.value = String(value);
+            const control = input.previousElementSibling;
+            if (control?.classList.contains('sel4')) {
+              const selected = choicesFor(control.id).find(option => option.value === input.value);
+              if (selected) control.childNodes[0].textContent = selected.label;
+            }
+          }
+          delete input.dataset.drawn;
+        }
+      }
+
+      function restoreTuning(tuning) {
+        setupGroups.value.input.value = tuning.value ?? '';
+        setupGroups.delay.input.value = tuning.restartSeconds ?? '';
+        setupGroups.mtu.input.value = tuning.mtu ?? '';
+      }
+
+      function restoreDirectSettings(direct) {
+        preferredFamily = direct.setupFamily;
+        paintAddressFamily();
+        restoreWizardFields({...direct, routedAcceptUdp: direct.acceptUdp});
+        if (easyTierSelected()) easyTierProtocol.value = direct.easytierProtocol || 'tcp';
+        if (waterWallSelected()) {
+          waterWallProtocol.value = direct.waterwallProtocol || 17;
+          waterWallIranIP.value = direct.localIp;
+          waterWallPeerIP.value = direct.peerIp;
+          wwIranWorkers.input.value = direct.waterwallWorkers ?? '';
+          wwPeerWorkers.input.value = direct.waterwallPeerWorkers ?? '';
+          setupGroups.wwIranMTU.input.value = direct.mtu || '';
+          setupGroups.wwPeerMTU.input.value = direct.waterwallPeerMtu || '';
+        }
+      }
+
       function stageReplacement() {
         const steps = paneList();
         const connection = steps[1];
@@ -2486,15 +2547,32 @@ export function addView(ctx, replaceName = '') {
         if (replacement.port) {
           (chosen.direction === 'direct' ? directPort : reversePort).value = replacement.port;
         }
-        const preset = replacement.preset;
+        const preset = replacement.tuning?.preset || replacement.preset;
+        if (preset && setupProfile()) {
+          setupChoices.set(currentSetupID(), preset === 'custom' ? 'turbo' : preset);
+          paintSetupTuning();
+        }
         if (preset && !setupProfile()) {
           [...root.querySelectorAll('.rp')].find(b => inShape(b) &&
             (b.dataset.pre || b.querySelector('.key2')?.textContent) === preset)?.click();
+        }
+        if (replacement.tuning) restoreTuning(replacement.tuning);
+        if (replacement.direct) restoreDirectSettings(replacement.direct);
+        if (replacement.reverse) {
+          restoreWizardFields(replacement.reverse);
+          for (const input of root.querySelectorAll('input[name^="tune."]')) {
+            restoredTune.set(input, input.type === 'checkbox' ? input.checked : input.value.trim());
+          }
+        }
+        if (matrixSelected()) {
+          matrixSubnet.value = replacement.matrixSubnet || '';
+          restoreWizardFields({routedAcceptUdp: !!replacement.acceptUdp});
         }
         if (replacement.paqet) {
           const c = replacement.paqet;
           setupChoices.set('paqet-kcp', preset === 'custom' ? 'turbo' : preset || 'turbo');
           paqetFields.mode.value = c.Mode; paqetFields.cipher.value = c.Cipher;
+          restoreWizardFields({routedAcceptUdp: !!c.AcceptUDP});
           for (const [key, field] of paqetFields.options) field.input.value = String(c.options?.[key] ?? '');
           setupGroups.value.input.value = c.Connections; setupGroups.mtu.input.value = c.MTU;
           paqetFields.paint(); paintSetupTuning();
@@ -2507,14 +2585,36 @@ export function addView(ctx, replaceName = '') {
             const field = daggerFields.rows.get(key);
             if (field) field.input.value = value;
           }
-          if (connectionPool) setupGroups.value.input.value = connectionPool;
+          if (!replacement.tuning && connectionPool) setupGroups.value.input.value = connectionPool;
+          if (officialDagger() === 'tun') {
+            const name = daggerFields.rows.get('name').input;
+            name.value = replacement.name;
+            name.readOnly = true;
+            paintDaggerFields();
+          }
         }
-        if (replacement.backhaul && reverseSetup()?.backhaul) {
-          const { connectionPool, acceptUDP, ...fields } = replacement.backhaul;
+        if (replacement.backhaul && (reverseSetup()?.backhaul || backhaulTUN())) {
+          const { connectionPool, acceptUDP, iranHost, iranTunnel, kharejTunnel,
+            ipxProfile, healthPort, httpPath, httpHost, mux, ...fields } = replacement.backhaul;
           for (const [key, value] of Object.entries(fields)) {
             if (backhaulFields[key]) backhaulFields[key].input.value = value;
           }
-          if (connectionPool) setupGroups.value.input.value = connectionPool;
+          if (!replacement.tuning && connectionPool) setupGroups.value.input.value = connectionPool;
+          nativeAddress.querySelector('input').value = iranHost || '';
+          backhaulIranTUN.value = iranTunnel || '';
+          backhaulKharejTUN.value = kharejTunnel || '';
+          if (ipxProfile) backhaulProfile.value = ipxProfile;
+          backhaulHealthPort.value = healthPort || '';
+          setupGroups.httpPath.input.value = httpPath || '';
+          setupGroups.httpHost.input.value = httpHost || '';
+          if (mux && nativeMuxOptional()) {
+            const {dial, heartbeat, timeout, ipv6, proxy} = setupGroups.mux;
+            dial.input.value = iranHost || '';
+            heartbeat.input.value = mux.HeartbeatSeconds || '';
+            timeout.input.value = mux.TimeoutSeconds || '';
+            if (mux.IPv6) ipv6.row.querySelector('button').click();
+            if (mux.ProxyProtocol) proxy.row.querySelector('button').click();
+          }
           if (acceptUDP && !backhaulFields.tcp.checked()) backhaulFields.tcp.row.querySelector('button').click();
         }
         if (cTunnelSetup()?.ezTunnel) {
@@ -2554,6 +2654,8 @@ export function addView(ctx, replaceName = '') {
           setupGroups.value.input.dispatchEvent(new Event('input'));
           paintSetupTuning();
         }
+        applyShape();
+        restoredPreset = chosen.preset;
         steps.forEach((pane, i) => { pane.hidden = i !== 1; });
         root.dispatchEvent(new CustomEvent('step', { detail: { at: 1, of: steps.length } }));
       }
@@ -2659,7 +2761,7 @@ export function addView(ctx, replaceName = '') {
           ports: relevant(input) ? input.value.trim() : '',
           proxy: mtProxyMapping(),
           tcp: !udpOnly,
-          udp: udpOnly || !!cTunnelSetup()?.ctunnel || !!cTunnelSetup()?.ezTunnel && ezTunnelFields.udp.checked || checked('tune.acceptUDP') || checked('routedAcceptUdp'),
+          udp: udpOnly || !!cTunnelSetup()?.ctunnel || !!cTunnelSetup()?.ezTunnel && ezTunnelFields.udp.checked || checked('tune.acceptUDP') || checked('routedAcceptUdp') || checked('acceptUdp'),
           tunnelPort: !direct && relevant(reversePort) ? reversePort.value.trim() : '',
           tunnelTransport: !direct ? chosen.transport || '' : '',
         };
@@ -2695,18 +2797,49 @@ export function addView(ctx, replaceName = '') {
        * when the wizard reaches its last step — which is also where the result
        * is shown, so pressing Continue on the step before it is the commit.
        */
+      async function saveHelperOptions(name, changes) {
+        const r = Object.keys(changes).length
+          ? await api.tunnelEdit({name, helper: {revision: replacement.revision, changes}})
+          : {unchanged: true};
+        return {r, name, savedInPlace: true};
+      }
+
       async function createDestination(kind, form, create, response = r => r) {
         if (!replacement) return { r: response(await create(form)), name: form.name };
         if (kind === 'ctunnel' && currentSetupID() === replacement.transport &&
             form.direction === replacement.direction && form.port === Number(replacement.port) &&
-            form.ports === (replacement.ports || []).filter(Boolean).join(', ') && !form.secret &&
+            !form.secret &&
             (form.sni || '').toLowerCase() === (replacement.ctunnelSNI || '').toLowerCase() && !mtMode.value) {
-          const r = form.profile === replacement.ctunnelProfile ? { unchanged: true }
-            : await api.tunnelEdit({ name: form.name, helper: { revision: replacement.revision, changes: { profile: form.profile } } });
-          return { r, name: form.name, performanceEdit: true };
+          const changes = {};
+          if (form.profile !== replacement.ctunnelProfile) changes.profile = form.profile;
+          if (form.ports !== (replacement.ports || []).join(', ')) changes.ports = form.ports;
+          return saveHelperOptions(form.name, changes);
+        }
+        if (['wattunnel', 'eztunnel'].includes(kind) && currentSetupID() === replacement.transport &&
+            form.direction === replacement.direction && form.port === Number(replacement.port) && !form.secret) {
+          const changes = {};
+          if (form.profile !== replacement.preset) changes.profile = form.profile;
+          if (form.ports !== (replacement.ports || []).join(', ')) changes.ports = form.ports;
+          if (kind === 'eztunnel') {
+            if (form.lanes !== (replacement.ezTunnelLanes || 0)) changes.lanes = form.lanes;
+            if (form.acceptUDP !== !!replacement.ezTunnelUDP) changes.accept_udp = form.acceptUDP;
+          }
+          return saveHelperOptions(form.name, changes);
+        }
+        if (kind === 'matrix' && currentSetupID() === replacement.transport && form.subnet === replacement.matrixSubnet &&
+            form.direction === replacement.direction && form.port === Number(replacement.port)) {
+          const changes = {};
+          const saved = replacement.tuning || {};
+          const profile = setupProfile();
+          const queue = form.tuning.value ?? profile.values[form.tuning.preset];
+          if (queue !== (saved.value ?? profile.values[saved.preset])) changes.txqueuelen = queue;
+          if ((form.tuning.mtu ?? 0) !== (saved.mtu ?? 0)) changes.mtu = form.tuning.mtu ?? 0;
+          if (form.acceptUdp !== !!replacement.acceptUdp) changes.accept_udp = form.acceptUdp;
+          if (form.ports !== (replacement.ports || []).join(', ')) changes.ports = form.ports;
+          return saveHelperOptions(form.name, changes);
         }
         const result = await api.tunnelRebuild({ name: replacement.name, revision: replacement.revision, kind, form });
-        return { r: result.setup.pending ? result.setup : result, name: form.name };
+        return { r: result.setup?.pending ? result.setup : result, name: form.name, savedInPlace: result.saved };
       }
 
       async function submitTunnel() {
@@ -2736,10 +2869,15 @@ export function addView(ctx, replaceName = '') {
           if (n.dataset.drawn) return;
           const wired = n.hidden && n.type === 'checkbox';
           const v = n.type === 'checkbox' ? n.checked : n.value.trim();
+          const presetKnob = /^tune\.(keepAlive|heartbeat|channelSize|connectionPool|aggressivePool|nodelay|mux\w+|kcp\w+)$/.test(n.name);
+          if (replacement?.reverse && chosen.preset !== restoredPreset && presetKnob && restoredTune.get(n) === v) return;
           if (v === '' || (v === false && !wired)) return;
           const keys = n.name.split('.'), last = keys.pop();
           let at = payload;
           for (const k of keys) at = at[k] ??= {};
+          if (NUMERIC.has(n.name) && !Number.isInteger(Number(v))) {
+            throw new Error(`Enter a whole number for ${n.closest('.f3')?.querySelector('label')?.textContent || n.name}.`);
+          }
           at[last] = NUMERIC.has(n.name) ? Number(v) : v;
         });
         payload.name ||= '';
@@ -2799,10 +2937,9 @@ export function addView(ctx, replaceName = '') {
           }
           if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a tunnel port from 1 to 65535.');
           if (!cTunnelSecret.checkValidity()) throw new Error('Enter a 64-character hexadecimal token.');
-          const preset = ['balance', 'turbo', 'aggressive'].includes(chosen.preset) ? chosen.preset : 'turbo';
           return createDestination(wattunnel ? 'wattunnel' : 'ctunnel',
             {name: payload.name, method: cTunnel.mode, direction: chosen.direction, port, secret: cTunnelSecret.value,
-              ports: payload.ports || '', profile: wattunnel ? preset : cTunnelProfile.value,
+              ports: payload.ports || '', profile: wattunnel ? tuning.preset : cTunnelProfile.value,
               ...(cTunnel.ctunnel && cTunnel.mode.startsWith('ws') ? {sni: cTunnelSNI.value.trim()} : {}),
               setupFamily},
             wattunnel ? api.watTunnelCreate : api.cTunnelCreate);
@@ -2863,6 +3000,9 @@ export function addView(ctx, replaceName = '') {
         if (dagger) {
           const form = { name: payload.name, port: Number(payload.tunnelPort || 0), ports: payload.ports || '',
             transport: dagger, tuning, setupFamily };
+          if (dagger === 'quantum' && replacement?.transport === currentSetupID() && replacement.dagger?.quantumProfile) {
+            form.quantumProfile = replacement.dagger.quantumProfile;
+          }
           for (const [name, { row, input }] of daggerFields.rows) {
             if (row.hidden) continue;
             if (!input.checkValidity()) throw new Error('Check ' + row.querySelector('label').textContent + '.');

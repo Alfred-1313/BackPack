@@ -20,8 +20,9 @@ type rebuildRequest struct {
 }
 
 type rebuildResponse struct {
-	Active bool                 `json:"active"`
-	Setup  manage.SetupLinkInfo `json:"setup"`
+	Active bool                  `json:"active"`
+	Saved  bool                  `json:"saved,omitempty"`
+	Setup  *manage.SetupLinkInfo `json:"setup,omitempty"`
 }
 
 func (s *server) handleTunnelRebuild(w http.ResponseWriter, r *http.Request) {
@@ -108,9 +109,14 @@ func (s *server) rebuildDestination(r *http.Request, req rebuildRequest, plan ma
 			})
 		})
 	case "direct-peer":
-		setup, err = rebuildForm(req.Form, func(f manage.NewDirectTunnel) (manage.SetupLinkInfo, error) {
-			return manage.StartDirectPeerSetup(lifetime, f)
-		})
+		var f manage.NewDirectTunnel
+		if err := json.Unmarshal(req.Form, &f); err != nil {
+			return rebuildResponse{}, errors.New("invalid settings for the selected transport")
+		}
+		if saved, peer, err := plan.EditGRE(f, host); saved || err != nil {
+			return rebuildResponse{Saved: saved, Setup: peer}, err
+		}
+		setup, err = manage.StartDirectPeerSetup(lifetime, f)
 	case "routed":
 		setup, err = rebuildForm(req.Form, func(f manage.RoutedPeerForm) (manage.SetupLinkInfo, error) {
 			return manage.StartRoutedPeerSetup(lifetime, f)
@@ -191,5 +197,5 @@ func (s *server) rebuildDestination(r *http.Request, req rebuildRequest, plan ma
 	if err == nil && setup.Pending {
 		setup, err = plan.SetupCommand(setup)
 	}
-	return rebuildResponse{Active: err == nil && !setup.Pending, Setup: setup}, err
+	return rebuildResponse{Active: err == nil && !setup.Pending, Setup: &setup}, err
 }

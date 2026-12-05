@@ -18,6 +18,7 @@ import (
 	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
 	"github.com/backpack/backpack/internal/matrix"
@@ -25,6 +26,7 @@ import (
 	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/paqetcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 )
 
 type HelperEditField struct {
@@ -98,7 +100,30 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 		c := cfg.CTunnel
 		s.Family, s.Transport = ctunnelcore.Label, ctunnelcore.LabelFor(c.Method)
 		choice("profile", "Performance profile", connection, c.Profile, true, "eco", "turbo", "hyper")
+		if c.Side == "iran" {
+			forwards(strings.Join(c.Ports, ", "))
+		}
 		return "ctunnel", s
+	case cfg.WatTunnel.Present():
+		c := cfg.WatTunnel
+		s.Family, s.Transport = wattunnelcore.Label, wattunnelcore.LabelFor(c.Method)
+		choice("profile", "Performance preset", connection, c.Profile, true, "balance", "turbo", "aggressive")
+		if c.Side == "iran" {
+			forwards(strings.Join(c.Ports, ", "))
+		}
+		return "wattunnel", s
+	case cfg.EZTunnel.Present():
+		c := cfg.EZTunnel
+		s.Family, s.Transport = eztunnelcore.Label, eztunnelcore.LabelFor(c.Method)
+		choice("profile", "Performance preset", connection, c.Profile, true, "balance", "turbo", "aggressive")
+		if c.Method == "packet" {
+			number("lanes", "TCP lanes per connection (0 uses the default)", tune, c.Lanes, 0, 16, true)
+		}
+		add("accept_udp", "Forward UDP as well as TCP", ports, "checkbox", c.AcceptUDP, true, 0, 0)
+		if c.Side == "iran" {
+			forwards(strings.Join(c.Ports, ", "))
+		}
+		return "eztunnel", s
 	case cfg.Paqet.Present():
 		c := cfg.Paqet
 		s.Family, s.Transport = "Paqet", "KCP"
@@ -436,6 +461,10 @@ func validateHelperEdit(name string, c config.Config) error {
 	switch {
 	case c.CTunnel.Present():
 		return ctunnelcore.Validate(c.CTunnel)
+	case c.WatTunnel.Present():
+		return wattunnelcore.Validate(c.WatTunnel)
+	case c.EZTunnel.Present():
+		return eztunnelcore.Validate(c.EZTunnel)
 	case c.Paqet.Present():
 		return paqetcore.Validate(c.Paqet)
 	case c.Pahlavi.Present():
@@ -460,7 +489,7 @@ func writeHelperEdit(name, raw, body string) error {
 	if raw == body {
 		return nil
 	}
-	if !core.IsActive(app.ServiceName(name)) {
+	if !core.ReadActive(app.ServiceName(name)) {
 		if err := app.WriteFileAtomic(app.ConfigPath(name), []byte(body), app.TunnelConfigMode); err != nil {
 			return err
 		}

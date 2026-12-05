@@ -488,3 +488,58 @@ func TestAGRESetupLinkWithNoAddressSaysWhatToAdd(t *testing.T) {
 		t.Fatal("regular setup and explicit transfer must produce separate commands")
 	}
 }
+
+func TestGREPerformanceAndOptionalSettingsRoundTrip(t *testing.T) {
+	for _, carrier := range []string{l3.CarrierGRE, l3.CarrierIP6GRE, l3.CarrierGRETAP} {
+		t.Run(carrier, func(t *testing.T) {
+			peer := "192.0.2.19"
+			if carrier == l3.CarrierIP6GRE {
+				peer = "2001:db8::19"
+			}
+			off := false
+			form := NewDirectTunnel{Side: "iran", Carrier: carrier, Name: "gre-roundtrip-test", PeerAddr: peer,
+				LocalIP: "10.250.57.1/30", PeerIP: "10.250.57.2", GREKey: 987456123,
+				Preset: PresetAggressive, MTU: 1410, Ports: "2080=8080", AcceptUDP: true,
+				AutoMTU: &off, MaxConnections: 25, BandwidthMbps: 50}
+			_, body, err := directBody(form)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := decode(t, body).L3
+			saved := directRebuildOf(form.Name, old)
+			if !sameGREWizardLink(old, form) || saved.Preset != PresetAggressive || saved.MTU != 1410 ||
+				!saved.AcceptUDP || saved.AutoMTU || saved.MaxConnections != 25 || saved.BandwidthMbps != 50 {
+				t.Fatalf("settings lost after create: %+v", saved.DirectSettings)
+			}
+			tuning := savedSetupTuning(carrier, saved.Preset, saved.MTU, 0)
+			if tuning == nil || tuning.Value == nil || *tuning.Value != 1410 {
+				t.Fatalf("the saved custom MTU did not reach the wizard: %+v", tuning)
+			}
+			balance, mtu, on, zero := PresetBalance, 1305, true, 0
+			edited, err := editedDirectBody(form.Name, body, DirectEdit{Preset: &balance, MTU: &mtu,
+				AutoMTU: &on, AcceptUDP: &off, MaxConnections: &zero, BandwidthMbps: &zero})
+			if err != nil {
+				t.Fatal(err)
+			}
+			newConfig := decode(t, edited).L3
+			if newConfig.Preset != balance || newConfig.MTU != mtu || !newConfig.AutoMTUEnabled() || newConfig.AcceptUDP ||
+				newConfig.MaxConnections != 0 || newConfig.BandwidthMbps != 0 || newConfig.Iface != old.Iface ||
+				!sameGREWizardLink(newConfig, form) {
+				t.Fatalf("edit failed to persist settings or changed the tunnel: %+v", newConfig)
+			}
+		})
+	}
+}
+
+func TestGREPerformanceChangesThePresetMTUInEditSettings(t *testing.T) {
+	before := greIranSpec()
+	before.Preset, before.MTU = PresetAggressive, 1450
+	preset := PresetTurbo
+	body, err := editedDirectBody(before.Name, before.Render(), DirectEdit{Preset: &preset})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decode(t, body).L3; got.Preset != PresetTurbo || got.MTU != 0 {
+		t.Fatalf("Turbo did not restore automatic MTU: %s %d", got.Preset, got.MTU)
+	}
+}

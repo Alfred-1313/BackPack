@@ -529,6 +529,9 @@ func (n NewDirectTunnel) greSpecFor(side directSide, carrier, existing string) (
 		BandwidthMbps:  n.BandwidthMbps,
 	}
 	findL3Preset(strings.ToLower(strings.TrimSpace(n.Preset))).apply(&spec)
+	if spec.MTU == 0 && (carrier == l3.CarrierGRE || carrier == l3.CarrierIP6GRE) {
+		spec.MTU = setupPerformance[carrier].Values[spec.Preset]
+	}
 	if side == sideIran {
 		spec.Ports = parsePorts(n.Ports)
 		if len(spec.Ports) == 0 && carrier != l3.CarrierGRETAP && carrier != l3.CarrierL2TPv3 && carrier != l3.CarrierWaterWall {

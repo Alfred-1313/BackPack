@@ -84,7 +84,8 @@ func EditHelperTunnel(name string, edit HelperEdit) (HelperEditResult, error) {
 			}
 			result.PeerToken = helperEditScheme + base64.RawURLEncoding.EncodeToString(data)
 			kind := "reverse"
-			if before.CTunnel.Direction == "direct" || before.Paqet.Present() || before.Pengu.Direction == "direct" ||
+			if before.CTunnel.Direction == "direct" || before.WatTunnel.Direction == "direct" || before.EZTunnel.Direction == "direct" ||
+				before.Matrix.Direction == "direct" || before.Paqet.Present() || before.Pengu.Direction == "direct" ||
 				before.Backhaul.Mode == "tun-ipx" || before.Dagger.Flavor == "tun" {
 				kind = "direct"
 			}

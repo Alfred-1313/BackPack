@@ -797,6 +797,10 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 		l.LocalIP, l.PeerIP = cfg.L3.LocalIP, cfg.L3.PeerIP
 		l.FECData, l.FECParity = cfg.L3.FECData, cfg.L3.FECParity
 		l.GREKey, l.L3MSS, l.AutoMTU = cfg.L3.GREKey, cfg.L3.MSSClamp, cfg.L3.AutoMTU
+		if l3.KernelCarrier(l.Tr) {
+			auto := cfg.L3.AutoMTUEnabled()
+			l.AutoMTU = &auto
+		}
 		l.L2TPTunnelID, l.L2TPPeerTunnelID = cfg.L3.L2TPTunnelID, cfg.L3.L2TPPeerTunnelID
 		l.L2TPSessionID, l.L2TPPeerSessionID = cfg.L3.L2TPSessionID, cfg.L3.L2TPPeerSessionID
 		if l.Tr == l3.CarrierWaterWall {

@@ -157,7 +157,7 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 			local.AutoMTU = n.AutoMTU
 		}
 		if n.Preset != "" {
-			local.Preset = desired.Preset
+			findL3Preset(desired.Preset).apply(&local)
 		}
 	}
 	body := local.Render()
