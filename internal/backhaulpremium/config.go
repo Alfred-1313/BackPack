@@ -58,6 +58,20 @@ func IsTUN(mode string) bool { return mode == "tun-tcp" || mode == "tun-ipx" }
 
 func UsesTLS(mode string) bool { return mode == "wss" || mode == "wssmux" || mode == "anytls" }
 
+// DefaultAnyTLSSNI matches the core publisher's interactive installer. TLS
+// clients omit SNI for IP literals, which this core's AnyTLS listener refuses.
+const DefaultAnyTLSSNI = "www.digikala.com"
+
+func AnyTLSSNI(c config.BackhaulConfig) string {
+	if c.TLSSNI != "" {
+		return c.TLSSNI
+	}
+	if _, err := netip.ParseAddr(c.IranHost); err != nil {
+		return c.IranHost
+	}
+	return DefaultAnyTLSSNI
+}
+
 func UsesWebSocket(mode string) bool {
 	return mode == "ws" || mode == "wss" || mode == "wsmux" || mode == "wssmux" || mode == "xwsmux"
 }
@@ -92,8 +106,11 @@ func Validate(c config.BackhaulConfig) error {
 	if c.Edge != "" && (!UsesWebSocket(c.Mode) || !ValidEndpointHost(c.Edge)) {
 		return errors.New("enter an IPv4, IPv6 or hostname for the Backhaul WebSocket edge")
 	}
-	if c.TLSSNI != "" && (c.Mode != "anytls" || !ValidEndpointHost(c.TLSSNI)) {
-		return errors.New("enter a valid AnyTLS server name")
+	if c.TLSSNI != "" {
+		_, ipErr := netip.ParseAddr(c.TLSSNI)
+		if c.Mode != "anytls" || !ValidEndpointHost(c.TLSSNI) || ipErr == nil {
+			return errors.New("enter a DNS hostname for the AnyTLS server name; IP addresses cannot send TLS SNI")
+		}
 	}
 	if UsesTLS(c.Mode) && c.Role == "server" {
 		if !path.IsAbs(c.CertFile) || !path.IsAbs(c.KeyFile) {
@@ -209,11 +226,7 @@ func Build(name string, c config.BackhaulConfig, iface string) ([]byte, error) {
 	if UsesTLS(c.Mode) {
 		tlsFields := map[string]any{}
 		if c.Mode == "anytls" {
-			sni := c.TLSSNI
-			if sni == "" {
-				sni = c.IranHost
-			}
-			tlsFields["sni"] = sni
+			tlsFields["sni"] = AnyTLSSNI(c)
 		}
 		if server {
 			tlsFields["tls_cert"], tlsFields["tls_key"] = c.CertFile, c.KeyFile

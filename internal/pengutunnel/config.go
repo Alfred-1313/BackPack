@@ -304,7 +304,22 @@ func Build(name string, c config.PenguConfig, iface, license string) ([]byte, er
 		}
 	}
 	if len(c.Ports) != 0 {
-		doc["forward"] = map[string]any{"proxy_protocol": false, "ports": c.Ports}
+		ports := c.Ports
+		if mode.TUN {
+			// The core cannot infer the remote host for every valid TUN subnet.
+			// Send the configured far-side address explicitly for each forward.
+			far, _ := netip.ParsePrefix(c.KharejTunnel) // checked by Validate
+			ports = make([]string, 0, len(c.Ports))
+			for _, rule := range c.Ports {
+				m := forward.FindStringSubmatch(rule) // checked by Validate
+				target := m[5]
+				if target == "" {
+					target = m[3]
+				}
+				ports = append(ports, m[1]+m[3]+"="+net.JoinHostPort(far.Addr().String(), target))
+			}
+		}
+		doc["forward"] = map[string]any{"proxy_protocol": false, "ports": ports}
 	}
 	if c.Side == "kharej" && license != "" {
 		doc["license"] = map[string]any{"key": license}

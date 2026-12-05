@@ -2,6 +2,15 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.17
+
+- **PenguTunnel TUN forwards** include the configured Kharej TUN IP explicitly.
+  Port mappings no longer depend on the core guessing the far-side address from
+  the local subnet; TCP, UDP and port ranges retain their saved mappings.
+- **Backhaul AnyTLS** uses a DNS SNI for IP-based setups, matching the core
+  installer's default. Explicit IP server names are rejected before setup,
+  and the panel explains the server-name field.
+
 ## v2.0.16
 
 - **WaterWall** uses its current core's default outer protocol 136 in Add Tunnel
