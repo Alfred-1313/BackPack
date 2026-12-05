@@ -139,7 +139,7 @@ func startPeerJoinProtocol(parent context.Context, host, name, kind string, matr
 	expires, _ := ctx.Deadline()
 	var entry *pendingPeerEntry
 	// Invitations and handshakes for an existing tunnel do not replace its card.
-	if !fileExists(app.ConfigPath(name)) {
+	if !fileExists(app.ConfigPath(name)) && !canStageRebuild(parent, name) {
 		entry, err = rememberPeerSetup(parent, info, expires)
 		if err != nil {
 			stop()
@@ -191,7 +191,7 @@ func startPeerJoinProtocol(parent context.Context, host, name, kind string, matr
 				applyCtx, cancel := context.WithTimeout(ctx, 75*time.Second)
 				if plan, ok := applyCtx.Value(rebuildContextKey{}).(RebuildPlan); ok && plan.name == name {
 					rebuildMu.Lock()
-					lastError = replaceTunnel(name, plan.revision, plan.external, func() error {
+					lastError = plan.replace(plan.external, func() error {
 						var err error
 						result, err = setup(applyCtx, host, peer, publicKey)
 						return err

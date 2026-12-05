@@ -2557,11 +2557,7 @@ export function addView(ctx, replaceName = '') {
           omniLocal.value = replacement.omniGRE.localIp;
           omniPeer.value = replacement.omniGRE.peerIp;
           directPeer.value = replacement.omniGRE.peerAddr;
-          directPeer.readOnly = true;
           restoreWizardFields({routedAcceptUdp: !!replacement.acceptUdp});
-          root.querySelector('#dlgSub').textContent = 'Edit the settings of this OmniTunnel GRE link.';
-          root.querySelector('[data-kind="rev"]').disabled = true;
-          grid.querySelectorAll('button:not(.on)').forEach(button => { button.disabled = true; });
           settings.hidden = true;
         }
         if (replacement.direct) restoreDirectSettings(replacement.direct);

@@ -21,7 +21,7 @@ import (
 	"github.com/backpack/backpack/internal/tunnel/l3"
 )
 
-const rebuildScheme = "backpack://r."
+const rebuildScheme = "backpack://b."
 
 var rebuildMu sync.Mutex
 
@@ -249,6 +249,7 @@ func directRebuildOf(name string, c config.L3Config) *DirectRebuild {
 // RebuildPlan authorizes replacing exactly the configuration shown in Edit.
 type RebuildPlan struct {
 	name, revision, peer string
+	driver               string
 	external             bool
 }
 
@@ -281,7 +282,7 @@ func canStageRebuild(ctx context.Context, name string) bool {
 // EditGRE uses the existing tunnel when its endpoints and private network
 // are unchanged. The peer command is only needed for settings shared by both ends.
 func (p RebuildPlan) EditGRE(form NewDirectTunnel, host string) (bool, *SetupLinkInfo, error) {
-	if !l3.KernelCarrier(form.Carrier) {
+	if p.driver != "" || !l3.KernelCarrier(form.Carrier) {
 		return false, nil, nil
 	}
 	rebuildMu.Lock()
@@ -346,7 +347,15 @@ func sameGREWizardLink(c config.L3Config, f NewDirectTunnel) bool {
 func (p RebuildPlan) Apply(create func() error) error {
 	rebuildMu.Lock()
 	defer rebuildMu.Unlock()
-	return replaceTunnel(p.name, p.revision, false, create)
+	return p.replace(false, create)
+}
+
+// replace runs with rebuildMu held, including deferred authenticated joins.
+func (p RebuildPlan) replace(external bool, create func() error) error {
+	if p.driver == "omni" {
+		return replaceOmniTunnel(p.name, p.revision, external, create)
+	}
+	return replaceTunnel(p.name, p.revision, external, create)
 }
 
 // replaceTunnel holds the original config on disk until the new unit is up.
@@ -469,6 +478,10 @@ func (p RebuildPlan) SetupCommand(info SetupLinkInfo) (SetupLinkInfo, error) {
 func decodeRebuildLink(raw string) (rebuildLink, error) {
 	var link rebuildLink
 	payload, ok := strings.CutPrefix(raw, rebuildScheme)
+	if !ok {
+		// Releases before v2.0.14 shared r. with routed Setup links.
+		payload, ok = strings.CutPrefix(raw, routedLinkScheme)
+	}
 	if !ok || len(payload) > 65536 {
 		return link, errors.New("invalid replacement setup link")
 	}
@@ -476,6 +489,11 @@ func decodeRebuildLink(raw string) (rebuildLink, error) {
 	if err != nil || json.Unmarshal(data, &link) != nil ||
 		!strings.HasPrefix(link.Setup, shareScheme) || strings.HasPrefix(link.Setup, rebuildScheme) {
 		return link, errors.New("invalid replacement setup link")
+	}
+	if strings.HasPrefix(link.Setup, routedLinkScheme) {
+		if _, err := decodeRoutedLink(link.Setup); err != nil {
+			return link, errors.New("invalid replacement setup link")
+		}
 	}
 	return link, nil
 }
@@ -491,6 +509,9 @@ func applyRebuildLink(raw string, options LinkApplyOptions) (LinkApplied, error)
 	}
 	rebuildMu.Lock()
 	defer rebuildMu.Unlock()
+	if peer.Driver != "" {
+		return applyOmniRebuildLink(link, peer, options)
+	}
 
 	old, err := findRemovalPeer(peer, options.Name, core.List(), core.LoadTunnelConfig)
 	var missing noLinkedPeerError
