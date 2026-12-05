@@ -141,7 +141,7 @@ func presetOverride(v *int) int {
 
 func omniSetupOptions(mode string, tuning SetupTuning) (omni.SetupOptions, error) {
 	v, err := setupTuningValue("omni-"+mode, tuning)
-	options := omni.SetupOptions{RestartSeconds: presetOverride(tuning.RestartSeconds)}
+	options := omni.SetupOptions{RestartSeconds: presetOverride(tuning.RestartSeconds), MTU: presetOverride(tuning.MTU)}
 	switch mode {
 	case "mux", "ws", "stripe":
 		options.Connections = v

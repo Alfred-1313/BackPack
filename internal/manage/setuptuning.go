@@ -31,6 +31,7 @@ type SetupPerformance struct {
 	Max           int            `json:"max"`
 	Restart       bool           `json:"restart,omitempty"`
 	MTU           bool           `json:"mtu,omitempty"`
+	MTUMax        int            `json:"mtuMax,omitempty"`
 }
 
 func performance(label string, balance, turbo, aggressive, minValue, maxValue int) SetupPerformance {
@@ -44,7 +45,7 @@ func buildSetupPerformance() map[string]SetupPerformance {
 	m := map[string]SetupPerformance{}
 	m[paqetcore.Transport] = performance("Parallel connections", 1, 3, 6, 1, 64)
 	p := m[paqetcore.Transport]
-	p.MTU = true
+	p.MTU, p.MTUMax = true, 1500
 	m[paqetcore.Transport] = p
 	m[pahlavi.Transport] = performance("Parallel connections", 64, 128, 256, 1, 2000)
 	for _, mode := range pengutunnel.Options() {
@@ -87,6 +88,8 @@ func buildSetupPerformance() map[string]SetupPerformance {
 		p := performance("Interface transmit queue (packets)", 256, 1000, 4096, 32, 16384)
 		p.Restart = mode["value"] != "gre" && mode["value"] != "fou" && mode["value"] != "vxlan"
 		switch mode["value"] {
+		case "gre":
+			p.MTU, p.MTUMax = true, omni.GREMaxMTU
 		case "mux", "ws":
 			p = performance("Parallel connections", 8, 16, 32, 1, 64)
 			p.Restart = true
@@ -175,9 +178,9 @@ func setupTuningValue(id string, t SetupTuning) (int, error) {
 	if t.RestartSeconds != nil && (!options.Restart || *t.RestartSeconds < 1 || *t.RestartSeconds > 60) {
 		return 0, fmt.Errorf("restart delay must be supported by the transport and between 1 and 60 seconds")
 	}
-	maxMTU := 1400
-	if id == paqetcore.Transport {
-		maxMTU = 1500
+	maxMTU := options.MTUMax
+	if maxMTU == 0 {
+		maxMTU = 1400
 	}
 	if t.MTU != nil && (!options.MTU || *t.MTU < 576 || *t.MTU > maxMTU) {
 		return 0, fmt.Errorf("MTU must be supported by the transport and between 576 and %d bytes", maxMTU)

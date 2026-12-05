@@ -1780,6 +1780,9 @@ export function addView(ctx, replaceName = '') {
         mtu.input.min = 576;
         mtu.input.max = 1400;
         mtu.input.placeholder = '1400';
+        const omniMTUHint = el('div', { class: 'hint', hidden: true, id: 'omniMTUHint',
+          text: 'Leave blank to use 1400 bytes. The Setup command applies the same MTU on Kharej.' });
+        mtu.row.append(omniMTUHint);
         const httpField = (id, label, placeholder, maxlength) => {
           const input = el('input', { id, type: 'text', placeholder, maxlength, autocomplete: 'off' });
           return { input, row: el('div', { class: 'f3', hidden: true }, [el('label', { for: id, text: label }), input]) };
@@ -1806,7 +1809,7 @@ export function addView(ctx, replaceName = '') {
         perf.append(group);
         opt.append(optional);
         return { group, cards, summary, tunnelFields, performanceFields, optional, optionalFields,
-          value, greMTUHint, delay, mtu, httpPath, httpHost, mux: addMuxOptional(opt),
+          value, greMTUHint, delay, mtu, omniMTUHint, httpPath, httpHost, mux: addMuxOptional(opt),
           waterWallFields, wwIranMTU, wwPeerMTU };
       }
 
@@ -1879,7 +1882,7 @@ export function addView(ctx, replaceName = '') {
         }
         const profile = setupProfile(), id = currentSetupID();
         const { group, optional, cards, summary, tunnelFields, performanceFields, optionalFields,
-          value, greMTUHint, delay, mtu, httpPath, httpHost, mux, waterWallFields, wwIranMTU, wwPeerMTU } = setupGroups;
+          value, greMTUHint, delay, mtu, omniMTUHint, httpPath, httpHost, mux, waterWallFields, wwIranMTU, wwPeerMTU } = setupGroups;
         const nativeMux = !!profile && nativeMuxOptional();
         const hasDaggerRoute = daggerRoute();
         const showAddress = !!reverseSetup()?.backhaul && !nativeMux && !hasDaggerRoute;
@@ -1948,7 +1951,10 @@ export function addView(ctx, replaceName = '') {
         mtu.row.hidden = !profile.mtu;
         const mtuParent = directSetup()?.paqet ? performanceFields : optionalFields;
         if (mtu.row.parentElement !== mtuParent) mtuParent.append(mtu.row);
-        mtu.input.max = directSetup()?.paqet ? 1500 : 1400;
+        mtu.input.max = profile.mtuMax ?? 1400;
+        omniMTUHint.hidden = id !== 'omni-gre';
+        if (omniMTUHint.hidden) mtu.input.removeAttribute('aria-describedby');
+        else mtu.input.setAttribute('aria-describedby', omniMTUHint.id);
         mtu.input.placeholder = directSetup()?.paqet ? '1350' : '1400';
       }
 

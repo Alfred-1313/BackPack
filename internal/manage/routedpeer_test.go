@@ -28,3 +28,22 @@ func TestRoutedPeerSecretPreservesHexKeys(t *testing.T) {
 		t.Fatal("custom secrets must produce distinct 32-byte keys")
 	}
 }
+
+func TestOmniGRETuningKeepsMTUSeparateFromTheQueue(t *testing.T) {
+	base, err := omniSetupOptions("gre", SetupTuning{Preset: PresetTurbo})
+	if err != nil || base.MTU != 0 || base.Queue != 1000 {
+		t.Fatalf("default GRE tuning = %+v, %v", base, err)
+	}
+	mtu := 1450
+	custom, err := omniSetupOptions("gre", SetupTuning{Preset: PresetAggressive, MTU: &mtu})
+	if err != nil || custom.MTU != mtu || custom.Queue != 4096 {
+		t.Fatalf("custom GRE tuning = %+v, %v", custom, err)
+	}
+	if _, err := omniSetupOptions("fou", SetupTuning{MTU: &mtu}); err == nil {
+		t.Fatal("accepted GRE MTU on FoU")
+	}
+	mtu = 9001
+	if _, err := omniSetupOptions("gre", SetupTuning{MTU: &mtu}); err == nil {
+		t.Fatal("accepted MTU above the GRE limit")
+	}
+}
