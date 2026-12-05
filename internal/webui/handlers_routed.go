@@ -154,10 +154,7 @@ func (s *server) handleRoutedMove(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleRoutedRebuild(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	id := r.URL.Query().Get("name")
-	var request struct {
-		Name, Revision string
-		Form           json.RawMessage
-	}
+	var request rebuildRequest
 	if r.Method == http.MethodPost {
 		if err := decodeJSON(w, r, &request); err != nil {
 			http.Error(w, "invalid GRE settings", http.StatusBadRequest)
@@ -180,6 +177,37 @@ func (s *server) handleRoutedRebuild(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, info)
+		return
+	}
+	var destination struct{ Name, Transport, PeerAddr string }
+	if json.Unmarshal(request.Form, &destination) != nil {
+		http.Error(w, "invalid GRE settings", http.StatusBadRequest)
+		return
+	}
+	if destination.Name != tunnel.info.Name {
+		http.Error(w, "the replacement must keep the current tunnel name", http.StatusBadRequest)
+		return
+	}
+	current, err := manage.ReadOmniGRE(tunnel.info.Name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	samePeer := destination.PeerAddr == "" || destination.PeerAddr == current.OmniGRE.PeerAddr
+	if request.Kind != "routed" || destination.Transport != "gre" || !samePeer {
+		plan, err := manage.PrepareOmniGRERebuild(tunnel.info.Name, request.Revision)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		request.Name = tunnel.info.Name
+		out, err := s.rebuildDestination(r, request, plan)
+		s.tunnelList.invalidate()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, out)
 		return
 	}
 	var form manage.RoutedPeerForm

@@ -2,6 +2,17 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.14
+
+- **Edit Tunnel** accepts the wizard's GRE settings payload and saves performance,
+  MTU, private addresses, GRE keys and forward ports instead of rejecting it.
+- **Change transport from OmniTunnel GRE** uses the Add Tunnel choices, preserves
+  the existing link until deferred setup is accepted, and restores the original
+  instance and service if the replacement fails.
+- **Replacement setup commands** have a distinct format from routed setup links.
+  Kharej matches the original tunnel by fingerprint before replacing it. Existing
+  routed and older replacement links remain readable.
+
 ## v2.0.13
 
 - **Setup link output** uses the same GRE label and connection summary for

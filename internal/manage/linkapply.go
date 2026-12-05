@@ -108,6 +108,10 @@ func FindSetupLink(text string) string {
 func isCompleteSetupLink(raw string) bool {
 	if strings.HasPrefix(raw, routedLinkScheme) {
 		_, err := decodeRoutedLink(raw)
+		if err == nil {
+			return true
+		}
+		_, err = decodeRebuildLink(raw)
 		return err == nil
 	}
 	if strings.HasPrefix(raw, rebuildScheme) {
@@ -127,6 +131,11 @@ func isCompleteSetupLink(raw string) bool {
 func ApplySetupLink(raw string, o LinkApplyOptions) (LinkApplied, error) {
 	raw = FindSetupLink(raw)
 	if strings.HasPrefix(raw, routedLinkScheme) {
+		if !o.MovePeer {
+			if _, err := decodeRebuildLink(raw); err == nil {
+				return applyRebuildLink(raw, o)
+			}
+		}
 		return applyRoutedLink(raw, o)
 	}
 	if !o.MovePeer {
