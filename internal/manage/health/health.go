@@ -20,11 +20,12 @@ import (
 type Health struct {
 	Name      string
 	Service   string
-	Installed bool   // a systemd unit exists for it
-	Active    bool   // the service is running
-	Connected bool   // the tunnel actually has its peer connection up
-	State     string // "online" | "offline" | "stopped"
-	Detail    string // human-readable explanation
+	Installed bool              // a systemd unit exists for it
+	Active    bool              // the service is running
+	Connected bool              // the tunnel actually has its peer connection up
+	State     string            // "online" | "offline" | "stopped"
+	Detail    string            // human-readable explanation
+	Engine    *enginectl.Status `json:"-"` // live layer-3 reading, reused by the panel
 
 	// ServiceDown is set when the tunnel is up and the service it forwards to
 	// is not: every connection is delivered and then refused one hop past the
@@ -153,7 +154,12 @@ func tunnelHealthWith(t core.Tunnel, pairs [][2]string) Health {
 		// rather than showing green — a light that is on because nothing
 		// looked is worse than one that admits it does not know.
 		if tunnelspec.IsDirectKind(t) {
-			connected, known := directHealthy(t)
+			connected, known := false, false
+			if h.Engine = liveLayer3Status(t); h.Engine != nil {
+				connected, known = observeLiveLayer3(t, *h.Engine)
+			} else {
+				connected, known = directHealthy(t)
+			}
 			h.Connected = connected && known
 			h.Detail = directStateDetail(t, connected, known)
 			h.State = "offline"

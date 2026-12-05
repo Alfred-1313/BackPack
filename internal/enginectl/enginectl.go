@@ -104,6 +104,7 @@ type Status struct {
 	// a different claim from "the process is running".
 	Connected bool   `json:"connected"`
 	Peer      string `json:"peer,omitempty"`
+	PeerRTT   *int   `json:"peerRTT,omitempty"`
 	BytesIn   uint64 `json:"bytesIn"`
 	BytesOut  uint64 `json:"bytesOut"`
 	// Traffic is the lifetime total. Older engines report only process counters above.

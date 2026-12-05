@@ -1,10 +1,14 @@
 package health
 
 import (
+	"context"
 	"strings"
+	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/enginectl"
 	"github.com/backpack/backpack/internal/manage/core"
+	"github.com/backpack/backpack/internal/metrics"
 )
 
 // Is a direct tunnel up?
@@ -73,4 +77,34 @@ func directStateDetail(t core.Tunnel, connected, known bool) string {
 		return "running, but the Iran server has not connected yet"
 	}
 	return "running, but not connected to the kharej server"
+}
+
+// The running engine reports a peer before its next periodic snapshot. Require
+// the named layer-3 generation so a stale socket cannot speak for another mode.
+func liveLayer3Status(t core.Tunnel) *enginectl.Status {
+	carrier, ok := strings.CutPrefix(t.Transport, "l3/")
+	if !ok || t.Unrunnable != "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	var status enginectl.Status
+	if enginectl.AskContext(ctx, t.Name, enginectl.OpStatus, &status) != nil || status.Name != t.Name || status.Transport != "l3-"+carrier {
+		return nil
+	}
+	return &status
+}
+
+func observeLiveLayer3(t core.Tunnel, status enginectl.Status) (bool, bool) {
+	if t.Transport != "l3/gre" && t.Transport != "l3/ip6gre" {
+		return status.Connected && status.Peer != "", true
+	}
+	// When ICMP is filtered, traffic in both directions still proves that the
+	// tunnel is working. Compare only live counters while its socket answers.
+	now := time.Now()
+	s := metrics.Snapshot{Taken: now, Peer: status.Peer, BytesIn: status.BytesIn, BytesOut: status.BytesOut}
+	if status.Traffic != nil {
+		s.BytesIn, s.BytesOut = status.Traffic.In, status.Traffic.Out
+	}
+	return observeGRE(t.Name, s, now)
 }

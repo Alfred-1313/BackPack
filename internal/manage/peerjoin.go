@@ -133,6 +133,19 @@ func startPeerJoinProtocol(parent context.Context, host, name, kind string, matr
 	payload = binary.BigEndian.AppendUint16(payload, addr.Port())
 	payload = append(payload, addr.Addr().AsSlice()...)
 	raw := peerJoinScheme + base64.RawURLEncoding.EncodeToString(payload)
+	info := SetupLinkInfo{Name: name, For: "kharej", Kind: kind, Apply: "sudo backpack link apply '" + raw + "'",
+		Install: app.SourceInstallCommand("link", "apply", raw), Where: "Peer terminal", Pending: true, Matrix: matrixJoin}
+	expires, _ := ctx.Deadline()
+	var entry *pendingPeerEntry
+	// Invitations and handshakes for an existing tunnel do not replace its card.
+	if !fileExists(app.ConfigPath(name)) {
+		entry, err = rememberPeerSetup(parent, info, expires)
+		if err != nil {
+			stop()
+			listener.Close()
+			return SetupLinkInfo{}, err
+		}
+	}
 	var mu sync.Mutex
 	var peer, acceptedKey string
 	var result peerJoinResult
@@ -187,6 +200,7 @@ func startPeerJoinProtocol(parent context.Context, host, name, kind string, matr
 					result, lastError = setup(applyCtx, host, peer, publicKey)
 				}
 				cancel()
+				entry.finish(lastError != nil)
 				// A lost response can be retried from this peer for a short period.
 				time.AfterFunc(time.Minute, stop)
 			}
@@ -205,6 +219,7 @@ func startPeerJoinProtocol(parent context.Context, host, name, kind string, matr
 	server.SetKeepAlivesEnabled(false)
 	go func() {
 		defer finished()
+		defer entry.finish(false)
 		defer stop()
 		closeOnStop := context.AfterFunc(ctx, func() { server.Close() })
 		defer closeOnStop()
@@ -213,8 +228,7 @@ func startPeerJoinProtocol(parent context.Context, host, name, kind string, matr
 		defer wrapped.Close()
 		_ = server.Serve(wrapped)
 	}()
-	return SetupLinkInfo{Name: name, For: "kharej", Kind: kind, Apply: "sudo backpack link apply '" + raw + "'",
-		Install: app.SourceInstallCommand("link", "apply", raw), Where: "Peer terminal", Pending: true, Matrix: matrixJoin}, nil
+	return info, nil
 }
 
 func decodePeerJoin(raw string) (peerJoinLink, error) {
@@ -369,6 +383,7 @@ func StartDirectPeerSetup(ctx context.Context, form NewDirectTunnel) (SetupLinkI
 		return SetupLinkInfo{}, err
 	}
 	form.Name = spec.Name
+	ctx = describePeerSetup(ctx, "l3/"+form.Carrier, form.Ports)
 	setup := func(_ context.Context, host, peer string) (peerJoinResult, error) {
 		if form.PeerAddr == "" && !form.EasyTierReverse {
 			form.PeerAddr = peer

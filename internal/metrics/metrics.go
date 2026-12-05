@@ -114,6 +114,27 @@ type PoolStats struct {
 // runs per process, so a single value needs no key.
 var peerAddr atomic.Pointer[string]
 
+// peerRTT is measured by a keepalive sent inside the routed tunnel.
+var peerRTT atomic.Pointer[peerRTTSample]
+
+type peerRTTSample struct {
+	ms int
+	at time.Time
+}
+
+func ReportPeerRTT(elapsed time.Duration) {
+	peerRTT.Store(&peerRTTSample{ms: int(elapsed.Round(time.Millisecond).Milliseconds()), at: time.Now()})
+}
+
+func SnapshotPeerRTT() *int {
+	sample := peerRTT.Load()
+	if sample == nil || time.Since(sample.at) >= 15*time.Second || SnapshotPeer() == "" {
+		return nil
+	}
+	ms := sample.ms
+	return &ms
+}
+
 // Whether a control channel is held. Nil until the engine says either way, so a
 // snapshot from a binary that predates this carries no claim at all — see
 // Snapshot.Connected.
@@ -138,6 +159,7 @@ func ReportPeer(addr string) {
 // ClearPeer forgets the connected peer, on disconnect or restart, so a stale
 // address is not reported as current.
 func ClearPeer() {
+	peerRTT.Store(nil)
 	peerAddr.Store(nil)
 	connected.Store(&no)
 }

@@ -73,6 +73,7 @@ func (e *engineControl) Status() enginectl.Status {
 		Transport:   transport,
 		Connected:   connected,
 		Peer:        metrics.SnapshotPeer(),
+		PeerRTT:     metrics.SnapshotPeerRTT(),
 		BytesIn:     in,
 		BytesOut:    out,
 		Traffic:     traffic,

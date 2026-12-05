@@ -107,7 +107,7 @@ func StartRoutedPeerSetup(ctx context.Context, form RoutedPeerForm) (SetupLinkIn
 		if err != nil {
 			return SetupLinkInfo{}, err
 		}
-		setup, err := beginPeerJoin(ctx, form.Name, "direct", false, func(ctx context.Context, _, peer string) (peerJoinResult, error) {
+		setup, err := beginPeerJoin(describePeerSetup(ctx, form.Transport, form.Ports), form.Name, "direct", false, func(ctx context.Context, _, peer string) (peerJoinResult, error) {
 			ingress, target, _ := strings.Cut(ports[0], ":")
 			peer = orDefault(form.PeerAddr, peer)
 			result, err := gostdirect.Install(ctx, gostdirect.Form{Action: "setup", Name: form.Name, Peer: peer,
@@ -138,7 +138,7 @@ func StartRoutedPeerSetup(ctx context.Context, form RoutedPeerForm) (SetupLinkIn
 		if err != nil {
 			return SetupLinkInfo{}, err
 		}
-		return beginPeerJoin(ctx, form.Name, option["direction"], false, func(ctx context.Context, host, peer string) (peerJoinResult, error) {
+		return beginPeerJoin(describePeerSetup(ctx, "omni-"+form.Transport, form.Ports), form.Name, option["direction"], false, func(ctx context.Context, host, peer string) (peerJoinResult, error) {
 			return setupRoutedOmni(ctx, form, host, orDefault(form.PeerAddr, peer), ports, options)
 		})
 	}

@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -36,6 +37,10 @@ func (list *tunnelList) poll(discovered []TunnelInfo, read func() []TunnelInfo) 
 	defer list.mu.Unlock()
 	result := make([]TunnelInfo, 0, len(discovered))
 	for _, t := range discovered {
+		if t.State == "waiting-peer" || t.State == "setup-failed" {
+			result = append(result, t)
+			continue
+		}
 		if cached, ok := list.rows[tunnelIdentity(t)]; ok && cached.Transport == t.Transport && cached.Role == t.Role && cached.Addr == t.Addr {
 			// Legacy bot relay ports are recognized only after reading the full
 			// config. Do not replace those details with the lightweight scan.
@@ -69,12 +74,13 @@ func (list *tunnelList) poll(discovered []TunnelInfo, read func() []TunnelInfo) 
 }
 
 func discoverTunnelCards() []TunnelInfo {
+	pending := manage.PendingPeerSetups()
 	native := manage.List()
 	rows := make([]TunnelInfo, 0, len(native))
 	for _, t := range native {
 		ports, relayPort, relay := splitBotRelay(t.Ports, "")
 		info := TunnelInfo{Name: t.Name, Role: t.Role, Transport: t.Transport, Addr: t.Addr,
-			Ports: ports, State: "unknown", Ping: -1, Unrunnable: t.Unrunnable,
+			Ports: ports, State: "checking", Ping: -1, Unrunnable: t.Unrunnable,
 			MTProxy: mtProxyEligible(t), BotRelay: relay, BotRelayPort: relayPort}
 		info.Direction, info.Carrier = manage.TunnelDirection(t), manage.TunnelCarrier(t)
 		rows = append(rows, info)
@@ -83,9 +89,29 @@ func discoverTunnelCards() []TunnelInfo {
 		if !t.registered {
 			t.info.State = "unregistered"
 		} else {
-			t.info.State = "unknown"
+			t.info.State = "checking"
 		}
 		rows = append(rows, t.info)
+	}
+	return includePendingPeerCards(rows, pending)
+}
+
+func includePendingPeerCards(rows []TunnelInfo, pending []manage.PendingPeerSetup) []TunnelInfo {
+	configured := make(map[string]bool, len(rows))
+	for _, t := range rows {
+		configured[t.Name] = true
+	}
+	for _, p := range pending {
+		if configured[p.Name] {
+			continue
+		}
+		state := "waiting-peer"
+		if p.Failed {
+			state = "setup-failed"
+		}
+		carrier := strings.TrimPrefix(strings.TrimPrefix(p.Transport, "l3/"), "omni-")
+		rows = append(rows, TunnelInfo{Name: p.Name, Role: "iran", Direction: p.Direction, Transport: p.Transport,
+			Carrier: carrier, Ports: p.Ports, State: state, Ping: -1})
 	}
 	return rows
 }

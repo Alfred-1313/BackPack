@@ -11,7 +11,7 @@ import { coreError, markCoreAvailability } from '../lib/core-availability.js';
  */
 
 import { $$, el, esc, dialogSubtitle, copyText, flashCopied } from '../lib/dom.js';
-import { isUp } from '../lib/tstate.js';
+import { peerConnected } from '../lib/tstate.js';
 import { NUMERIC } from '../lib/numeric.js';
 import { tunnelFieldCheck } from '../lib/tunnel-fields.js';
 import * as api from '../api.js';
@@ -1232,35 +1232,32 @@ export function addView(ctx, replaceName = '') {
           if (result) {
             result.innerHTML = setupLinkHTML(r);
             bindSetupLink(result);
-            if (mtMode.value && cTunnelSetup()?.ctunnel && !replacement) {
-              const mode = mtMode.value, port = Number(mtEntry.value), destination = Number(mtExit.value);
-              const waiting = el('p', { class: 'hint', text: 'MTProxy setup will appear after Kharej joins.' });
-              result.append(waiting);
-              let prepared = false;
-              const unsubscribe = store.subscribe(({ tunnels }) => {
-                if (prepared || !tunnels.some(t => t.name === name && t.mtproxy)) return;
-                prepared = true;
-                waiting.remove();
-                void showSetupProxy(result, name, mode, r.host, port, destination);
-              });
-              stopSetupStatus = unsubscribe;
-              store.loadTunnels();
-            } else if (mtMode.value) {
-              result.append(el('p', { class: 'hint', text: 'After Kharej joins, open MTProxy from the tunnel card.' }));
+            if (mtMode.value) {
+              const hint = cTunnelSetup()?.ctunnel ? 'MTProxy setup will appear after Kharej joins.'
+                : 'After Kharej joins, open MTProxy from the tunnel card.';
+              result.append(el('p', { class: 'hint', 'data-mtproxy-wait': '', text: hint }));
             }
           }
-          if (waterWallSelected() && !replacement) {
+          if (!replacement) {
             let closed = false;
             let hasTunnel = false;
+            let preparedProxy = false;
+            const prepareProxy = !!(mtMode.value && cTunnelSetup()?.ctunnel);
+            const mode = mtMode.value, port = Number(mtEntry.value), destination = Number(mtExit.value);
             const unsubscribe = store.subscribe(({ tunnels }) => {
               const tunnel = tunnels.find(t => t.name === (r.name || name));
-              if (!tunnel) return;
-              const connected = isUp(tunnel);
+              if (!tunnel || tunnel.state === 'waiting-peer') return;
+              if (tunnel.state === 'setup-failed') {
+                if (title) title.textContent = 'Setup failed';
+                if (sub) sub.textContent = 'Check the error in the Kharej terminal.';
+                return;
+              }
+              const connected = peerConnected(tunnel);
               if (title) title.textContent = connected ? 'Tunnel connected' : 'Tunnel created on Iran';
-              if (sub) sub.textContent = connected ? 'Both ends are exchanging traffic.'
-                : 'The local tunnel is ready. Waiting for a reply over WaterWall.';
+              if (sub) sub.textContent = connected ? 'Both ends are connected.'
+                : 'The local configuration is ready. Checking the connection to Kharej.';
               if (label) label.textContent = 'Local configuration created';
-              if (!hasTunnel) {
+              if (!hasTunnel && waterWallSelected()) {
                 hasTunnel = true;
                 api.tunnelLink(tunnel.name).then(info => {
                   if (closed || info.pending) return;
@@ -1268,10 +1265,15 @@ export function addView(ctx, replaceName = '') {
                   if (setup) setup.outerHTML = setupLinkHTML(info);
                 }).catch(() => {});
               }
+              if (result && prepareProxy && connected && tunnel.mtproxy && !preparedProxy) {
+                preparedProxy = true;
+                result.querySelector('[data-mtproxy-wait]')?.remove();
+                void showSetupProxy(result, name, mode, r.host, port, destination);
+              }
             });
             stopSetupStatus = () => { closed = true; unsubscribe(); };
-            store.loadTunnels();
           }
+          void store.loadTunnels();
           building = false;
           return;
         }

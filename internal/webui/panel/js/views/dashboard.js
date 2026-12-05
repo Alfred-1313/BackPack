@@ -200,7 +200,25 @@ const BTN = {
   more:  `<svg class="iA" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>`,
 };
 
+function pendingCard(t) {
+  const failed = t.state === 'setup-failed';
+  const { name, source } = transportDisplay(t.transport, t.carrier?.toUpperCase() || 'Setup link');
+  return `<div class="c7 off st-${esc(t.state)}" data-name="${esc(t.name)}">
+    <div class="inner">
+      <div class="hd"><div class="fl">?</div><div class="id"><b>${esc(t.name)}</b></div><span class="sp2"></span>
+        <span class="stt"><span class="dot wr"></span>${stateLabel(t)}</span></div>
+      <div class="kind"><span>${t.direction === 'reverse' ? 'Reverse' : 'Direct'}</span>
+        <span class="carrier">${esc(name)}${transportKey(source)}</span>
+        ${t.ports ? `<span class="q">${esc(t.ports)}</span>` : ''}</div>
+      <div class="hcap">${failed ? 'Check the Setup error in the Kharej terminal.' : 'Run the Setup command on Kharej to finish creating this tunnel.'}</div>
+    </div>
+    ${failed ? '' : `<div class="foot"><span class="sp2"></span>
+      <button class="sb" type="button" data-act="share">Setup link</button></div>`}
+  </div>`;
+}
+
 function card(t, idx) {
+  if (t.state === 'waiting-peer' || t.state === 'setup-failed') return pendingCard(t);
   const up = isUp(t);
   const off = !up;
   const tone = stateTone(t);
@@ -273,7 +291,7 @@ ${field(t, idx)}
   <!-- The headline is the ping: the one figure that says how this tunnel is
        behaving right now. What it has carried is a total, and a total is a
        fact about the past — it goes under, at the size of one. -->
-  <div class="headline${hasPing ? '' : ' none'}">${hasPing ? t.ping : '—'}<em>${hasPing ? 'ms' : 'no ping'}</em></div>
+  <div class="headline${hasPing ? '' : ' none'}">${hasPing ? t.ping : '—'}<em>${hasPing ? 'ms' : t.state?.startsWith('checking') ? 'checking' : 'no ping'}</em></div>
   <div class="hcap">${esc(trafficCaption(t))}</div>
 
   <div class="lines">
@@ -446,9 +464,10 @@ function trafficBreakdown(t) {
 function paintReading(el, t) {
   const hasPing = t.ping !== undefined && t.ping >= 0;
   const ping = el.querySelector('.headline');
+  if (!ping) return;
   ping.classList.toggle('none', !hasPing);
   ping.firstChild.nodeValue = hasPing ? String(t.ping) : '—';
-  ping.querySelector('em').textContent = hasPing ? 'ms' : 'no ping';
+  ping.querySelector('em').textContent = hasPing ? 'ms' : t.state?.startsWith('checking') ? 'checking' : 'no ping';
   el.querySelector('.hcap').textContent = trafficCaption(t);
   el.querySelector('.tot').innerHTML = trafficBreakdown(t);
   const gauge = el.querySelector('.mfoot > .qm');

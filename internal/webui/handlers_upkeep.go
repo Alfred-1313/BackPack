@@ -34,6 +34,22 @@ func (s *server) handleTunnelLink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing name", http.StatusBadRequest)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	if !strings.HasPrefix(name, "routed:") {
+		if _, configured := manage.Find(name); !configured {
+			if waiting, ok, err := manage.PendingPeerSetupLink(name); ok {
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusConflict)
+					return
+				}
+				// Install commands can carry a core-specific installer chosen by the
+				// creation form. The waiting card reopens the original apply command.
+				waiting.Install = ""
+				writeJSON(w, waiting)
+				return
+			}
+		}
+	}
 	var info manage.SetupLinkInfo
 	var err error
 	if strings.HasPrefix(name, "routed:") {

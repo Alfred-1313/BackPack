@@ -15,7 +15,8 @@
  * that decided for itself got it wrong. Ask isUp. */
 const UP = 'online';
 
-export const isUp = t => !!t && (t.state === UP || t.state === 'running');
+export const peerConnected = t => t?.state === UP;
+export const isUp = t => peerConnected(t) || t?.state === 'running';
 
 /* Stopped on purpose — the service is not running — as against offline. */
 export const isStopped = t => !!t && t.state === 'stopped';
@@ -38,6 +39,10 @@ export const stateLabel = t => (limitReached(t) ? 'Limit reached' : serviceDown(
   online: 'Online',
   running: 'Running',
   starting: 'Starting',
+  checking: 'Checking status',
+  'checking-peer': 'Checking peer',
+  'waiting-peer': 'Waiting for Kharej',
+  'setup-failed': 'Setup failed',
   unregistered: 'Needs setup',
   offline: 'Offline',
   stopped: 'Stopped',
@@ -47,4 +52,4 @@ export const stateLabel = t => (limitReached(t) ? 'Limit reached' : serviceDown(
  * unanswered, it is not up at all. A tunnel whose far service is missing takes
  * the middle one — it is up, and it is not carrying anything. */
 export const stateTone = t =>
-  (limitReached(t) || serviceDown(t) ? 'warn' : (isUp(t) ? 'ok' : (t && t.state === 'offline' ? 'warn' : 'off')));
+  (limitReached(t) || serviceDown(t) ? 'warn' : (isUp(t) ? 'ok' : (t && ['offline', 'starting', 'checking', 'checking-peer', 'waiting-peer', 'setup-failed'].includes(t.state) ? 'warn' : 'off')));

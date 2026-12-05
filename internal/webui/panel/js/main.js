@@ -175,7 +175,7 @@ router.route('/t/:name/edit',    over(editView, '/tunnels'));
 router.route('/t/:name/undo',    over(undoView));
 
 router.route('/omni', over(lazy(() => import('./views/omni.js'), 'omniView')));
-router.route('/add',         over(addView));
+router.route('/add',         over(addView, '/tunnels'));
 router.route('/settings',    over(settingsView));
 
 router.route('/alerts',      over(alertsView));

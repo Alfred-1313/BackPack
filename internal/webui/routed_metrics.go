@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,7 +32,7 @@ type routedCounters struct {
 }
 
 var routedMetricsMu sync.Mutex
-var routedProbes = make(chan struct{}, 4)
+var tunnelProbes = make(chan struct{}, 4)
 
 func routedValues(body string) map[string]string {
 	values := map[string]string{}
@@ -101,9 +102,11 @@ func (s *routedCounters) sample(generation string, rx, tx uint64, now time.Time)
 	}
 }
 
-func routedPing(device, target string) int {
+var pingInterfaceName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`)
+
+func tunnelPing(device, target string) int {
 	ip, err := netip.ParseAddr(target)
-	if err != nil || !ip.Is4() || !routedInterfaceName.MatchString(device) {
+	if err != nil || ip.Zone() != "" || !pingInterfaceName.MatchString(device) {
 		return -1
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
@@ -127,8 +130,8 @@ func routedPing(device, target string) int {
 }
 
 // Probes never hold up the list request, including the first probe after boot.
-func routedPingCached(device, target string) (int, bool) {
-	key := "routed\x00" + device + "\x00" + target
+func tunnelPingCached(device, target string) (int, bool) {
+	key := "tunnel-icmp\x00" + device + "\x00" + target
 	probeMu.Lock()
 	entry := probes[key]
 	if entry == nil {
@@ -138,11 +141,11 @@ func routedPingCached(device, target string) (int, bool) {
 	value, ready := entry.val, !entry.at.IsZero()
 	if !entry.busy && time.Since(entry.at) > probeFresh {
 		select {
-		case routedProbes <- struct{}{}:
+		case tunnelProbes <- struct{}{}:
 			entry.busy = true
 			go func() {
-				defer func() { <-routedProbes }()
-				next := routedPing(device, target)
+				defer func() { <-tunnelProbes }()
+				next := tunnelPing(device, target)
 				probeMu.Lock()
 				entry.val, entry.at, entry.busy = next, time.Now(), false
 				probeMu.Unlock()
@@ -201,7 +204,7 @@ func fillRoutedMetrics(info *TunnelInfo, values map[string]string) {
 		return
 	}
 	if running {
-		ping, ready := routedPingCached(info.Interface, values["PEER_ADDR"])
+		ping, ready := tunnelPingCached(info.Interface, values["PEER_ADDR"])
 		info.Ping = ping
 		if ready && ping >= 0 {
 			info.State = "online"

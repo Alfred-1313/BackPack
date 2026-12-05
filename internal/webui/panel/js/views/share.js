@@ -35,7 +35,7 @@ export function shareView(ctx) {
       const draw = async host => {
         try {
           const info = await api.tunnelLink(name, host);
-          if (routed) {
+          if (routed || info.pending) {
             body.innerHTML = setupLinkHTML({ ...info, detectedHost: store.get().stats?.ipv4 });
             return;
           }

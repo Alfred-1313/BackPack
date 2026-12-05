@@ -15,7 +15,7 @@ func TestPeerSetupAuthenticatesAndUsesObservedAddress(t *testing.T) {
 	defer cancel()
 	done := make(chan struct{})
 	var calls atomic.Int32
-	info, err := startPeerJoin(ctx, "127.0.0.1", "local-test", "direct", func(_ context.Context, _, peer string) (peerJoinResult, error) {
+	info, err := startPeerJoin(describePeerSetup(ctx, "l3/gre", "1212"), "127.0.0.1", "local-test", "direct", func(_ context.Context, _, peer string) (peerJoinResult, error) {
 		calls.Add(1)
 		return peerJoinResult{Name: peer}, nil
 	}, func() { close(done) })
@@ -25,6 +25,16 @@ func TestPeerSetupAuthenticatesAndUsesObservedAddress(t *testing.T) {
 	link := FindSetupLink(info.Apply)
 	if !info.Pending || !strings.HasPrefix(link, peerJoinScheme) {
 		t.Fatal("wait-for-peer setup command was not issued")
+	}
+	rows := PendingPeerSetups()
+	if len(rows) != 1 || rows[0].Name != info.Name || rows[0].Transport != "l3/gre" || rows[0].Ports != "1212" {
+		t.Fatalf("the waiting tunnel is missing from inventory: %+v", rows)
+	}
+	if saved, ok, err := PendingPeerSetupLink(info.Name); !ok || err != nil || saved.Apply != info.Apply {
+		t.Fatal("the original Setup command cannot be reopened")
+	}
+	if _, err := startPeerJoin(ctx, "127.0.0.1", info.Name, "direct", nil, func() {}); err == nil {
+		t.Fatal("a second Setup command replaced the waiting command")
 	}
 	if len(link) > 115 {
 		t.Fatalf("IPv4 peer link length %d", len(link))
@@ -64,6 +74,9 @@ func TestPeerSetupAuthenticatesAndUsesObservedAddress(t *testing.T) {
 		if err != nil || result.Name != "127.0.0.1" {
 			t.Fatalf("observed peer %q: %v", result.Name, err)
 		}
+	}
+	if len(PendingPeerSetups()) != 0 {
+		t.Fatal("successful peer setup left a duplicate pending card")
 	}
 	if calls.Load() != 1 {
 		t.Fatal("retry launched a second setup")

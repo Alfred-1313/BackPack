@@ -17,6 +17,7 @@ import (
 	"github.com/backpack/backpack/internal/node"
 	"github.com/backpack/backpack/internal/quota"
 	"github.com/backpack/backpack/internal/sysstat"
+	"github.com/backpack/backpack/internal/tunnel/l3"
 )
 
 // TunnelInfo is one row for /api/tunnels.
@@ -275,13 +276,17 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 	}
 	if t.UsesExternalHelper() {
 		info.State = h.State
+	} else if carrier, ok := strings.CutPrefix(t.Transport, "l3/"); ok && (l3.KernelCarrier(carrier) || carrier == l3.CarrierL2TPv3) {
+		observeKernelTunnel(&info, t, h)
 	} else if !manage.DialsOut(t) {
 		observeInbound(&info, t, h, peersByPort, snap, snapErr)
 	} else {
 		observeOutbound(&info, t, h, pair, paired, run)
 	}
 	hasSnapshot := snapErr == nil
-	if h.Active {
+	if h.Engine != nil {
+		hasSnapshot = applyLiveTraffic(*h.Engine, &snap) || hasSnapshot
+	} else if h.Active {
 		hasSnapshot = readLiveTraffic(t.Name, &snap) || hasSnapshot
 	}
 	if hasSnapshot {
@@ -309,12 +314,49 @@ func readLiveTraffic(name string, snap *metrics.Snapshot) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	var status enginectl.Status
-	if err := enginectl.AskContext(ctx, name, enginectl.OpStatus, &status); err != nil || status.Traffic == nil {
+	if err := enginectl.AskContext(ctx, name, enginectl.OpStatus, &status); err != nil {
+		return false
+	}
+	return applyLiveTraffic(status, snap)
+}
+
+func applyLiveTraffic(status enginectl.Status, snap *metrics.Snapshot) bool {
+	if status.Traffic == nil {
 		return false
 	}
 	snap.BytesIn, snap.BytesOut = status.Traffic.In, status.Traffic.Out
 	snap.Taken = time.Now()
 	return true
+}
+
+// Kernel tunnels have no TCP control port. Use their in-tunnel RTT and
+// keep geolocation on the public peer address.
+func observeKernelTunnel(info *TunnelInfo, t manage.Tunnel, h manage.Health) {
+	info.State = h.State
+	if h.Active && (info.State == "unknown" || info.State == "") {
+		info.State = "checking-peer"
+	}
+	peer := peerHost(t.Addr)
+	if h.Engine != nil && h.Engine.Peer != "" {
+		peer = peerHost(h.Engine.Peer)
+	}
+	if peer != "" {
+		locate(info, peer)
+	}
+	if !h.Active || t.Unrunnable != "" {
+		return
+	}
+	if h.Engine != nil && h.Engine.PeerRTT != nil && h.Engine.Connected {
+		info.Ping = *h.Engine.PeerRTT
+		return
+	}
+	// Already-running engines may predate the RTT field. Probe their private
+	// peer on the configured interface instead of pinging its public IP.
+	if cfg, err := manage.LoadTunnelConfig(t.Name); err == nil && cfg.L3.Enabled() {
+		if ping, ready := tunnelPingCached(cfg.L3.Iface, peerHost(cfg.L3.PeerIP)); ready && ping >= 0 {
+			info.Ping, info.State = ping, "online"
+		}
+	}
 }
 
 // observeInbound fills in the far end of a tunnel this side listens on: the

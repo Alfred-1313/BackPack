@@ -109,7 +109,10 @@ func (t *Tunnel) watchRoutedLink(ctx context.Context, link *greLink, peer, under
 			return errGREGone
 		}
 		if pinger != nil {
-			pinger.Ping(genCtx, 0, grePingTimeout)
+			started := time.Now()
+			if pinger.Ping(genCtx, 0, grePingTimeout) {
+				metrics.ReportPeerRTT(time.Since(started))
+			}
 		}
 		switch up := t.gre.up(time.Now()); {
 		case up && !reported:
@@ -602,9 +605,9 @@ func (p *grePinger) read() {
 		if !ok || echo.ID != p.id {
 			continue
 		}
-		p.answered()
 		p.mu.Lock()
 		if ch, ok := p.waiting[echo.Seq]; ok {
+			p.answered()
 			close(ch)
 			delete(p.waiting, echo.Seq)
 		}
