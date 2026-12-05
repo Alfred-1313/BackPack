@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/quota"
 	"github.com/backpack/backpack/internal/tunhist"
@@ -48,14 +49,19 @@ func sampleRoutedRates() {
 	inventory := readRoutedInventory()
 	hasDevice := false
 	for _, t := range inventory {
-		hasDevice = hasDevice || t.info.Interface != ""
+		hasDevice = hasDevice || t.info.Interface != "" || gostdirect.ModeVersion(t.info.Transport) != 0
 	}
 	if hasDevice {
 		appendRoutedTunnels(nil, inventory, manage.Systemctl, serviceSince)
+	} else {
+		readGostTraffic(nil)
 	}
 }
 
 func routedMetricsDir(t TunnelInfo) string {
+	if gostdirect.ModeVersion(t.Transport) != 0 {
+		return filepath.Join(app.ConfigDir, "gost-direct", t.Name)
+	}
 	return filepath.Join(app.ConfigDir, "omnitunnel", "inst", t.Name)
 }
 

@@ -56,6 +56,7 @@ def v2_config(join, host, endpoint, target, ingress, password, cert, key, tempor
             "ChainNodes": [f"relay+tls://{credentials}@{host}:{endpoint}?{options}"]}
 
 def install(form):
+    origin = form.get("peer", "") if form["action"] == "join" else ""
     temporary = form.get("_test", False)
     join = form["action"] == "join"
     if join:
@@ -142,6 +143,8 @@ def install(form):
             config = v2_config(join, host, endpoint, target, ingress, password, cert, key, temporary)
         cfg = directory/"gost.json"
         cfg.write_text(json.dumps(config))
+        if origin:
+            (directory/"panel-peer.json").write_text(json.dumps({"Peer":str(ipaddress.IPv4Address(origin))}))
         if token:
             (directory/"setup-token").write_text(token)
         with unit.open("x") as out:

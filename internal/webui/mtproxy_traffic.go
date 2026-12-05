@@ -289,11 +289,15 @@ func mtProxyNFTCommand(ctx context.Context, script string, args ...string) ([]by
 }
 
 func readMTProxyNFT(ctx context.Context) (mtProxyNFT, error) {
+	return readNamedTrafficNFT(ctx, "backpack_mtproxy")
+}
+
+func readNamedTrafficNFT(ctx context.Context, table string) (mtProxyNFT, error) {
 	state := mtProxyNFT{chains: make(map[string]bool), counters: make(map[string]mtProxyCounter), quotas: make(map[string]mtProxyNFTQuota), rules: make(map[string]int)}
-	out, err := mtProxyNFTCommand(ctx, "", "-j", "-a", "list", "table", "inet", "backpack_mtproxy")
+	out, err := mtProxyNFTCommand(ctx, "", "-j", "-a", "list", "table", "inet", table)
 	if err != nil {
 		if !strings.Contains(string(out), "No such file or directory") {
-			return state, fmt.Errorf("read MTProxy counters: %w", err)
+			return state, fmt.Errorf("read %s counters: %w", table, err)
 		}
 		return state, nil
 	}

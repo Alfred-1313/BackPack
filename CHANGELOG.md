@@ -2,6 +2,16 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.19
+
+- **GOST 2 and GOST 3 Direct** cards verify the configured TLS relay, show its
+  handshake latency and record real relay traffic with per-tunnel nftables
+  counters. Live graphs and saved traffic history survive panel restarts.
+- **GOST Setup output** names the core version, peer address and verified relay
+  result. Existing GOST configurations are detected without recreating them.
+- **Forward port fields** expand a bare port such as `2053` to `2053=2053` in
+  Add Tunnel and Edit. Explicit targets, addresses and ranges retain their form.
+
 ## v2.0.18
 
 - **Easy-Mesh v2 reverse setup** sends the EasyTier fields accepted by the setup

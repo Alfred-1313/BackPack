@@ -1,5 +1,6 @@
 import { easyMeshName, transportOption } from '../lib/transports.js';
 import { coreError, markCoreAvailability } from '../lib/core-availability.js';
+import { normalizeForwardPorts } from '../lib/forward-ports.js';
 /* Add a tunnel: pick the side, then the transport family, then the transport,
  * then the settings that side actually has.
  *
@@ -2796,6 +2797,11 @@ export function addView(ctx, replaceName = '') {
         return { fields, body };
       }
 
+      root.addEventListener('focusout', ev => {
+        if (ev.target.matches('input[name="ports"], #dagger-ports')) {
+          ev.target.value = normalizeForwardPorts(ev.target.value);
+        }
+      });
       root.addEventListener('input', ev => {
         const input = ev.target;
         if ([reverseForward, directForward, reversePort, directPort, mtEntry, mtExit,
@@ -2867,6 +2873,9 @@ export function addView(ctx, replaceName = '') {
       }
 
       async function submitTunnel() {
+        for (const input of root.querySelectorAll('input[name="ports"], #dagger-ports')) {
+          input.value = normalizeForwardPorts(input.value);
+        }
         /* Only what applies: a hidden field belongs to the other side or the
            other kind of tunnel, and sending it would describe a tunnel nobody
            asked for.
