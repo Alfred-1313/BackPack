@@ -58,3 +58,42 @@ func TestForwardPortCheckDistinguishesListenersAndTargets(t *testing.T) {
 		t.Fatalf("TCP forward may share a UDP tunnel port: %+v", got)
 	}
 }
+
+// A port stays valid when an edit keeps the same local binding.
+func TestTunnelFieldConflictsCheckLocalAndExistingBindings(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	addr := ln.Addr().String()
+	_, port, _ := net.SplitHostPort(addr)
+	local := ForwardPortCheck{TunnelPort: addr, TunnelNetwork: "tcp"}
+	if got := CheckForwardPorts(local); !strings.Contains(got.TunnelPort, "already in use") {
+		t.Fatalf("a busy tunnel port should be flagged on its own: %+v", got)
+	}
+	remote := local
+	remote.TunnelRemote = true
+	if got := CheckForwardPorts(remote); got.TunnelPort != "" {
+		t.Fatalf("the same TCP port can be used on a different server: %+v", got)
+	}
+	edit := local
+	edit.Previous = &local
+	if got := CheckForwardPorts(edit); got.TunnelPort != "" {
+		t.Fatalf("the tunnel's own unchanged port should stay valid: %+v", got)
+	}
+	edit.Auxiliary = []ListenerCheck{{Field: "syncPort", Address: addr, Network: "tcp"}}
+	if got := CheckForwardPorts(edit); got.TunnelPort == "" || got.Auxiliary["syncPort"] == "" {
+		t.Fatalf("both colliding fields should be flagged: %+v", got)
+	}
+	forward := ForwardPortCheck{TCP: true, Ports: addr + "=9000, " + addr + "=9001", Previous: &ForwardPortCheck{TCP: true, Ports: addr + "=9000"}}
+	if got := CheckForwardPorts(forward); !strings.Contains(got.Ports, "already listed") {
+		t.Fatalf("reusing the old listener must not permit an in-form duplicate: %+v", got)
+	}
+	if got := CheckForwardPorts(ForwardPortCheck{Ports: "udp:" + port, Reserved: "tcp:" + port}); got.Ports != "" {
+		t.Fatalf("a TCP forward reservation cannot occupy the UDP socket: %+v", got)
+	}
+	if got := CheckForwardPorts(ForwardPortCheck{TunnelPort: addr, Reserved: "tcp:" + port}); !strings.Contains(got.TunnelPort, "already forwarded") {
+		t.Fatalf("firewall forwards must be checked even without a socket: %+v", got)
+	}
+}

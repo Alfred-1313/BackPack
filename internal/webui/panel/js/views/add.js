@@ -13,6 +13,7 @@ import { coreError, markCoreAvailability } from '../lib/core-availability.js';
 import { $$, el, esc, dialogSubtitle, copyText, flashCopied } from '../lib/dom.js';
 import { isUp } from '../lib/tstate.js';
 import { NUMERIC } from '../lib/numeric.js';
+import { tunnelFieldCheck } from '../lib/tunnel-fields.js';
 import * as api from '../api.js';
 import { setupLinkHTML, bindSetupLink } from '../ui/setuplink.js';
 import * as store from '../store.js';
@@ -28,7 +29,8 @@ export function addView(ctx, replaceName = '') {
     pick: '.dlg',
     bind: async (root, close) => {
       let stopSetupStatus = () => {};
-      ctx.setTeardown(() => { stopSetupStatus(); close(); });
+      let stopFieldCheck = () => {};
+      ctx.setTeardown(() => { stopFieldCheck(); stopSetupStatus(); close(); });
       let replacement;
       try {
         replacement = replaceName ? await api.tunnelRebuildInfo(replaceName) : null;
@@ -396,14 +398,9 @@ export function addView(ctx, replaceName = '') {
       const reversePortHint = reversePort.closest('.f3').querySelector('.hint');
       const standardReversePortHint = reversePortHint?.textContent;
       const reverseForward = root.querySelector('#aports');
-      const forwardErrors = new Map([reverseForward, directForward, mtEntry].map((input, i) => {
-        const id = 'forward-port-error-' + i;
-        const note = el('div', { id, class: 'forward-port-error', hidden: true, 'aria-live': 'polite' });
-        input.closest('.f3').append(note);
-        input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), id].filter(Boolean).join(' '));
-        return [input, note];
-      }));
-      let forwardCheckTimer, forwardCheckRequest;
+      let previousFields;
+      const fieldCheck = tunnelFieldCheck(root, readTunnelFields);
+      stopFieldCheck = fieldCheck.stop;
       const matrixSubnet = el('input', { id: 'matrixSubnet', type: 'text', placeholder: 'Automatic or 10.203.42.0/24', spellcheck: 'false' });
       const randomMatrixSubnet = el('button', { type: 'button', class: 'mini3 rnd', text: 'Random', 'aria-label': 'Choose a random private network', 'aria-controls': matrixSubnet.id });
       randomMatrixSubnet.addEventListener('click', async () => {
@@ -1138,7 +1135,7 @@ export function addView(ctx, replaceName = '') {
         start(0);
         let out;
         try {
-          const conflict = await checkForwardFields();
+          const conflict = await fieldCheck.check();
           if (!root.isConnected || conn.closest('.step').hidden) {
             building = false;
             return;
@@ -2334,7 +2331,10 @@ export function addView(ctx, replaceName = '') {
         const random = el('button', { type: 'button', class: 'mini3', text: 'Random',
           'aria-label': 'Choose an unused sync port' });
         random.addEventListener('click', async () => {
-          try { pahlaviSync.value = (await api.tunnelSuggest()).port; }
+          try {
+            pahlaviSync.value = (await api.tunnelSuggest()).port;
+            scheduleForwardCheck();
+          }
           catch (e) { oops(e); }
         });
         sync.row.append(el('div', { class: 'withb' }, pahlaviSync, random));
@@ -2681,6 +2681,7 @@ export function addView(ctx, replaceName = '') {
         await carriersReady;
         if (!root.isConnected) return;
         stageReplacement();
+        previousFields = readTunnelFields().body;
       }
       reveal();
       randomGreKey.addEventListener('click', async () => {
@@ -2750,61 +2751,76 @@ export function addView(ctx, replaceName = '') {
         return (mtMode.value === 'web' ? '127.0.0.1:' : '') + entry + '=' + mtExit.value.trim();
       }
 
-      function scheduleForwardCheck() {
-        clearTimeout(forwardCheckTimer);
-        forwardCheckRequest?.abort();
-        for (const [input, note] of forwardErrors) {
-          input.removeAttribute('aria-invalid');
-          note.hidden = true;
-          note.textContent = '';
-        }
-        forwardCheckTimer = setTimeout(checkForwardFields, 300);
-      }
+      function scheduleForwardCheck() { fieldCheck.schedule(); }
 
-      async function checkForwardFields() {
-        clearTimeout(forwardCheckTimer);
-        forwardCheckRequest?.abort();
-        if (!root.isConnected || replacement || chosen.side !== 'server') return;
+      function readTunnelFields() {
         const direct = chosen.direction === 'direct';
-        const input = direct ? directForward : reverseForward;
-        const relevant = node => !node.closest('[hidden]:not(.step)');
+        const localForward = chosen.side === 'server';
+        const setup = directSetup() || reverseSetup();
+        const relevant = node => node && !node.parentElement.closest('[hidden]:not(.step)');
         const checked = name => {
           const node = root.querySelector('input[name="' + name + '"]');
-          return !!node?.checked && !node.dataset.drawn && relevant(node.parentElement);
+          return !!node?.checked && !node.dataset.drawn && relevant(node);
         };
-        const udpOnly = !!directSetup()?.udp2raw || !direct && ['udp', 'udp-padder'].includes(chosen.transport);
-        const request = {
-          ports: relevant(input) ? input.value.trim() : '',
-          proxy: mtProxyMapping(),
+        const name = (direct ? directNameRow : reverseNameRow).querySelector('input');
+        const port = direct ? directPort : reversePort;
+        const forward = direct ? directForward : reverseForward;
+        const transport = direct ? chosen.carrier : chosen.transport;
+        const udpOnly = !!setup?.udp2raw || ['udp', 'udp-padder'].includes(transport);
+        const localCarrier = matrixSelected() || ['omni-fou', 'omni-vxlan'].includes(transport) ||
+          (direct ? !localForward : localForward) && !setup?.udp2raw;
+        const fields = { name, tunnelPort: port, ports: forward, proxy: mtEntry };
+        const body = {
+          name: relevant(name) ? name.value.trim() : '',
+          editing: replacement?.name || '',
+          ports: localForward && relevant(forward) ? forward.value.trim() : '',
+          proxy: localForward ? mtProxyMapping() : '',
           tcp: !udpOnly,
-          udp: udpOnly || !!cTunnelSetup()?.ctunnel || !!cTunnelSetup()?.ezTunnel && ezTunnelFields.udp.checked || checked('tune.acceptUDP') || checked('routedAcceptUdp') || checked('acceptUdp'),
-          tunnelPort: !direct && relevant(reversePort) ? reversePort.value.trim() : '',
-          tunnelTransport: !direct ? chosen.transport || '' : '',
+          udp: udpOnly || !!setup?.ctunnel || !!setup?.ezTunnel && ezTunnelFields.udp.checked ||
+            checked('tune.acceptUDP') || checked('routedAcceptUdp') || checked('acceptUdp'),
+          tunnelPort: relevant(port) ? port.value.trim() : '',
+          tunnelTransport: transport || '',
+          tunnelNetwork: matrixSelected() ? 'both' : easyTierSelected() ? easyTierProtocol.value === 'udp' ? 'udp' : 'tcp'
+            : setup?.network?.toLowerCase() || '',
+          tunnelRemote: !localCarrier,
         };
-        if (!request.ports && !request.proxy) return;
-        const controller = new AbortController();
-        forwardCheckRequest = controller;
-        let errors;
-        try {
-          errors = await api.forwardPortCheck(request, controller.signal);
-        } catch {
-          return; // The create handler still validates the form.
+        if (relevant(port) && !body.tunnelPort) {
+          if (matrixSelected()) body.tunnelPort = '2097';
+          else if (easyTierSelected()) body.tunnelPort = '2090';
         }
-        if (controller.signal.aborted) return;
-        for (const [field, message] of [[input, errors.ports], [mtEntry, errors.proxy]]) {
-          const note = forwardErrors.get(field);
-          note.textContent = message;
-          note.hidden = !message;
-          if (message) field.setAttribute('aria-invalid', 'true');
-          else field.removeAttribute('aria-invalid');
+        const extra = (key, field, network = 'tcp') => {
+          if (!relevant(field) || !field.value.trim()) return;
+          fields[key] = field;
+          (body.auxiliary ||= []).push({ field: key, address: field.value.trim(), network });
+        };
+        if (setup?.pahlavi && localForward) extra('syncPort', pahlaviSync);
+        if (penguSetup()?.dualway && localForward) {
+          extra('iranPort', penguFields?.rows.get('iranPort')?.input, setup.mode.startsWith('udp') ? 'udp' : 'tcp');
         }
-        return errors.ports ? input : errors.proxy ? mtEntry : null;
+        if (penguSetup() || backhaulTUN()) {
+          extra('healthPort', penguSetup() ? penguFields?.rows.get('healthPort')?.input : backhaulHealthPort);
+        }
+        if (previousFields) body.previous = previousFields;
+        return { fields, body };
       }
 
-      for (const field of [reverseForward, directForward, reversePort, mtEntry]) {
-        field.addEventListener('input', scheduleForwardCheck);
-      }
-      mtMode.addEventListener('change', scheduleForwardCheck);
+      root.addEventListener('input', ev => {
+        const input = ev.target;
+        if ([reverseForward, directForward, reversePort, directPort, mtEntry, mtExit,
+          pahlaviSync, backhaulHealthPort, penguFields?.rows.get('iranPort')?.input,
+          penguFields?.rows.get('healthPort')?.input].includes(input) || input.name === 'name') scheduleForwardCheck();
+      });
+      for (const field of [mtMode, easyTierProtocol]) field.addEventListener('change', scheduleForwardCheck);
+
+      root.querySelector('#nextb').addEventListener('click', ev => {
+        const pane = root.querySelector('.step[data-s]:not([hidden])');
+        const conflict = [...(pane?.querySelectorAll('[aria-invalid="true"]') || [])]
+          .find(field => !field.closest('[hidden]'));
+        if (!conflict) return;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        conflict.focus();
+      }, true);
 
       /* Building the tunnel.
        *

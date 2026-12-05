@@ -9,6 +9,7 @@
 
 import { $$, el, esc } from '../lib/dom.js';
 import { NUMERIC } from '../lib/numeric.js';
+import { tunnelFieldCheck } from '../lib/tunnel-fields.js';
 import { kindLabel, flag } from '../lib/format.js';
 import * as api from '../api.js';
 import * as store from '../store.js';
@@ -62,7 +63,7 @@ function handOver(root, info, close) {
    of them, which is how "turbo" quietly displayed as "Balanced". The server
    speaks in values ("turbo", "wss"); the preview's options were written with
    labels. Match either, and say so when neither fits. */
-function bindHelperEditor(root, settings, name, close) {
+function bindHelperEditor(root, settings, name, tunnel, close) {
   const panes = root.querySelector('.panes');
   const save = root.querySelector('.primary');
   const note = root.querySelector('.note');
@@ -126,6 +127,7 @@ function bindHelperEditor(root, settings, name, close) {
           if (port) {
             input.value = port;
             changed();
+            input.dispatchEvent(new Event('input', { bubbles: true }));
           }
         } catch (e) { oops(e); }
         finally { random.disabled = false; }
@@ -143,6 +145,18 @@ function bindHelperEditor(root, settings, name, close) {
     }
     return out;
   }
+  const edits = editFieldCheck(root, name, {
+    ports: fields.get('ports')?.input,
+    tunnelPort: fields.get('port')?.input,
+    healthPort: fields.get('health_port')?.input,
+    syncPort: fields.get('sync_port')?.input,
+    iranPort: fields.get('iran_port')?.input,
+  }, () => ({
+    transport: tunnel?.transport || settings.transport,
+    direction: tunnel?.direction,
+    localForward: !!fields.get('ports') && ['server', 'iran', 'main'].includes(tunnel?.role),
+    udp: fields.get('accept_udp')?.input.checked || tunnel?.transport?.startsWith('ctunnel/'),
+  }));
   let busy = false;
   function changed() {
     const dirty = Object.keys(changes()).length > 0;
@@ -166,6 +180,7 @@ function bindHelperEditor(root, settings, name, close) {
     busy = true;
     changed();
     try {
+      if (await edits.validate()) return;
       const response = await api.tunnelEdit({ name, helper: { revision: settings.revision, changes: changes() } });
       store.refresh();
       if (response.setup) {
@@ -180,6 +195,59 @@ function bindHelperEditor(root, settings, name, close) {
       if (save.isConnected) changed();
     }
   });
+  return edits.stop;
+}
+
+function editFieldCheck(root, name, fields, options) {
+  let previous;
+  const readFields = () => {
+    const { transport = '', direction, localForward, udp = false } = options();
+    const udpOnly = ['udp', 'udp-padder'].includes(transport) || /^udp2raw[-/]/.test(transport);
+    const value = field => fields[field] && !fields[field].closest('[data-off="1"]') ? fields[field].value.trim() : '';
+    const body = {
+      editing: name,
+      ports: localForward ? value('ports') : '',
+      tunnelPort: value('tunnelPort'),
+      tunnelTransport: transport,
+      tunnelRemote: direction === 'direct' ? localForward : !localForward,
+      tunnelNetwork: transport === 'matrix' ? 'both' : transport === 'pck' ? 'tcp' : '',
+      tcp: !udpOnly,
+      udp: udp || udpOnly,
+      auxiliary: [],
+    };
+    if (transport === 'matrix') body.tunnelRemote = false;
+    for (const field of ['healthPort', 'syncPort', 'iranPort']) {
+      const address = value(field);
+      if (!address || field !== 'healthPort' && !localForward) continue;
+      const network = field === 'iranPort' && transport.includes('udp') ? 'udp' : 'tcp';
+      body.auxiliary.push({ field, address, network });
+    }
+    if (previous) body.previous = previous;
+    return { fields, body };
+  };
+  previous = readFields().body;
+  const check = tunnelFieldCheck(root, readFields);
+  for (const event of ['input', 'change']) {
+    root.addEventListener(event, ev => {
+      if (Object.values(fields).includes(ev.target) || ['transport','carrier','tune.acceptUDP','acceptUDP','accept_udp','mode'].includes(ev.target.name)) {
+        check.schedule();
+      }
+    });
+  }
+  async function validate() {
+    const field = await check.check();
+    if (!field) return false;
+    const pane = field.closest('[data-tab]');
+    if (pane?.hidden) {
+      [...root.querySelectorAll('.tabs > button[data-fn="tab"]')].find(button => {
+        const tab = button.dataset.args.split(',').at(-1).trim().replace(/^['"]|['"]$/g, '');
+        return tab === pane.dataset.tab;
+      })?.click();
+    }
+    field.focus();
+    return true;
+  }
+  return { validate, stop: check.stop };
 }
 
 function setControl(node, v) {
@@ -675,7 +743,10 @@ export async function editView(ctx) {
       const fl = root.querySelector('.dh .fl');
       if (fl) fl.textContent = flag(t?.peerCountry) || '·';
       const ttl = root.querySelector('.dh .ttl input, .dh .ttl > div');
-      if (ttl) { if ('value' in ttl) ttl.value = name; else ttl.textContent = name; }
+      if (ttl) {
+        if ('value' in ttl) { ttl.value = name; ttl.readOnly = true; }
+        else ttl.textContent = name;
+      }
       const sub = root.querySelector('.dh .ttl small');
       if (sub && t) sub.textContent = kindLabel(t) + ' · ' + (t.addr || '');
 
@@ -684,8 +755,8 @@ export async function editView(ctx) {
       try {
         settings = await api.tunnelSettings(name);
         if (settings.kind === 'helper') {
-          bindHelperEditor(root, settings.helper, name, close);
-          ctx.setTeardown(close);
+          const stop = bindHelperEditor(root, settings.helper, name, t, close);
+          ctx.setTeardown(() => { stop(); close(); });
           return;
         }
         if (settings.kind === 'direct') { settings = settings.direct || {}; direct = true; }
@@ -760,7 +831,10 @@ export async function editView(ctx) {
             const r = await api.tunnelSuggest();
             const field = b.closest('div')?.querySelector('input') ||
                           root.querySelector('[name="tunnelPort"]');
-            if (field && r.port) field.value = r.port;
+            if (field && r.port) {
+              field.value = r.port;
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+            }
           } catch (e) { oops(e); }
         }));
 
@@ -776,10 +850,21 @@ export async function editView(ctx) {
           if (ev.target.closest('.sel, .sww, .selopt, .sw3, .sww2')) enable();
         });
       }
+      const edits = editFieldCheck(root, name, {
+        ports: root.querySelector('[name="ports"]'),
+        tunnelPort: root.querySelector('[name="tunnelPort"]'),
+      }, () => ({
+        transport: direct ? root.querySelector('[name="carrier"]')?.value || settings.carrier
+          : root.querySelector('[name="transport"]')?.value || settings.transport,
+        direction: direct ? 'direct' : 'reverse',
+        localForward: direct ? settings.holdsPorts : tunnelIsIranEnd(t, settings),
+        udp: root.querySelector('input[name="tune.acceptUDP"], input[name="acceptUdp"]')?.checked,
+      }));
       save?.addEventListener('click', async () => {
-        const payload = direct ? { name, direct: readDirect(root) } : { name, ...read(root) };
+        const payload = direct ? { name, direct: readDirect(root) } : { ...read(root), name };
         save.disabled = true;
         try {
+          if (await edits.validate()) return;
           const r = await api.tunnelEdit(payload);
           if (r.status === 'partial') {
             /* This end changed and the other did not. Half the values on this
@@ -811,10 +896,10 @@ export async function editView(ctx) {
             : 'Saved — the tunnel restarted on the new settings.');
           close();
         } catch (e) { oops(e); }
-        save.disabled = false;
+        finally { if (save.isConnected) save.disabled = false; }
       });
 
-      ctx.setTeardown(close);
+      ctx.setTeardown(() => { edits.stop(); close(); });
     },
   }).catch(oops);
 }

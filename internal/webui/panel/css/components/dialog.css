@@ -59,6 +59,9 @@ body.modal #grid{transform:scale(.988)}
   padding:10px 12px;font:inherit;font-size:12.5px;color:var(--tx);outline:0;transition:border-color .22s ease}
 .dlg input[type=text]:hover,.dlg .sel:hover{border-color:var(--ln2)}
 .dlg input[type=text]:focus{border-color:var(--ln3)}
+.dlg :is(.f,.f3) :is(input,textarea)[aria-describedby][aria-invalid="true"]{border-color:var(--er)}
+.tunnel-field-error{margin-top:6px;color:var(--er);font-size:11px;line-height:1.45}
+.tunnel-field-error[hidden]{display:none}
 .dlg .sel{display:flex;align-items:center;gap:8px;cursor:pointer}
 .dlg .sel .sp{flex:1}
 .dlg .sel svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;color:var(--dim)}

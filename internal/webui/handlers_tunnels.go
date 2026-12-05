@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage"
+	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/node"
+	"github.com/backpack/backpack/internal/omni"
 )
 
 // Tunnel management endpoints.
@@ -86,12 +91,80 @@ func (s *server) handleForwardPortCheck(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var check manage.ForwardPortCheck
+	var check struct {
+		manage.ForwardPortCheck
+		Name    string `json:"name"`
+		Editing string `json:"editing"`
+	}
 	if err := decodeJSON(w, r, &check); err != nil {
-		http.Error(w, "invalid forwarded ports", http.StatusBadRequest)
+		http.Error(w, "invalid tunnel fields", http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, manage.CheckForwardPorts(check))
+	name := strings.TrimSpace(check.Name)
+	if !tunnelNameTaken(app.ConfigDir, app.ServiceDir, check.Editing) {
+		check.Previous = nil
+	}
+	editing := ""
+	if check.Previous != nil {
+		editing = check.Editing
+	}
+	if check.Ports != "" || check.Proxy != "" || check.TunnelPort != "" || len(check.Auxiliary) != 0 {
+		check.Reserved = routedPortReservations(os.DirFS(app.ConfigDir), os.DirFS(app.ServiceDir), editing)
+	}
+	out := struct {
+		manage.ForwardPortConflicts
+		Name string `json:"name,omitempty"`
+	}{ForwardPortConflicts: manage.CheckForwardPorts(check.ForwardPortCheck)}
+	if name != check.Editing && tunnelNameTaken(app.ConfigDir, app.ServiceDir, name) {
+		out.Name = "This tunnel name is already in use on this server."
+	}
+	writeJSON(w, out)
+}
+
+func tunnelNameTaken(configDir, serviceDir, name string) bool {
+	if !core.ValidName(name) || name == "." || name == ".." {
+		return false
+	}
+	for _, file := range []string{
+		filepath.Join(configDir, name+".toml"),
+		filepath.Join(serviceDir, app.ServiceName(name)),
+		filepath.Join(configDir, "omnitunnel", "inst", name),
+		filepath.Join(configDir, "gost-direct", name),
+	} {
+		if _, err := os.Lstat(file); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// Some OmniTunnel forwards are installed in the firewall and have no socket
+// to probe. Their persistent list reserves the ports across daemon restarts.
+func routedPortReservations(config, services fs.FS, editing string) string {
+	var ports []string
+	for _, tunnel := range routedInventory(config, services) {
+		info := tunnel.info
+		if info.Name == editing || tunnel.unit != omni.ServiceName(info.Name) || info.Role != "iran" || info.Ports == "" {
+			continue
+		}
+		dir := "omnitunnel/inst/" + info.Name + "/"
+		file := "pf.conf"
+		if info.Transport == "omni-reverse-mux" {
+			file = "mux.conf"
+		}
+		data, _ := fs.ReadFile(config, dir+file)
+		for line := range strings.SplitSeq(string(data), "\n") {
+			parts := strings.Split(strings.TrimSpace(line), ":")
+			if file == "mux.conf" {
+				if len(parts) >= 3 && inventoryPort(parts[0]) != "" {
+					ports = append(ports, "tcp:"+parts[0])
+				}
+			} else if len(parts) >= 2 && (parts[0] == "tcp" || parts[0] == "udp") && inventoryPort(parts[1]) != "" {
+				ports = append(ports, parts[0]+":"+parts[1])
+			}
+		}
+	}
+	return strings.Join(ports, ",")
 }
 
 // handleTunnelDefaults returns the advanced settings a preset produces for a
