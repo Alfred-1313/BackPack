@@ -175,7 +175,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "Run sudo backpack -update.")
 			os.Exit(1)
 		}
-		_, err := manage.ApplyUpdate(func(line string) { fmt.Println(line) })
+		err := manage.RunTerminalUpdate(os.Stdout)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "BackPack update failed:", err)
 		}

@@ -233,7 +233,7 @@ func ApplyLocalUpdate(u LocalUpdate, logf func(string)) error {
 	}
 
 	prepareUpdatedServer(what, logf)
-	later, err := restartAndCheckUpdate(snap, tunnels, panelActive, logf)
+	later, err := restartAndCheckUpdate(snap, tunnels, panelActive, updateReporter{log: logf})
 	if err != nil {
 		return fmt.Errorf("%w. %s was left in place", err, u.Path)
 	}

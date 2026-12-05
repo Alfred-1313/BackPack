@@ -416,7 +416,7 @@ func pickTag(body string, beta bool) string {
 
 // downloadAsset fetches the release tar.gz for this architecture into destDir
 // and returns its path. Sources are tried in order.
-func downloadAsset(tag, destDir string, logf func(string)) (string, error) {
+func downloadAsset(tag, destDir string, report updateReporter) (string, error) {
 	asset := app.AssetName()
 	url := releaseAssetURL(tag, asset)
 
@@ -427,7 +427,7 @@ func downloadAsset(tag, destDir string, logf func(string)) (string, error) {
 
 	var lastErr error = fmt.Errorf("no source reachable")
 	for _, s := range sources(3 * time.Minute) {
-		logf("Downloading " + asset + " via " + s.name + "...")
+		report.enter(updateDownload, "Downloading "+asset+" via "+s.name+"...")
 		resp, err := s.client.Get(url)
 		if err != nil {
 			lastErr = err
@@ -443,7 +443,12 @@ func downloadAsset(tag, destDir string, logf func(string)) (string, error) {
 			resp.Body.Close()
 			return "", err
 		}
-		_, err = io.Copy(f, resp.Body)
+		var dst io.Writer = f
+		if report.transfer != nil {
+			meter := updateDownloadMeter{total: resp.ContentLength, transfer: report.transfer}
+			dst = io.MultiWriter(f, &meter)
+		}
+		_, err = io.Copy(dst, resp.Body)
 		resp.Body.Close()
 		f.Close()
 		if err != nil {
@@ -590,8 +595,8 @@ func extractBinaryTo(archive, dest string) error {
 }
 
 // downloadVerifiedUpdate returns the archive after verifying its checksum and signature.
-func downloadVerifiedUpdate(tag, dir string, logf func(string)) (string, error) {
-	archive, err := downloadAsset(tag, dir, logf)
+func downloadVerifiedUpdate(tag, dir string, report updateReporter) (string, error) {
+	archive, err := downloadAsset(tag, dir, report)
 	if err != nil {
 		return "", err
 	}
@@ -605,6 +610,7 @@ func downloadVerifiedUpdate(tag, dir string, logf func(string)) (string, error) 
 	// runs as root. Declining to install is recoverable — the offline install in
 	// the README always works — while installing an archive nobody vouched for
 	// is not.
+	report.enter(updateVerify, "")
 	ctx := context.Background()
 	sums, want, cerr := fetchChecksums(ctx, tag, filepath.Base(archive))
 	if cerr != nil {
@@ -629,12 +635,12 @@ func downloadVerifiedUpdate(tag, dir string, logf func(string)) (string, error) 
 		return "", fmt.Errorf("the downloaded release failed verification: %w", verr)
 	}
 	if releasesAreSigned() {
-		logf("Signature and checksum verified.")
+		report.log("Signature and checksum verified.")
 	} else {
 		// Said plainly rather than left as "verified": a checksum that arrived
 		// beside the thing it describes proves the download is intact, not that
 		// it is the publisher's.
-		logf("Checksum verified (this build pins no release key, so the checksum list itself is unverified).")
+		report.log("Checksum verified (this build pins no release key, so the checksum list itself is unverified).")
 	}
 
 	return archive, nil
@@ -661,14 +667,19 @@ func lockUpdate() (*os.File, error) {
 // ApplyUpdate installs the latest verified release for both the panel and CLI.
 // It reports whether the installed binary changed.
 func ApplyUpdate(logf func(string)) (bool, error) {
+	if logf == nil {
+		logf = func(string) {}
+	}
+	return applyUpdate(updateReporter{log: logf})
+}
+
+func applyUpdate(report updateReporter) (bool, error) {
+	report.enter(updateCheck, "")
 	lock, err := lockUpdate()
 	if err != nil {
 		return false, err
 	}
 	defer lock.Close()
-	if logf == nil {
-		logf = func(string) {}
-	}
 	ctx := context.Background()
 	tag, err := latestTag(ctx)
 	if err != nil {
@@ -683,16 +694,17 @@ func ApplyUpdate(logf func(string)) (bool, error) {
 		return false, err
 	}
 	if !available {
-		logf("Already up to date (" + current + ").")
+		report.log("Already up to date (" + current + ").")
 		return false, nil
 	}
 
+	report.enter(updateDownload, "")
 	work, err := os.MkdirTemp("", "backpack-update-")
 	if err != nil {
 		return false, fmt.Errorf("could not prepare the update download: %w", err)
 	}
 	defer os.RemoveAll(work)
-	archive, err := downloadVerifiedUpdate(tag, work, logf)
+	archive, err := downloadVerifiedUpdate(tag, work, report)
 	if err != nil {
 		return false, err
 	}
@@ -710,27 +722,27 @@ func ApplyUpdate(logf func(string)) (bool, error) {
 		return false, fmt.Errorf("the downloaded binary did not report version %s", tag)
 	}
 
-	logf("Taking a safety snapshot...")
+	report.enter(updateSnapshot, "Taking a safety snapshot...")
 	snap, err := backup.TakeSnapshot("pre-update")
 	if err != nil {
 		return false, fmt.Errorf("could not take a safety snapshot: %w", err)
 	}
-	logf("Snapshot saved: " + filepath.Base(snap.Dir))
+	report.log("Snapshot saved: " + filepath.Base(snap.Dir))
 
 	tunnels := core.RunningTunnels()
 	panelActive := IsActive(app.WebUIService)
-	logf("Installing " + tag + "...")
+	report.enter(updateInstall, "Installing "+tag+"...")
 	if err := os.Rename(binary, app.BinPath); err != nil {
 		return false, err
 	}
 
-	prepareUpdatedServer(tag, logf)
-	later, err := restartAndCheckUpdate(snap, tunnels, panelActive, logf)
+	prepareUpdatedServer(tag, report.log)
+	later, err := restartAndCheckUpdate(snap, tunnels, panelActive, report)
 	if err != nil {
 		return false, err
 	}
-	logf("Update complete ? now running " + tag + ".")
-	restartLast(later, logf)
+	report.enter(updateComplete, "Update complete — now running "+tag+".")
+	restartLast(later, report.log)
 	return true, nil
 }
 
@@ -748,20 +760,20 @@ func prepareUpdatedServer(version string, logf func(string)) {
 	MigrateAfterUpdate(logf)
 }
 
-func restartAndCheckUpdate(snap Snapshot, tunnels []Tunnel, panelActive bool, logf func(string)) ([]string, error) {
-	logf("Restarting services...")
-	ok, failed, later := core.RestartForNewBinary(tunnels, panelActive, logf)
-	logf(fmt.Sprintf("Restarted %d tunnels (%d failed).", ok, len(failed)))
-	logf("Checking health...")
+func restartAndCheckUpdate(snap Snapshot, tunnels []Tunnel, panelActive bool, report updateReporter) ([]string, error) {
+	report.enter(updateRestart, "Restarting services...")
+	ok, failed, later := core.RestartForNewBinary(tunnels, panelActive, report.log)
+	report.log(fmt.Sprintf("Restarted %d tunnels (%d failed).", ok, len(failed)))
+	report.enter(updateHealth, "Checking health...")
 	bad := unhealthyAfterUpdate(tunnels, panelActive, failed, later)
 	if len(bad) == 0 {
-		logf("Health check passed.")
+		report.log("Health check passed.")
 		return later, nil
 	}
 
-	logf("Health check failed for: " + strings.Join(bad, ", "))
-	logf("Rolling back to the previous version...")
-	if err := backup.RestoreUpdateSnapshot(snap, tunnels, panelActive, logf); err != nil {
+	report.log("Health check failed for: " + strings.Join(bad, ", "))
+	report.enter(updateRollback, "Rolling back to the previous version...")
+	if err := backup.RestoreUpdateSnapshot(snap, tunnels, panelActive, report.log); err != nil {
 		return nil, fmt.Errorf("update failed health check (%s); rollback failed: %w (snapshot %s)",
 			strings.Join(bad, ", "), err, snap.Dir)
 	}
@@ -769,7 +781,8 @@ func restartAndCheckUpdate(snap Snapshot, tunnels []Tunnel, panelActive bool, lo
 		return nil, fmt.Errorf("restored %s but these services did not recover: %s",
 			snap.Meta.Version, strings.Join(failed, ", "))
 	}
-	return nil, fmt.Errorf("update failed health check (%s) ? rolled back to %s",
+	report.enter(updateRestored, "")
+	return nil, fmt.Errorf("update failed health check (%s) — rolled back to %s",
 		strings.Join(bad, ", "), snap.Meta.Version)
 }
 
