@@ -14,9 +14,6 @@
     display:flex;flex-direction:column;min-height:344px;
     box-shadow:var(--glass-lift);
     transition:border-color .3s var(--spring),transform .12s ease-out}
-.grid3 .c7-routed{min-height:0;align-self:start}
-.c7-routed .foot{border-top:1px solid var(--ln)}
-.c7-routed .lines:empty{display:none}
 .c7:has(.card-more.on){overflow:visible;z-index:8}
 .c7:hover{border-color:var(--ln2)}
 .c7.warn{border-color:color-mix(in srgb,var(--wr) 34%,transparent)}

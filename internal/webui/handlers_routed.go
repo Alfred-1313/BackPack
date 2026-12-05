@@ -3,6 +3,7 @@ package webui
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -131,4 +132,53 @@ func (s *server) handleRoutedMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, info)
+}
+
+func (s *server) handleRoutedRebuild(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	id := r.URL.Query().Get("name")
+	var request struct {
+		Name, Revision string
+		Form           json.RawMessage
+	}
+	if r.Method == http.MethodPost {
+		if err := decodeJSON(w, r, &request); err != nil {
+			http.Error(w, "invalid GRE settings", http.StatusBadRequest)
+			return
+		}
+		id = request.Name
+	} else if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	tunnel, ok := configuredRoutedTunnel(id)
+	if !ok || tunnel.info.Transport != "omni-gre" || tunnel.info.Role != "iran" {
+		http.Error(w, "edit this tunnel from its engine settings", http.StatusBadRequest)
+		return
+	}
+	if r.Method == http.MethodGet {
+		info, err := manage.ReadOmniGRE(tunnel.info.Name)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, info)
+		return
+	}
+	var form manage.RoutedPeerForm
+	if json.Unmarshal(request.Form, &form) != nil {
+		http.Error(w, "invalid GRE settings", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 65*time.Second)
+	defer cancel()
+	setup, err := manage.SaveOmniGRE(ctx, tunnel.info.Name, request.Revision, form)
+	if s.tunnelCache != nil {
+		s.tunnelCache.Forget()
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, rebuildResponse{Saved: true, Setup: &setup})
 }

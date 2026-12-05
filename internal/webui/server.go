@@ -200,6 +200,7 @@ func (s *sessionStore) clear() {
 type server struct {
 	mtProxyTraffic mtProxyTraffic
 	tunnelCache    *core.TTLCache[[]TunnelInfo]
+	tunnelList     tunnelList
 	authMu         sync.Mutex
 	sessions       *sessionStore
 
@@ -463,6 +464,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/routed/peer-setup", s.requireAdmin(s.handleRoutedPeerSetup))
 	mux.HandleFunc("/api/routed/action", s.requireAdmin(s.handleRoutedAction))
 	mux.HandleFunc("/api/routed/move", s.requireAdmin(s.handleRoutedMove))
+	mux.HandleFunc("/api/routed/rebuild", s.requireAdmin(s.handleRoutedRebuild))
+	mux.HandleFunc("/api/routed/quota", s.requireAdmin(s.handleRoutedQuota))
 	mux.HandleFunc("/api/tunnel/settings", s.requireAuth(s.handleTunnelSettings))
 	// Managed servers: the fleet and the login each one is reached with. See
 	// handlers_nodes.go.
@@ -811,15 +814,15 @@ func (s *server) handleStats(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleTunnels(w http.ResponseWriter, r *http.Request) {
 	read := func() []TunnelInfo {
-		rows := gatherTunnels(s.nodes.Runner())
+		var run node.Runner
+		if s.nodes != nil {
+			run = s.nodes.Runner()
+		}
+		rows := gatherTunnels(run)
 		s.mtProxyTraffic.fill(rows)
 		return appendRoutedTunnels(rows, readRoutedInventory(), manage.Systemctl, serviceSince)
 	}
-	if s.tunnelCache != nil {
-		writeJSON(w, s.tunnelCache.Get("", read))
-		return
-	}
-	writeJSON(w, read())
+	writeJSON(w, s.tunnelList.poll(discoverTunnelCards(), read))
 }
 
 func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {

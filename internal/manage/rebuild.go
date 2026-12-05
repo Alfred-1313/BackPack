@@ -79,6 +79,7 @@ type DirectRebuild struct {
 
 // RebuildInfo supplies the common fields of the existing tunnel to Add Tunnel.
 type RebuildInfo struct {
+	OmniGRE         *RoutedPeerForm     `json:"omniGRE,omitempty"`
 	Name            string              `json:"name"`
 	Revision        string              `json:"revision"`
 	Direction       string              `json:"direction"`

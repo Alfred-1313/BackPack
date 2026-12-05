@@ -154,8 +154,8 @@ export const tunnelSuggest = () => get('/api/tunnel/suggest?what=port');
 export const forwardPortCheck = (body, signal) => post('/api/tunnel/forward-ports/check', body, signal);
 
 /* ---- CLI: 1 Setup Iran / 2 Setup Kharej ---------------------------------- */
-export const tunnelRebuildInfo = name => get('/api/tunnel/rebuild?name=' + encodeURIComponent(name));
-export const tunnelRebuild = payload => post('/api/tunnel/rebuild', payload);
+export const tunnelRebuildInfo = name => get((name.startsWith('routed:') ? '/api/routed/rebuild' : '/api/tunnel/rebuild') + '?name=' + encodeURIComponent(name));
+export const tunnelRebuild = payload => post(payload.name.startsWith('routed:') ? '/api/routed/rebuild' : '/api/tunnel/rebuild', payload);
 export const tunnelCreate = payload => post('/api/tunnel/create', payload);
 export const directOptions  = () => get('/api/direct/options');
 /* What a direct tunnel on this side should start out as: a subnet nothing here
@@ -354,11 +354,12 @@ export const matrixInvite = name => post('/api/matrix', { action: 'invite', name
 export const matrixEdit = edit => post('/api/matrix', { action: 'edit', edit });
 
 /* ---- A tunnel's traffic limit: bytes in all, 0 for none ------------------ */
-export const tunnelQuota = name => get('/api/tunnel/quota?name=' + encodeURIComponent(name));
+const quotaEndpoint = name => name.startsWith('routed:') ? '/api/routed/quota' : '/api/tunnel/quota';
+export const tunnelQuota = name => get(quotaEndpoint(name) + '?name=' + encodeURIComponent(name));
 export const setTunnelQuota = (name, limit) =>
-  post('/api/tunnel/quota', new URLSearchParams({ name, limit: String(Math.max(0, Math.round(limit))) }));
+  post(quotaEndpoint(name), new URLSearchParams({ name, limit: String(Math.max(0, Math.round(limit))) }));
 /* Sets what the tunnel has used back to zero (#106). It restarts the tunnel. */
-export const resetTunnelUsage = name => post('/api/tunnel/quota', new URLSearchParams({ name, reset: '1' }));
+export const resetTunnelUsage = name => post(quotaEndpoint(name), new URLSearchParams({ name, reset: '1' }));
 
 /* ---- CLI: 4 Backup & Restore — the archives kept on this server ---------- */
 export const backups = () => get('/api/backups');

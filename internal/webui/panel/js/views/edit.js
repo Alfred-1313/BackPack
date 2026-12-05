@@ -731,7 +731,7 @@ function readDirect(root) {
 
 export async function editView(ctx) {
   const name = ctx.params.name;
-  if (!ctx.query.has('settings')) return addView(ctx, name);
+  if (!ctx.query.has('settings') || name.startsWith('routed:')) return addView(ctx, name);
   /* A deep link arrives before the first poll, so the tunnel may not be in the
      store yet; without this the header falls back to the preview's own text. */
   let t = store.tunnel(name);

@@ -39,6 +39,7 @@ const REGION_W = 62;      // % of the card the chart region takes
 /* Which view each card is in. Kept out here because a card is rebuilt whenever
    its data changes, and a toggle that reset itself every few seconds would be
    a toggle nobody could use. */
+const tunnelKey = t => t.routedID || t.name;
 const cardView = new Map();   // name -> 'curve' | 'bars'
 
 /* Which window each card draws, kept out here for the same reason: a card is
@@ -103,21 +104,23 @@ const fmtOf = name => (periodOf(name).unit === 'total' ? bytes : speed);
    falls back to the live samples rather than blanking the chart, because an
    empty card says less than a short one. */
 function seriesOf(t) {
-  const p = periodOf(t.name);
+  const p = periodOf(tunnelKey(t));
   if (p.key !== 'live') {
-    const got = histCache.get(t.name + '|' + p.key);
+    const got = histCache.get(tunnelKey(t) + '|' + p.key);
     if (got && got.points.length >= 2) return got.points;
   }
-  return (t.rates || []).slice(-24).map(r => ({ t: r.t, v: (r.in || 0) + (r.out || 0) }));
+  return (Array.isArray(t.rates) ? t.rates : []).slice(-24)
+    .filter(r => r && Number.isFinite(r.t) && Number.isFinite(r.in || 0) && Number.isFinite(r.out || 0))
+    .map(r => ({ t: r.t, v: (r.in || 0) + (r.out || 0) }));
 }
 
 /* Whether what is on screen is the window that was asked for. The footer says
    so when it is not, so a card showing twelve minutes under a heading that
    says thirty days is never left to be read as thirty days. */
 function periodReady(t) {
-  const p = periodOf(t.name);
+  const p = periodOf(tunnelKey(t));
   if (p.key === 'live') return true;
-  const got = histCache.get(t.name + '|' + p.key);
+  const got = histCache.get(tunnelKey(t) + '|' + p.key);
   return !!(got && got.points.length >= 2);
 }
 
@@ -151,7 +154,7 @@ function field(t, idx) {
   const series = seriesOf(t);
   if (series.length < 2) return '';
   const id = 'L' + idx;
-  const view = cardView.get(t.name) || 'curve';
+  const view = cardView.get(tunnelKey(t)) || 'curve';
   return `<div class="mfield" style="width:${REGION_W}%">
     <div class="mgrid"></div>
     <div class="mwash"></div>
@@ -224,13 +227,13 @@ function card(t, idx) {
 
   const series = seriesOf(t);
   const st = statsOf(series.map(p => p.v));
-  const view = cardView.get(t.name) || 'curve';
-  const per = periodOf(t.name);
-  const fmt = fmtOf(t.name);
+  const view = cardView.get(tunnelKey(t)) || 'curve';
+  const per = periodOf(tunnelKey(t));
+  const fmt = fmtOf(tunnelKey(t));
 
-  return `<div class="c7 ${t.routedID ? 'c7-routed' : ''} ${off ? 'off' : ''} st-${up ? 'online' : esc(t.state || 'unknown')}" data-name="${esc(t.routedID || t.name)}">
+  return `<div class="c7 ${off ? 'off' : ''} st-${up ? 'online' : esc(t.state || 'unknown')}" data-name="${esc(t.routedID || t.name)}">
 <div class="inner">
-${t.routedID ? '' : field(t, idx)}
+${field(t, idx)}
   <div class="hd">
     <div class="fl">${flag(t.peerCountry) || flag(t.country) || '·'}</div>
     <div class="id">
@@ -270,9 +273,8 @@ ${t.routedID ? '' : field(t, idx)}
   <!-- The headline is the ping: the one figure that says how this tunnel is
        behaving right now. What it has carried is a total, and a total is a
        fact about the past — it goes under, at the size of one. -->
-  ${t.routedID ? `<div class="hcap">${t.uptime ? `up ${esc(t.uptime)}` : ''}</div>` : `
   <div class="headline${hasPing ? '' : ' none'}">${hasPing ? t.ping : '—'}<em>${hasPing ? 'ms' : 'no ping'}</em></div>
-  <div class="hcap">${esc(trafficCaption(t))}</div>`}
+  <div class="hcap">${esc(trafficCaption(t))}</div>
 
   <div class="lines">
     ${t.routedID ? [
@@ -287,7 +289,7 @@ ${t.routedID ? '' : field(t, idx)}
 
 <!-- The bottom band: flush with the card's edge, opaque, and the chart above
      stops where it starts. -->
-${t.routedID ? '' : `<div class="mfoot">
+<div class="mfoot">
   <span class="relaymark">${t.botRelay ? `<span class="relay" title="Bot Relay">${RELAY_SVG}</span>` : ''}</span>
   ${t.quotaSettable ? quotaMeter(t) : `<span class="sp2"></span>
   ${st ? `<span class="mstats">
@@ -297,15 +299,15 @@ ${t.routedID ? '' : `<div class="mfoot">
     </span>` : ''}`}
 </div>
 
-<div class="mtp-usages">${proxyMeters(t.mtproxyUsage)}</div>`}
+<div class="mtp-usages">${proxyMeters(t.mtproxyUsage)}</div>
 
 <div class="foot">
-  ${!t.routedID || t.hasInterfaceTraffic ? `<span class="tot">${trafficBreakdown(t)}</span>` : ''}
+  <span class="tot">${trafficBreakdown(t)}</span>
   <span class="sp2"></span>
-  ${t.routedID ? '' : `<button class="btn" data-act="edit" title="Edit" aria-label="Edit tunnel">${BTN.edit}</button>`}
+  ${!t.routedID || t.canRoutedEdit ? `<button class="btn" data-act="edit" title="Edit" aria-label="Edit tunnel">${BTN.edit}</button>` : ''}
   <button class="btn" data-act="logs" title="Logs">${BTN.logs}</button>
   ${t.routedID && t.canRoutedSetup ? `<button class="btn" data-act="share" title="Setup link" aria-label="Setup link">${svg('link')}</button>` : ''}
-  ${t.routedID ? '' : `<button class="btn" data-act="detail" title="Metrics">${BTN.chart}</button>`}
+  <button class="btn" data-act="detail" title="Metrics">${BTN.chart}</button>
   <button class="btn" data-act="more" title="Tunnel actions" aria-label="Tunnel actions" aria-haspopup="true">${BTN.more}</button>
 </div>
 
@@ -357,7 +359,7 @@ function updateSpark(el, t, idx) {
   const id = svg.querySelector('linearGradient')?.id || ('L' + idx);
   const defs = svg.querySelector('defs');
   svg.innerHTML = (defs ? defs.outerHTML : '') +
-    chartSVG(series, cardView.get(t.name) || 'curve', id);
+    chartSVG(series, cardView.get(tunnelKey(t)) || 'curve', id);
   paintTrend(el, t);
 }
 
@@ -373,7 +375,7 @@ function paintTrend(el, t) {
   el.classList.add('st-' + (serviceDown(t) ? 'offline' : isUp(t) ? 'online' : (t.state || 'unknown')));
   const st = statsOf(seriesOf(t).map(p => p.v));
   if (!st) return;
-  const fmt = fmtOf(t.name);
+  const fmt = fmtOf(tunnelKey(t));
   const cells = el.querySelectorAll('.mstats b');
   [st.peak, st.low, st.avg].forEach((v, i) => { if (cells[i]) cells[i].textContent = fmt(v); });
 
@@ -384,11 +386,11 @@ function paintTrend(el, t) {
   if (tr) {
     const flat = Math.abs(st.pct) < NEUTRAL_PCT;
     tr.innerHTML = (flat ? TREND.flat : st.net >= 0 ? TREND.up : TREND.down) +
-                   trendText(st, periodOf(t.name).unit);
+                   trendText(st, periodOf(tunnelKey(t)).unit);
   }
   const lbl = el.querySelector('[data-per-open]');
   if (lbl) {
-    const p = periodOf(t.name);
+    const p = periodOf(tunnelKey(t));
     lbl.innerHTML = esc(p.label) + (periodReady(t) ? '' : ' ·') + CHEV;
   }
 }
@@ -412,7 +414,7 @@ function quotaMeter(t) {
 }
 
 function proxyMeters(usage = []) {
-  return usage.map(proxy => `<div class="mfoot mtp-usage">
+  return (Array.isArray(usage) ? usage : []).filter(proxy => proxy && typeof proxy === 'object').map(proxy => `<div class="mfoot mtp-usage">
     <span class="mtp-label" title="${esc(proxy.label)}">${esc(proxy.label)}</span>
     ${trafficMeter(proxy.used, proxy.limit, proxy.hit, proxy.mode)}
   </div>`).join('');
@@ -443,14 +445,6 @@ function trafficBreakdown(t) {
 
 function paintReading(el, t) {
   const hasPing = t.ping !== undefined && t.ping >= 0;
-  if (t.routedID) {
-    const uptime = el.querySelector('.hcap');
-    uptime.textContent = t.uptime ? 'up ' + t.uptime : '';
-    uptime.hidden = !t.uptime;
-    const total = el.querySelector('.tot');
-    if (total) total.innerHTML = trafficBreakdown(t);
-    return;
-  }
   const ping = el.querySelector('.headline');
   ping.classList.toggle('none', !hasPing);
   ping.firstChild.nodeValue = hasPing ? String(t.ping) : '—';
@@ -466,7 +460,7 @@ function cardSig(t) {
   return JSON.stringify([
     t.state, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.addr, t.peerIP, t.ports,
     t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort,
-    t.preset, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.interface, t.canRoutedSetup, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
+    t.preset, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.interface, t.canRoutedSetup, t.canRoutedEdit, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
   ]);
 }
 

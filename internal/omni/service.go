@@ -61,6 +61,11 @@ var interfaceName = regexp.MustCompile(`^bpo[A-Za-z0-9_-]{1,12}$`)
 // unit. Interface settings take effect on the live link and are reapplied
 // by systemd when the manager brings the link up again.
 func ConfigureService(ctx context.Context, name string, options SetupOptions) error {
+	return SaveServiceOptions(ctx, name, options, true)
+}
+
+// SaveServiceOptions also saves settings for a deliberately stopped tunnel.
+func SaveServiceOptions(ctx context.Context, name string, options SetupOptions, apply bool) error {
 	if options.Queue == 0 && options.MTU == 0 && options.RestartSeconds == 0 {
 		return nil
 	}
@@ -120,7 +125,7 @@ func ConfigureService(ctx context.Context, name string, options SetupOptions) er
 	if err := exec.CommandContext(ctx, "systemctl", "daemon-reload").Run(); err != nil {
 		return err
 	}
-	if ip != "" {
+	if ip != "" && apply {
 		out, err := exec.CommandContext(ctx, ip, linkArgs...).CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("apply OmniTunnel interface settings: %s: %w", strings.TrimSpace(string(out)), err)

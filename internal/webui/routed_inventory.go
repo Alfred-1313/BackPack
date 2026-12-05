@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/omni"
 )
@@ -109,6 +110,29 @@ func omniTunnelInfo(info TunnelInfo, body []byte, config fs.FS, dir string) (Tun
 		}
 		_, tokenErr := fs.Stat(config, path.Join(dir, "setup-token"))
 		info.CanRoutedSetup = info.Role == "iran" && (mode != "hysteria" && mode != "reverse-mux" || tokenErr == nil)
+		info.CanRoutedEdit = mode == "gre" && info.Role == "iran"
+		if mode == "gre" {
+			body, _ := fs.ReadFile(config, path.Join(dir, "panel-settings.json"))
+			var saved struct{ Preset string }
+			_ = json.Unmarshal(body, &saved)
+			info.Preset = saved.Preset
+			if info.Preset == "" {
+				options := omni.ReadSetupOptions(info.Name)
+				queue := options.Queue
+				if queue == 0 {
+					queue = 1000
+				}
+				for preset, value := range map[string]int{"balance": 256, "turbo": 1000, "aggressive": 4096} {
+					if queue == value {
+						info.Preset = preset
+						break
+					}
+				}
+			}
+			if info.Preset != "" {
+				info.Preset = strings.ToUpper(info.Preset[:1]) + info.Preset[1:]
+			}
+		}
 		return info, true
 	}
 	return info, false
@@ -236,8 +260,9 @@ func appendRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(..
 		default:
 			info.State = "unknown"
 		}
-		if info.State == "running" && info.Interface != "" {
-			info.InBytes, info.OutBytes, info.HasInterfaceTraffic = routedInterfaceTraffic(os.DirFS("/sys/class/net"), info.Interface)
+		if info.Interface != "" {
+			body, _ := fs.ReadFile(os.DirFS(app.ConfigDir), "omnitunnel/inst/"+info.Name+"/instance.conf")
+			fillRoutedMetrics(&info, routedValues(string(body)))
 		}
 		if info.PeerIP != "" {
 			locate(&info, info.PeerIP)

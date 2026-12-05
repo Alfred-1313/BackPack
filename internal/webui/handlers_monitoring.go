@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/backpack/backpack/internal/alerthist"
@@ -307,6 +308,21 @@ func (s *server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	f := tunhist.Load()
 	h := f.Tunnels[name]
+	if strings.HasPrefix(name, "routed:") {
+		tunnel, ok := configuredRoutedTunnel(name)
+		if !ok || tunnel.info.Interface == "" {
+			http.Error(w, "no history for this tunnel", http.StatusNotFound)
+			return
+		}
+		routedMetricsMu.Lock()
+		state, err := loadRoutedCounters(routedMetricsDir(tunnel.info))
+		routedMetricsMu.Unlock()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		h = &state.History
+	}
 	if h == nil || len(h.Recent) < 2 {
 		writeJSON(w, map[string]any{"collecting": true})
 		return

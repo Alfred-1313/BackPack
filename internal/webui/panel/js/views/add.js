@@ -604,8 +604,7 @@ export function addView(ctx, replaceName = '') {
       /* What /api/direct/options said: the presets with what each sets in the PCK
          engine, and the lists its fine-tune menus offer. */
       let directOpts = null;
-      const directCarriers = () => (directOpts?.carriers || []).filter(
-        item => item.value !== 'gre' || replacement?.transport === 'gre');
+      const directCarriers = () => directOpts?.carriers || [];
       async function paintCarriers() {
         const grid = directChoices.querySelector('.trgrid');
         try { directOpts = await api.directOptions(); } catch (e) { return; }
@@ -2613,6 +2612,15 @@ export function addView(ctx, replaceName = '') {
             (b.dataset.pre || b.querySelector('.key2')?.textContent) === preset)?.click();
         }
         if (replacement.tuning) restoreTuning(replacement.tuning);
+        if (replacement.omniGRE) {
+          omniGreKey.value = replacement.omniGRE.greKey;
+          omniLocal.value = replacement.omniGRE.localIp;
+          omniPeer.value = replacement.omniGRE.peerIp;
+          directPeer.value = replacement.omniGRE.peerAddr;
+          restoreWizardFields({routedAcceptUdp: !!replacement.acceptUdp});
+          for (const field of [direction.select, family.select, transport.select]) field.disabled = true;
+          settings.hidden = true;
+        }
         if (replacement.direct) restoreDirectSettings(replacement.direct);
         if (replacement.reverse) {
           restoreWizardFields(replacement.reverse);
@@ -2910,7 +2918,7 @@ export function addView(ctx, replaceName = '') {
           if (form.ports !== (replacement.ports || []).join(', ')) changes.ports = form.ports;
           return saveHelperOptions(form.name, changes);
         }
-        const result = await api.tunnelRebuild({ name: replacement.name, revision: replacement.revision, kind, form });
+        const result = await api.tunnelRebuild({ name: replaceName || replacement.name, revision: replacement.revision, kind, form });
         return { r: result.setup?.pending ? result.setup : result, name: form.name, savedInPlace: result.saved };
       }
 

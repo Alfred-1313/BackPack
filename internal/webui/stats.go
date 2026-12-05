@@ -28,6 +28,7 @@ type TunnelInfo struct {
 	Interface           string `json:"interface,omitempty"`
 	HasInterfaceTraffic bool   `json:"hasInterfaceTraffic,omitempty"`
 	CanRoutedSetup      bool   `json:"canRoutedSetup,omitempty"`
+	CanRoutedEdit       bool   `json:"canRoutedEdit,omitempty"`
 
 	// Transport is the raw value the rest of the panel keys off — "tcp",
 	// "l3/pck", "direct/wss". Kept exactly as it was, because the edit form and
@@ -504,6 +505,7 @@ func sampleRates(list func() []manage.Tunnel, read func(name string) (metrics.Sn
 func runRateSampler(stop <-chan struct{}) {
 	read := func(name string) (metrics.Snapshot, error) { return metrics.Read(app.ConfigDir, name) }
 	sampleRates(manage.List, read)
+	sampleRoutedRates()
 	t := time.NewTicker(rateSampleEvery)
 	defer t.Stop()
 	for {
@@ -512,6 +514,7 @@ func runRateSampler(stop <-chan struct{}) {
 			return
 		case <-t.C:
 			sampleRates(manage.List, read)
+			sampleRoutedRates()
 		}
 	}
 }
