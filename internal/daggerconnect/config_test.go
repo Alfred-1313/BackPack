@@ -108,6 +108,9 @@ func TestDaggerOfficialConfigShapes(t *testing.T) {
 						t.Fatal("gaming is a Quantum profile")
 					}
 				case "tun":
+					if body.TUN["name"] != TUNInterface("test-dagger") {
+						t.Fatal("the configured TUN name must match the device cleanup owns")
+					}
 					inner, outer := form.IranTunnelIP, form.IranIP
 					if role == "client" {
 						inner, outer = form.KharejTunnelIP, form.KharejIP

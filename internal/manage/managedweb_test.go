@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,7 +22,44 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/xraycore"
 )
+
+func TestRealityPanelUsesTheUpdatedManagedXrayWithoutThePinnedBinary(t *testing.T) {
+	if os.Getenv("BACKPACK_ISOLATED_VM") != "1" {
+		t.Skip("uses an isolated host helper directory")
+	}
+	fakeHTTPSHelpers(t)
+	managed := xraycore.DefaultPath()
+	active := filepath.Join(filepath.Dir(filepath.Dir(managed)), "current-"+runtime.GOARCH)
+	if _, err := os.Lstat(managed); !os.IsNotExist(err) {
+		t.Fatal("fixture must start without the old pinned executable")
+	}
+	if err := os.MkdirAll(filepath.Dir(active), 0755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(active, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("#!/bin/sh\nexit 0\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Remove(active) })
+	panelRealityBinary = func() string { return managed }
+	n := NewTunnel{Role: "server", Transport: "reality", Name: "reality-updated-helper", TunnelPort: freeHTTPSPort(t),
+		Token: "fixture-authenticated-tunnel-token-0123456789", Ports: freeHTTPSPort(t), Host: "203.0.113.7"}
+	s, err := specFromNew(n)
+	if err != nil {
+		t.Fatalf("an installed updated Xray must be accepted: %v", err)
+	}
+	if s.XrayServer.Binary != managed {
+		t.Fatal("keep the managed path in the config so future core selections still apply")
+	}
+}
 
 // fakeHTTPSHelpers stands in for the installed helpers and the certificate
 // writer, so the panel's HTTPS path runs without an install or /etc/backpack.

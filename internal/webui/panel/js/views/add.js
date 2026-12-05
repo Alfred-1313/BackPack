@@ -293,9 +293,11 @@ export function addView(ctx, replaceName = '') {
       const wwIranWorkers = waterWallField('waterWallIranWorkers', 'Iran workers', 0, 64);
       const wwPeerWorkers = waterWallField('waterWallPeerWorkers', 'Kharej workers', 0, 64);
       wwIranWorkers.input.placeholder = wwPeerWorkers.input.placeholder = '0 (automatic)';
-      const waterWallProtocol = el('input', { id: 'waterWallProtocol', type: 'number', min: 1, max: 254, value: 17 });
+      const waterWallDefaultProtocol = Number(opts.waterwallProtocolDefault) || 136;
+      const waterWallProtocol = el('input', { id: 'waterWallProtocol', type: 'number', min: 1, max: 254, value: waterWallDefaultProtocol });
       const waterWallProtocolRow = el('div', { class: 'f3' },
         el('label', { for: waterWallProtocol.id, text: 'Outer IP protocol number' }), waterWallProtocol,
+        el('div', { class: 'hint', text: `Default: ${waterWallDefaultProtocol}. Legacy protocol 17 requires the network to preserve DSCP markings.` }),
         el('div', { class: 'hint' }, [
           el('a', { href: 'https://en.wikipedia.org/wiki/List_of_IP_protocol_numbers', target: '_blank',
             rel: 'noopener noreferrer', text: 'List of IP protocol numbers' }),
@@ -2103,8 +2105,9 @@ export function addView(ctx, replaceName = '') {
           license.type = reveal ? 'text' : 'password';
           show.textContent = reveal ? 'Hide' : 'Show';
         });
-        add('iranTunnelIP', 'Iran TUN address', ['tun'], { placeholder: '10.201.8.1' });
-        add('kharejTunnelIP', 'Kharej TUN address', ['tun'], { placeholder: '10.201.8.2' });
+        add('iranTunnelIP', 'Iran TUN address', ['tun'], { placeholder: 'Automatic' },
+          'Leave both TUN addresses blank to allocate a private pair and share it with Kharej.');
+        add('kharejTunnelIP', 'Kharej TUN address', ['tun'], { placeholder: 'Automatic' });
         const profile = add('tunProfile', 'TUN encapsulation', ['tun'], {
           choices: ['tcp', 'udp', 'icmp', 'gre', 'ipip', 'bip'].map(name => [name, name.toUpperCase()]),
         });
@@ -2505,7 +2508,7 @@ export function addView(ctx, replaceName = '') {
         restoreWizardFields({...direct, routedAcceptUdp: direct.acceptUdp});
         if (easyTierSelected()) easyTierProtocol.value = direct.easytierProtocol || 'tcp';
         if (waterWallSelected()) {
-          waterWallProtocol.value = direct.waterwallProtocol || 17;
+          waterWallProtocol.value = direct.waterwallProtocol || waterWallDefaultProtocol;
           waterWallIranIP.value = direct.localIp;
           waterWallPeerIP.value = direct.peerIp;
           wwIranWorkers.input.value = direct.waterwallWorkers ?? '';

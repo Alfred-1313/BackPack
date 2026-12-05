@@ -2,6 +2,19 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.16
+
+- **WaterWall** uses its current core's default outer protocol 136 in Add Tunnel
+  and Connection Test. Legacy protocol 17 remains selectable, with its DSCP
+  requirement explained; it can fail on routes that rewrite those markings.
+- **Dagger TUN setup** allocates an address pair when both fields are empty and
+  shares the chosen addresses with Kharej. Explicit address pairs are preserved.
+- **Dagger TUN cleanup** removes an owned persistent interface after stopping or
+  deleting its tunnel, preventing stale peer routes from breaking later setups.
+  Cleanup checks the generated device name, TUN type and configured local IP.
+- **REALITY setup** recognizes the selected Xray release on a fresh installation
+  even when the old pinned executable has never been installed.
+
 ## v2.0.15
 
 - **Tunnel card endpoints** show the configured tunnel interface for native

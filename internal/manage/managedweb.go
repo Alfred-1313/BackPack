@@ -136,7 +136,7 @@ func managedFromPanel(s *TunnelSpec, f managedForm, probe realitySetupProbe) err
 		x.Certificate, x.Key = cert, key
 	case "reality":
 		binary := panelRealityBinary()
-		if !executable(binary) {
+		if !executable(xraycore.Resolve(binary)) {
 			return helperMissing("xray", binary)
 		}
 		target, sni, err := realityCoverFor(f.cover, binary, probe)

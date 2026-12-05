@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -220,6 +221,15 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		}
 	}()
 	cmd.Stdout, cmd.Stderr = wr, wr
+	if c.Flavor == "tun" {
+		if _, err := net.InterfaceByName(TUNInterface(name)); err != nil {
+			defer func() {
+				if err := CleanupTUN(name, c); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+				}
+			}()
+		}
+	}
 	err = cmd.Run()
 	_ = wr.Close()
 	<-done

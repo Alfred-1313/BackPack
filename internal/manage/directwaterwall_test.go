@@ -38,16 +38,21 @@ func TestWaterWallSetupLinkMirrorsThePacketTunnel(t *testing.T) {
 	}
 }
 
-func TestWaterWallConnectionTestUsesProtocol17(t *testing.T) {
+func TestWaterWallConnectionTestMatchesPermanentSetup(t *testing.T) {
 	iran := &ConnTestIran{}
 	c := &connTestCase{tr: l3.CarrierWaterWall, kind: "direct", name: "ct-waterwall-fixture"}
 	if err := iran.startPortlessCase(c, 99, c.tr, "192.0.2.1", "turbo"); err != nil {
 		t.Fatal(err)
 	}
 	peer := MirrorForPeer(c.link)
-	if c.l3.WaterWallProtocol != waterwall.TestProtocol || peer.WaterWallProtocol != waterwall.TestProtocol ||
+	permanent, err := (NewDirectTunnel{Carrier: l3.CarrierWaterWall, Name: "ww-default", Side: "iran",
+		GRELocal: "192.0.2.1", PeerAddr: "192.0.2.2", LocalIP: "10.213.251.1/30", PeerIP: "10.213.251.2"}).spec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.l3.WaterWallProtocol != permanent.WaterWallProtocol || peer.WaterWallProtocol != waterwall.DefaultProtocol ||
 		peer.ServerAddr != "192.0.2.1" {
-		t.Fatal("both Connection Test endpoints must use the same IP protocol 17")
+		t.Fatal("Connection Test and permanent setup must use the same default outer IP protocol")
 	}
 }
 
