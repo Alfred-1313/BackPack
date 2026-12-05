@@ -24,6 +24,8 @@ type TunnelInfo struct {
 	Name string `json:"name"`
 	Role string `json:"role"`
 
+	RoutedID string `json:"routedID,omitempty"`
+
 	// Transport is the raw value the rest of the panel keys off — "tcp",
 	// "l3/pck", "direct/wss". Kept exactly as it was, because the edit form and
 	// several capability checks compare against it.

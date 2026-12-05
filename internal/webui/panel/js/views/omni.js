@@ -1,6 +1,7 @@
 import { omniOptions, omniRun } from '../api.js';
 import { copyText, flashCopied } from '../lib/dom.js';
 import { openScreen } from '../ui/screen.js';
+import { loadTunnels } from '../store.js';
 
 const actions = [
   ['list','List tunnels'], ['setup','Create tunnel on Iran','transport','name','local','peer'],
@@ -13,7 +14,7 @@ const actions = [
 const labels = {transport:'Transport',name:'Tunnel name',local:'Iran IPv4',peer:'Kharej IPv4',token:'Setup token',
   protocol:'Protocol',mapping:'Public port or public:target',port:'Public port',host:'Target host on Kharej',target:'Target port'};
 
-export function omniView() {
+export function omniView(ctx) {
   return openScreen('omni', { bind: async root => {
     const form = root.querySelector('form'), action = form.elements.action;
     const fields = root.querySelector('[data-fields]'), result = root.querySelector('pre');
@@ -21,6 +22,7 @@ export function omniView() {
     let transports = [], token = '';
     try { transports = await omniOptions(); } catch (e) { result.textContent = e.message; submit.disabled = true; return; }
     for (const [value,title] of actions) action.add(new Option(title,value));
+    const name = ctx.query.get('name');
     function render() {
       const [,title,...keys] = actions[action.selectedIndex];
       fields.replaceChildren(); result.textContent = ''; copy.hidden = true; token = ''; submit.textContent = title;
@@ -30,9 +32,11 @@ export function omniView() {
         const input = document.createElement(opts ? 'select' : key === 'token' ? 'textarea' : 'input');
         if (opts) for (const o of opts) input.add(new Option(o.label,o.value));
         input.name = key; input.required = true; input.autocomplete = 'off';
+        if (key === 'name' && name) input.value = name;
         label.append(input); fields.append(label);
       }
     }
+    if (name) action.value = 'status';
     action.onchange = render; render();
     copy.onclick = async () => flashCopied(copy, await copyText(token));
     form.onsubmit = async e => {
@@ -50,6 +54,7 @@ export function omniView() {
         result.textContent = text || (command === 'list' ? 'No routed tunnels on this server.' : 'Done');
         token = text.split(/\r?\n/).map(s => s.trim()).find(s => /^[A-Za-z0-9+/]{16,}={0,2}$/.test(s)) || '';
         copy.hidden = !token;
+        if (!['list','status'].includes(command)) void loadTunnels();
       } catch (err) { result.textContent = err.message; }
       finally { action.disabled = submit.disabled = false; }
     };

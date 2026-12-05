@@ -133,7 +133,7 @@ export async function logsView(ctx) {
       const fl = root.querySelector('.dh .fl');
       if (fl) fl.textContent = flag(t?.peerCountry) || flag(t?.country) || '·';
       const ttl = root.querySelector('.dh .ttl > div');
-      if (ttl) ttl.textContent = name;
+      if (ttl) ttl.textContent = t?.name || name;
       const sub = root.querySelector('.dh .ttl small');
       if (sub && t) sub.textContent =
         [t.peerLocation, t.peerISP, kindLabel(t)].filter(Boolean).join(' · ');

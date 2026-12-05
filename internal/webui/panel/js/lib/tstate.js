@@ -15,7 +15,7 @@
  * that decided for itself got it wrong. Ask isUp. */
 const UP = 'online';
 
-export const isUp = t => !!t && t.state === UP;
+export const isUp = t => !!t && (t.state === UP || t.state === 'running');
 
 /* Stopped on purpose — the service is not running — as against offline. */
 export const isStopped = t => !!t && t.state === 'stopped';
@@ -36,6 +36,8 @@ const limitReached = t => !!(t && t.quotaHit);
 
 export const stateLabel = t => (limitReached(t) ? 'Limit reached' : serviceDown(t) ? 'No service' : ({
   online: 'Online',
+  running: 'Running',
+  starting: 'Starting',
   offline: 'Offline',
   stopped: 'Stopped',
 }[t && t.state] || (/^(dagger|backhaul)\//.test(t?.transport) && t.state === 'unknown' ? 'Service active' : 'Unknown')));

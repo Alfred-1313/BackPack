@@ -57,12 +57,28 @@ func readLogs(name string, n int) string {
 	if err := core.CheckName(name); err != nil {
 		return "Could not read logs: " + err.Error()
 	}
-	// Helper-owned tunnels do not all use backpack-NAME.service. Query their
-	// exact unit names together so historical and current output stay visible.
-	args := []string{"-u", app.ServiceName(name),
-		"-u", "backpack-omni-" + name + ".service",
-		"-u", "bp-gost-direct-" + name + ".service",
-		"-n", strconv.Itoa(min(max(n, 1), 1000)), "--no-pager", "--all", "-o", "short-iso"}
+	return readJournal(name, n, app.ServiceName(name),
+		"backpack-omni-"+name+".service", "bp-gost-direct-"+name+".service")
+}
+
+var serviceLogName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.service$`)
+
+// ServiceLogs reads a specific service rather than combining same-name tunnels.
+func ServiceLogs(unit string, n int) string {
+	if !serviceLogName.MatchString(unit) {
+		return "Could not read logs: invalid service name."
+	}
+	return journalCache.Get(unit+"\x00"+strconv.Itoa(n), func() string {
+		return readJournal(unit, n, unit)
+	})
+}
+
+func readJournal(name string, n int, units ...string) string {
+	args := make([]string, 0, 2*len(units)+7)
+	for _, unit := range units {
+		args = append(args, "-u", unit)
+	}
+	args = append(args, "-n", strconv.Itoa(min(max(n, 1), 1000)), "--no-pager", "--all", "-o", "short-iso")
 	out, err := journalctl(args...)
 	text := ansiEscape.ReplaceAllString(string(out), "")
 	if err != nil {

@@ -208,7 +208,7 @@ function card(t, idx) {
   const dir = t.direction === 'direct' ? 'Direct' : t.transport === 'matrix' && !t.direction ? '' : 'Reverse';
   const id = t.carrier || t.transport || '';
   const { name: carrier, source: engine } = transportDisplay(t.transport || id,
-    t.transport === 'udp-padder' ? 'UDP Padder' : id.toUpperCase());
+    t.routedID ? id : t.transport === 'udp-padder' ? 'UDP Padder' : id.toUpperCase());
   // ports arrives as one ", "-joined string, not a list — an empty one is
   // falsy and so used to fall through to a harmless [], which is why only a
   // tunnel that actually forwards a port ever hit this.
@@ -228,7 +228,7 @@ function card(t, idx) {
   const per = periodOf(t.name);
   const fmt = fmtOf(t.name);
 
-  return `<div class="c7 ${off ? 'off' : ''} st-${esc(t.state || 'unknown')}" data-name="${esc(t.name)}">
+  return `<div class="c7 ${off ? 'off' : ''} st-${up ? 'online' : esc(t.state || 'unknown')}" data-name="${esc(t.routedID || t.name)}">
 <div class="inner">
 ${field(t, idx)}
   <div class="hd">
@@ -270,8 +270,9 @@ ${field(t, idx)}
   <!-- The headline is the ping: the one figure that says how this tunnel is
        behaving right now. What it has carried is a total, and a total is a
        fact about the past — it goes under, at the size of one. -->
+  ${t.routedID ? `<div class="hcap">${t.uptime ? `up ${esc(t.uptime)}` : ''}</div>` : `
   <div class="headline${hasPing ? '' : ' none'}">${hasPing ? t.ping : '—'}<em>${hasPing ? 'ms' : 'no ping'}</em></div>
-  <div class="hcap">${esc(trafficCaption(t))}</div>
+  <div class="hcap">${esc(trafficCaption(t))}</div>`}
 
   <div class="lines">
     <span class="ip">${esc(ip || '—')}</span><span class="sep"></span>
@@ -294,12 +295,13 @@ ${field(t, idx)}
 <div class="mtp-usages">${proxyMeters(t.mtproxyUsage)}</div>
 
 <div class="foot">
-  <span class="tot">${trafficBreakdown(t)}</span>
+  ${t.routedID ? '' : `<span class="tot">${trafficBreakdown(t)}</span>`}
   <span class="sp2"></span>
-  <button class="btn" data-act="edit" title="Edit" aria-label="Edit tunnel">${BTN.edit}</button>
-  <button class="btn" data-act="logs"   title="Logs">${BTN.logs}</button>
-  <button class="btn" data-act="detail" title="Metrics">${BTN.chart}</button>
-  <button class="btn" data-act="more"   title="Start, stop, restart, delete">${BTN.more}</button>
+  ${t.routedID ? '' : `<button class="btn" data-act="edit" title="Edit" aria-label="Edit tunnel">${BTN.edit}</button>`}
+  <button class="btn" data-act="logs" title="Logs">${BTN.logs}</button>
+  ${t.transport?.startsWith('omni-') ? `<button class="btn" data-act="omni" title="Manage routed tunnel" aria-label="Manage ${esc(t.name)}">${BTN.more}</button>` : ''}
+  ${t.routedID ? '' : `<button class="btn" data-act="detail" title="Metrics">${BTN.chart}</button>
+  <button class="btn" data-act="more" title="Start, stop, restart, delete">${BTN.more}</button>`}
 </div>
 
 ${st ? `<div class="permenu">
@@ -308,7 +310,7 @@ ${st ? `<div class="permenu">
     title="${esc(o.note)}">${esc(o.label)}</button>`).join('')}
 </div>` : ''}
 
-<div class="card-more">
+${t.routedID ? '' : `<div class="card-more">
   <button data-do="start"><span>${svg('play')}</span>Start</button>
   <button data-do="stop"><span>${svg('stop')}</span>Stop</button>
   <button data-do="restart"><span>${svg('restart')}</span>Restart</button>
@@ -324,7 +326,7 @@ ${st ? `<div class="permenu">
     : `<button data-do="adopt"><span>${svg('link')}</span>Link to a server…</button>`}
   <div class="sep2"></div>
   <button class="danger" data-do="delete"><span>${svg('trash')}</span>Delete</button>
-</div>
+</div>`}
 </div>`;
 }
 
@@ -358,7 +360,7 @@ function updateSpark(el, t, idx) {
  * down; one colour has to mean one thing. */
 function paintTrend(el, t) {
   el.classList.remove('st-online', 'st-offline', 'st-stopped', 'st-unknown');
-  el.classList.add('st-' + (serviceDown(t) ? 'offline' : (t.state || 'unknown')));
+  el.classList.add('st-' + (serviceDown(t) ? 'offline' : isUp(t) ? 'online' : (t.state || 'unknown')));
   const st = statsOf(seriesOf(t).map(p => p.v));
   if (!st) return;
   const fmt = fmtOf(t.name);
@@ -431,6 +433,10 @@ function trafficBreakdown(t) {
 
 function paintReading(el, t) {
   const hasPing = t.ping !== undefined && t.ping >= 0;
+  if (t.routedID) {
+    el.querySelector('.hcap').textContent = t.uptime ? 'up ' + t.uptime : '';
+    return;
+  }
   const ping = el.querySelector('.headline');
   ping.classList.toggle('none', !hasPing);
   ping.firstChild.nodeValue = hasPing ? String(t.ping) : '—';
@@ -446,7 +452,7 @@ function cardSig(t) {
   return JSON.stringify([
     t.state, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.addr, t.peerIP, t.ports,
     t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort,
-    t.preset, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, seriesOf(t).length >= 2,
+    t.preset, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, seriesOf(t).length >= 2,
   ]);
 }
 
@@ -493,7 +499,7 @@ export function dashboard(ctx) {
     }
     if (grid.querySelector('.emptybox')) grid.innerHTML = '';
 
-    const want = new Set(tuns.map(t => t.name));
+    const want = new Set(tuns.map(t => t.routedID || t.name));
     for (const [name, h] of held) {
       if (!want.has(name)) { h.el.remove(); held.delete(name); }
     }
@@ -502,14 +508,15 @@ export function dashboard(ctx) {
     tuns.forEach((t, i) => {
       const sig = cardSig(t);
       const reading = JSON.stringify([t.ping, t.uptime, t.totalBytes, t.inBytes, t.outBytes, t.quotaHit]);
-      let h = held.get(t.name);
+      const key = t.routedID || t.name;
+      let h = held.get(key);
       if (!h || h.sig !== sig) {
         const box = document.createElement('div');
         box.innerHTML = card(t, i);
         const fresh = box.firstElementChild;
         if (h) h.el.replaceWith(fresh); else if (at) at.after(fresh); else grid.prepend(fresh);
         h = { el: fresh, sig, reading, proxyUsage: proxyMeters(t.mtproxyUsage) };
-        held.set(t.name, h);
+        held.set(key, h);
       } else {
         if (at ? h.el.previousElementSibling !== at : grid.firstElementChild !== h.el) {
           if (at) at.after(h.el); else grid.prepend(h.el);
@@ -529,6 +536,7 @@ export function dashboard(ctx) {
     });
   };
 
+  paint(store.get());
   const unsub = store.subscribe(paint);
 
   /* The chart's shape is a per-card choice and is remembered, so a poll a
@@ -595,6 +603,11 @@ export function dashboard(ctx) {
         break;
       }
       case 'logs':   go(`/t/${encodeURIComponent(name)}/logs`); break;
+      case 'omni': {
+        const tunnel = store.tunnel(name);
+        if (tunnel) go('/omni?name=' + encodeURIComponent(tunnel.name));
+        break;
+      }
       case 'detail': go(`/t/${encodeURIComponent(name)}/metrics`); break;
       /* The link test is no longer a button on the card: the card is for the
          tunnel, and measuring the path is the Connection Test section's job.

@@ -439,7 +439,7 @@ export function overview(ctx) {
     if (asked || !state.tunnels?.length) return;
     if (dayTotals && Date.now() - dayTotalsAt < DAY_TOTALS_TTL) return;
     asked = true;
-    try { await loadDayTotals(state.tunnels.map(t => t.name)); paint(); }
+    try { await loadDayTotals(state.tunnels.filter(t => !t.routedID).map(t => t.name)); paint(); }
     catch (e) { /* the card keeps the month it already has */ }
     // Stamped whichever way it went, so a provider that is failing is retried
     // on the same cadence as a success rather than on every poll.

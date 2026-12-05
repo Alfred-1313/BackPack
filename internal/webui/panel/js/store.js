@@ -53,7 +53,7 @@ export async function loadAlerts() {
   return state.alerts;
 }
 
-export function tunnel(name) { return state.tunnels.find(t => t.name === name) || null; }
+export function tunnel(name) { return state.tunnels.find(t => (t.routedID || t.name) === name) || null; }
 
 /* Background tabs resume polling as soon as they become visible. */
 export function startPolling() {

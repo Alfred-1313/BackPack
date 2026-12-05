@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -811,7 +812,7 @@ func (s *server) handleTunnels(w http.ResponseWriter, r *http.Request) {
 	read := func() []TunnelInfo {
 		rows := gatherTunnels(s.nodes.Runner())
 		s.mtProxyTraffic.fill(rows)
-		return rows
+		return appendRoutedTunnels(rows, routedInventory(os.DirFS(app.ConfigDir), os.DirFS(app.ServiceDir)), manage.Systemctl, serviceSince)
 	}
 	if s.tunnelCache != nil {
 		writeJSON(w, s.tunnelCache.Get("", read))
@@ -827,6 +828,11 @@ func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if unit, ok := routedLogUnit(name); ok {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte(manage.ServiceLogs(unit, 150)))
+		return
+	}
 	if err := core.CheckName(name); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
