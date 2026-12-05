@@ -2,6 +2,14 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.18
+
+- **Easy-Mesh v2 reverse setup** sends the EasyTier fields accepted by the setup
+  API. TCP, UDP, WS and WSS no longer fail while reading the Add Tunnel form.
+- **Automatic tunnel subnets** use the panel's existing randomized pool for
+  native direct defaults and deferred EasyTier setup, reducing collisions with
+  tunnels already configured on Kharej. Explicit addresses are preserved.
+
 ## v2.0.17
 
 - **PenguTunnel TUN forwards** include the configured Kharej TUN IP explicitly.
