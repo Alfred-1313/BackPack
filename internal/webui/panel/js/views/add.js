@@ -1622,12 +1622,12 @@ export function addView(ctx, replaceName = '') {
         if (at === last) {
           next.textContent = 'Close';
           next.disabled = false;
-          next.onclick = () => { close(); go('/'); };
+          next.dataset.fn = 'closeAdd';
         } else {
           const panes = paneList();
           const creates = panes.slice(at + 1, last).every((pane, i) => paneEmpty(pane, at + 1 + i, panes.length));
           next.textContent = creates ? (replacement ? 'Save changes' : 'Create the tunnel') : 'Continue';
-          next.onclick = null;
+          next.dataset.fn = 'go';
         }
         if (note) note.textContent = at === last - 1
           ? 'This server’s end is written when you press this.' : '';
@@ -3168,8 +3168,6 @@ export function addView(ctx, replaceName = '') {
           ? createDestination('direct', payload, api.directCreate)
           : createDestination('reverse', payload, api.tunnelCreate);
       }
-
-      ctx.setTeardown(close);
     },
   }).catch(oops);
 }

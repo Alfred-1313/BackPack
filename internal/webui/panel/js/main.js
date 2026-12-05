@@ -143,12 +143,11 @@ const PAGES = {
   '/terminal': terminalView, '/manage': manageView, '/servers': serversView,
 };
 
-function over(view, fixed) {
+function over(view, home) {
   return ctx => {
-    /* Resolved per visit, not once. Assigning back into the parameter cached
-       the first answer in the closure, so the second time a dialog was opened
-       it drew whatever page had been behind it the first time. */
-    const under = fixed || PAGES[router.getHome()] || overview;
+    // An Edit link also opens from a reload or bookmark with no previous page.
+    if (home) router.setHome(home);
+    const under = PAGES[router.getHome()] || overview;
     /* Both halves are torn down, and that is the whole point of this.
      *
      * The page underneath subscribes to the store, and the subscription used to
@@ -172,7 +171,7 @@ router.route('/t/:name/link',    over(linkTestView));
 router.route('/t/:name/share',   over(shareView));
 router.route('/t/:name/quota',   over(quotaView));
 router.route('/t/:name/mtproxy', over(mtProxyView));
-router.route('/t/:name/edit',    over(editView));
+router.route('/t/:name/edit',    over(editView, '/tunnels'));
 router.route('/t/:name/undo',    over(undoView));
 
 router.route('/omni', over(lazy(() => import('./views/omni.js'), 'omniView')));
