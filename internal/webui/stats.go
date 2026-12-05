@@ -693,6 +693,11 @@ func fillDirectConfig(info *TunnelInfo, cfg config.Config) {
 	if !cfg.L3.Enabled() {
 		return
 	}
+	info.Interface = cfg.L3.Iface
+	if info.Interface == "" {
+		// Match the layer-3 engine's default for older/manual configs.
+		info.Interface = "bp0"
+	}
 	info.MaxConnections = cfg.L3.MaxConnections
 	info.BandwidthMbps = cfg.L3.BandwidthMbps
 	// A layer-3 tunnel has its own presets (the queue and the socket memory),

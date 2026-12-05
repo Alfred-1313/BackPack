@@ -2,6 +2,13 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.15
+
+- **Tunnel card endpoints** show the configured tunnel interface for native
+  BackPack layer-3 tunnels, including GRE, alongside the peer IP and any tunnel
+  port. Native and OmniTunnel cards use the same endpoint row; transport names
+  remain in the transport badge.
+
 ## v2.0.14
 
 - **Edit Tunnel** accepts the wizard's GRE settings payload and saves performance,
