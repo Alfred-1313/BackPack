@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -183,5 +184,56 @@ func TestLinkRemoveRequiresRootAndKeepsTheExplicitPeerName(t *testing.T) {
 	isRoot = func() bool { return true }
 	if r := Run(args); r.Code != CodeOK || !called || !strings.Contains(r.Out, "foreign") {
 		t.Fatalf("removal output: %+v", r)
+	}
+}
+
+func TestLinkRemoveUsesACompactResultAndKeepsFailuresDistinct(t *testing.T) {
+	oldRoot, oldRemove, oldColor := isRoot, removeLink, Color
+	t.Cleanup(func() { isRoot, removeLink, Color = oldRoot, oldRemove, oldColor })
+	isRoot = func() bool { return true }
+	const token = "backpack-remove://1.private-test-token"
+	for _, colored := range []bool{false, true} {
+		Color = colored
+		for _, tc := range []struct {
+			name, removed, message, marker, color string
+		}{
+			{name: "removed", removed: "svsv-kharej", message: `Removed "svsv-kharej" from Kharej.`, marker: "✓", color: "32"},
+			{name: "not found", message: `No matching Kharej tunnel for "svsv".`, marker: "✕", color: "31"},
+			{name: "failed", message: "permission denied", marker: "✕", color: "31"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				removeLink = func(raw, name string) (string, error) {
+					if raw != token || name != "" {
+						t.Fatal("removal input changed")
+					}
+					if tc.removed == "" {
+						return "", errors.New(tc.message)
+					}
+					return tc.removed, nil
+				}
+				r := Run([]string{"link", "remove", token})
+				text := r.Out + r.Err
+				marker := tc.marker
+				if colored {
+					marker += "\033[0m"
+				}
+				if strings.Contains(text, token) || strings.Count(text, "\n") != 3 {
+					t.Fatalf("expected a private, two-line report: %q", text)
+				}
+				if !strings.Contains(text, "Backpack · remove tunnel") || !strings.Contains(text, marker+" "+tc.message) {
+					t.Fatalf("missing removal result: %q", text)
+				}
+				if colored != strings.Contains(text, "\033["+tc.color+"m") {
+					t.Fatalf("incorrect color handling: %q", text)
+				}
+				if tc.removed == "" {
+					if r.Code != CodeFailed || r.Out != "" {
+						t.Fatalf("failure must stay on stderr with its failing exit code: %+v", r)
+					}
+				} else if r.Code != CodeOK || r.Err != "" {
+					t.Fatalf("success must stay on stdout: %+v", r)
+				}
+			})
+		}
 	}
 }

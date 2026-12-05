@@ -688,10 +688,11 @@ func runLinkRemove(args []string) Result {
 		return fail(CodeFailed, "run the removal command as root (sudo) on Kharej\n")
 	}
 	removed, err := removeLink(args[0], name)
+	header := "\n  " + paint("1", "Backpack · remove tunnel") + "\n"
 	if err != nil {
-		return fail(CodeFailed, "could not remove the Kharej tunnel: %v\n", err)
+		return fail(CodeFailed, "%s  %s %v\n", header, paint("31", "✕"), err)
 	}
-	return ok(fmt.Sprintf("Removed Kharej tunnel %q.\n", removed))
+	return ok(fmt.Sprintf("%s  %s Removed %q from Kharej.\n", header, paint("32", "✓"), removed))
 }
 
 func runLinkUpdate(args []string) Result {

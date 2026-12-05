@@ -30,6 +30,9 @@ func TestRemovalLinkFindsRenamedKharejAndRefusesAmbiguity(t *testing.T) {
 	tunnels := []Tunnel{{Name: "Original", Role: "server"}, {Name: "Different", Role: "client"}, {Name: "Renamed", Role: "client"}}
 	configs := map[string]config.Config{"Original": near, "Different": other, "Renamed": far}
 	load := func(name string) (config.Config, error) { return configs[name], nil }
+	if _, err := findRemovalPeer(link, "Missing", tunnels, load); err == nil || err.Error() != `No matching Kharej tunnel for "Original".` {
+		t.Fatalf("missing peer report: %v", err)
+	}
 	match, err := findRemovalPeer(link, "", tunnels, load)
 	if err != nil || match.Name != "Renamed" {
 		t.Fatalf("match = %q, %v", match.Name, err)
