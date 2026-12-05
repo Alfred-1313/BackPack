@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.12
+
+- **Edit Tunnel** opens the same transport cards as Add Tunnel, with the
+  existing Direct or Reverse transport selected and its settings filled in.
+
 ## v2.0.0 — unreleased
 
 ### Added
