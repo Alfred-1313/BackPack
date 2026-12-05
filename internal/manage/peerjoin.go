@@ -437,7 +437,7 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 	defer cancel()
 	var err error
-	done := LinkApplied{Name: result.Name, Transport: result.Mode, Kind: "direct", External: true}
+	done := LinkApplied{Name: result.Name, Transport: result.Mode, Kind: "direct", Peer: result.setupHost, External: true}
 	switch result.Driver {
 	case matrix.ID:
 		if result.Matrix == nil {
@@ -467,6 +467,15 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 		done.Peer = result.setupHost
 		return done, err
 	case "omni":
+		fields, fieldErr := ctOmniTokenFields(result.Token)
+		if fieldErr != nil {
+			return done, fieldErr
+		}
+		done.Peer = orDefault(fields[3], result.setupHost)
+		done.Transport = omni.Label(result.Mode)
+		if result.Mode != "hysteria" {
+			done.AwaitPeer = routedPeerProbe(fields[6], fields[7])
+		}
 		if result.Mode == "reverse-mux" {
 			done.Kind = "reverse"
 		}
@@ -491,16 +500,9 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 				return done, err
 			}
 		}
-		done.Transport = omni.Label(result.Mode)
 		done.Active = err == nil && IsActive(done.Service)
 		if err != nil && output.Len() != 0 {
 			err = errors.New(ctExtraError(errors.New(output.String())))
-		}
-		if fields, fieldErr := ctOmniTokenFields(result.Token); fieldErr == nil {
-			done.Peer = fields[3]
-			if !strings.HasPrefix(result.Mode, "hysteria") {
-				done.AwaitPeer = routedPeerProbe(fields[6], fields[7])
-			}
 		}
 		return done, err
 	default:

@@ -757,7 +757,11 @@ func ReportLink(done manage.LinkApplied) Result {
 	} else if done.Existing {
 		verb = "already configured"
 	}
-	say("  %s Tunnel %q %s   %s\n", ok, done.Name, verb, paint("2", done.Kind+" · "+strings.ToUpper(done.Transport)))
+	transport := strings.ToUpper(done.Transport)
+	if transport == "GRE (IPV4)" {
+		transport = "GRE"
+	}
+	say("  %s Tunnel %q %s   %s\n", ok, done.Name, verb, paint("2", done.Kind+" · "+transport))
 	if done.Dials != "" {
 		row("dials", done.Dials)
 	} else if peer := strings.Trim(strings.TrimSpace(done.Peer), "[]"); peer != "" &&
@@ -800,6 +804,9 @@ func ReportLink(done manage.LinkApplied) Result {
 	if connected, detail := check(linkAwait); connected {
 		say("  %s %s\n", ok, paint("32;1", "Connected — the tunnel is up."))
 		if d := strings.TrimSpace(detail); d != "" {
+			if d == "peer answered across the tunnel" {
+				d = "peer connected"
+			}
 			row("link", d)
 		}
 		say("%s", rule)

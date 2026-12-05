@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.13
+
+- **Setup link output** uses the same GRE label and connection summary for
+  native and OmniTunnel GRE. OmniTunnel reports the Iran peer from its
+  Setup token before running the manager.
+
 ## v2.0.12
 
 - **Edit Tunnel** opens the same transport cards as Add Tunnel, with the
