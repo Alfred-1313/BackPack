@@ -239,6 +239,7 @@ func appendRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(..
 	}
 	states := routedUnitStates(units, query)
 	started := since(units)
+	gost := readGostTraffic(routed)
 	for _, t := range routed {
 		info := t.info
 		state := states[t.unit]
@@ -265,6 +266,9 @@ func appendRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(..
 		if info.Interface != "" {
 			body, _ := fs.ReadFile(os.DirFS(app.ConfigDir), "omnitunnel/inst/"+info.Name+"/instance.conf")
 			fillRoutedMetrics(&info, routedValues(string(body)))
+		}
+		if reading, ok := gost[info.Name]; ok && gostdirect.ModeVersion(info.Transport) != 0 {
+			fillGostMetrics(&info, reading)
 		}
 		if info.PeerIP != "" {
 			locate(&info, info.PeerIP)

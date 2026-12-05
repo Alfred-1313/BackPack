@@ -310,7 +310,7 @@ func (s *server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	h := f.Tunnels[name]
 	if strings.HasPrefix(name, "routed:") {
 		tunnel, ok := configuredRoutedTunnel(name)
-		if !ok || tunnel.info.Interface == "" {
+		if !ok || tunnel.info.Interface == "" && !strings.HasPrefix(tunnel.info.Transport, "gost-direct") {
 			http.Error(w, "no history for this tunnel", http.StatusNotFound)
 			return
 		}

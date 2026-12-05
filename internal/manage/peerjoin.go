@@ -469,11 +469,13 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 		if err != nil || token.Version != gostdirect.ModeVersion(result.Mode) {
 			return done, errors.New("invalid GOST setup token for the selected core")
 		}
-		out, err := gostdirect.Install(ctx, gostdirect.Form{Action: "join", Token: result.Token})
+		out, err := gostdirect.Install(ctx, gostdirect.Form{Action: "join", Token: result.Token, Peer: result.setupHost})
 		done.Service, done.Active = out.Unit, err == nil
 		// The GOST token describes its local listener on Kharej. The
 		// authenticated Setup request names the Iran host when available.
 		done.Peer = result.setupHost
+		done.Transport = fmt.Sprintf("GOST %d", token.Version)
+		done.AwaitPeer = func(within time.Duration) (bool, string) { return gostdirect.Await(token.Name, within) }
 		return done, err
 	case "omni":
 		fields, fieldErr := ctOmniTokenFields(result.Token)
