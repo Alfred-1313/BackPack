@@ -16,6 +16,7 @@ import (
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/gostdirect"
+	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/omni"
 )
 
@@ -37,7 +38,7 @@ func routedInventory(config, services fs.FS) []routedTunnel {
 	for _, family := range []struct {
 		dir, configName string
 		unitName        func(string) string
-		read            func(TunnelInfo, []byte, fs.FS, string) (TunnelInfo, bool)
+		read            func(TunnelInfo, []byte, fs.FS, fs.FS, string) (TunnelInfo, bool)
 	}{
 		{"omnitunnel/inst", "instance.conf", omni.ServiceName, omniTunnelInfo},
 		{"gost-direct", "gost.json", func(name string) string { return "bp-gost-direct-" + name + ".service" }, gostTunnelInfo},
@@ -59,7 +60,7 @@ func routedInventory(config, services fs.FS) []routedTunnel {
 			}
 			info := TunnelInfo{Name: name, RoutedID: "routed:" + strings.TrimSuffix(unit, ".service"),
 				Direction: "direct", Role: "iran", Ping: -1, State: "stopped"}
-			parsed, ok := family.read(info, body, config, dir)
+			parsed, ok := family.read(info, body, config, services, dir)
 			if !ok {
 				parsed = info
 				if family.configName == "instance.conf" {
@@ -75,7 +76,7 @@ func routedInventory(config, services fs.FS) []routedTunnel {
 	return rows
 }
 
-func omniTunnelInfo(info TunnelInfo, body []byte, config fs.FS, dir string) (TunnelInfo, bool) {
+func omniTunnelInfo(info TunnelInfo, body []byte, config, services fs.FS, dir string) (TunnelInfo, bool) {
 	fields := make(map[string]string)
 	for line := range strings.SplitSeq(string(body), "\n") {
 		if key, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
@@ -113,31 +114,34 @@ func omniTunnelInfo(info TunnelInfo, body []byte, config fs.FS, dir string) (Tun
 		info.CanRoutedEdit = mode == "gre" && info.Role == "iran"
 		privatePeer, _ := netip.ParseAddr(fields["PEER_ADDR"])
 		info.MTProxy = info.Role == "iran" && privatePeer.Is4() && privatePeer.IsPrivate() && omni.UsesNATForward(mode)
-		if mode == "gre" {
-			body, _ := fs.ReadFile(config, path.Join(dir, "panel-settings.json"))
-			var saved struct{ Preset string }
-			_ = json.Unmarshal(body, &saved)
-			info.Preset = saved.Preset
-			if info.Preset == "" {
-				options := omni.ReadSetupOptions(info.Name)
-				queue := options.Queue
-				if queue == 0 {
-					queue = 1000
-				}
-				for preset, value := range map[string]int{"balance": 256, "turbo": 1000, "aggressive": 4096} {
-					if queue == value {
-						info.Preset = preset
-						break
-					}
-				}
-			}
-			if info.Preset != "" {
-				info.Preset = strings.ToUpper(info.Preset[:1]) + info.Preset[1:]
-			}
-		}
+		info.Preset = omniCardPreset(info.Name, mode, fields, config, services, dir)
 		return info, true
 	}
 	return info, false
+}
+
+func omniCardPreset(name, mode string, fields map[string]string, config, services fs.FS, dir string) string {
+	body, _ := fs.ReadFile(config, path.Join(dir, "panel-settings.json"))
+	var saved struct{ Preset string }
+	if json.Unmarshal(body, &saved) == nil && saved.Preset != "" {
+		return manage.PresetValueLabel(saved.Preset)
+	}
+	var value int
+	switch mode {
+	case "mux", "ws", "stripe":
+		value, _ = strconv.Atoi(fields["NCONN"])
+	case "hysteria":
+		value, _ = strconv.Atoi(strings.TrimSuffix(fields["SHAPE"], "mbit"))
+		if fields["SHAPE"] == "" || fields["SHAPE"] == "none" || fields["SHAPE"] == "0" {
+			value = 200
+		}
+	default:
+		value = omni.SetupOptionsFrom(services, name).Queue
+		if value == 0 && mode == "gre" {
+			value = 1000
+		}
+	}
+	return cardPresetForTuning("omni-"+mode, value)
 }
 
 func omniForwardPorts(config fs.FS, dir, mode string) string {
@@ -164,7 +168,7 @@ func omniForwardPorts(config fs.FS, dir, mode string) string {
 	return strings.Join(ports, ", ")
 }
 
-func gostTunnelInfo(info TunnelInfo, body []byte, config fs.FS, dir string) (TunnelInfo, bool) {
+func gostTunnelInfo(info TunnelInfo, body []byte, config, services fs.FS, dir string) (TunnelInfo, bool) {
 	var cfg struct {
 		ServeNodes []string
 		ChainNodes []string
@@ -206,6 +210,14 @@ func gostTunnelInfo(info TunnelInfo, body []byte, config fs.FS, dir string) (Tun
 	_, localPort, err := net.SplitHostPort(listen)
 	if err != nil || inventoryPort(localPort) == "" {
 		return info, false
+	}
+	unit, _ := fs.ReadFile(services, "bp-gost-direct-"+info.Name+".service")
+	for line := range strings.SplitSeq(string(unit), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if ok && strings.TrimSpace(key) == "CPUWeight" {
+			weight, _ := strconv.Atoi(strings.TrimSpace(value))
+			info.Preset = cardPresetForTuning(info.Transport, weight)
+		}
 	}
 	if peer == "" {
 		info.Role, info.TunnelPort = "kharej", localPort

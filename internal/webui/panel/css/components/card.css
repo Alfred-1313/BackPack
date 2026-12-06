@@ -204,21 +204,16 @@ body:not([data-accent]) .c7 .qm.ok .qm-bar i{background:var(--tx2)}
 @keyframes bp{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 45%,transparent)}
   70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
 .c7 .kind{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-height:22px;margin-top:11px}
-.c7 .kind span{font-size:12px;font-weight:620;letter-spacing:0;
+.c7 .kind > span{font-size:12px;font-weight:620;letter-spacing:0;
   padding:3px 8px;border-radius:6px;background:var(--sunk);color:var(--mu)}
 .c7 .kind .carrier{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;overflow-wrap:anywhere}
-.c7 .kind .transport-key{font-size:10px;font-weight:400;padding:1px 4px;background:var(--bg);color:var(--dim)}
-/* min-width:0 so the ports chip can actually give way. A flex item will not
-   shrink below its content without it, so a tunnel forwarding several ports
-   would push the window control off the row instead of ellipsising itself. */
+.c7 .kind .transport-key{font-size:10px;font-weight:400;padding:0;color:var(--dim);background:transparent}
 /* The preset: the one chip that is a choice rather than a fact about the
    wiring, so it carries the accent where the others are grey. */
 .c7 .kind span.pr{background:color-mix(in srgb,var(--ac) 14%,transparent);color:var(--ac);flex:none}
 body:not([data-accent]) .c7 .kind span.pr,
 body[data-accent="signal"] .c7 .kind span.pr{background:color-mix(in srgb,var(--tx) 10%,transparent);color:var(--tx2)}
-.c7 .kind span.q{background:transparent;border:1px solid var(--ln);color:var(--dim);text-transform:none;
-  letter-spacing:0;font-weight:560;min-width:0;max-width:100%;overflow:hidden;
-  text-overflow:ellipsis;white-space:nowrap}
+.c7 .kind span.pr.unset{background:var(--sunk);color:var(--dim)}
 /* The tunnel is up and its far service is not there. Said in words on the card
    because every other reading on it is green and correct — the shape of this
    failure is that nothing else looks wrong. */
@@ -232,6 +227,7 @@ body[data-accent="signal"] .c7 .kind span.pr{background:color-mix(in srgb,var(--
 .c7 .lines{display:flex;align-items:center;gap:7px;height:18px;margin-top:10px;
   font-size:11.5px;color:var(--dim)}
 .c7 .lines .ip,.c7 .lines .pt{font-variant-numeric:tabular-nums;color:var(--mu)}
+.c7 .lines .forward-ports{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .c7 .lines .sep{width:3px;height:3px;border-radius:50%;background:var(--faint);flex:none}
 /* The actions, flush with the bottom edge — the band is the end of the card,
    not something sitting near it. */

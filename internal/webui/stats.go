@@ -612,6 +612,16 @@ func fillConfig(info *TunnelInfo, t manage.Tunnel) {
 	case cfg.Pengu.Present():
 		info.Preset = manage.PresetValueLabel(cfg.Pengu.Preset)
 		return
+	case cfg.Dagger.Present():
+		mode, value := cfg.Dagger.Flavor, cfg.Dagger.ConnectionPool
+		if mode == "tun" {
+			value = cfg.Dagger.HeartbeatSeconds
+		}
+		info.Preset = cardPresetForTuning("dagger-"+mode, value)
+		return
+	case cfg.Matrix.Present():
+		info.Preset = cardPresetForTuning("matrix", cfg.Matrix.TxQueueLen)
+		return
 	case cfg.Backhaul.Native:
 		info.Preset = manage.PresetValueLabel(cfg.Backhaul.Preset)
 		if mux := cfg.Backhaul.Mux; mux != nil {
@@ -659,6 +669,22 @@ func fillConfig(info *TunnelInfo, t manage.Tunnel) {
 		info.LoadBalance = cc.LoadBalance
 		info.FallbackAddrs = cc.FallbackAddrs
 	}
+	if cfg.Backhaul.Present() && cfg.Backhaul.Preset != "" {
+		info.Preset = manage.PresetValueLabel(cfg.Backhaul.Preset)
+	}
+}
+
+// Some helpers keep the applied tuning value instead of a named preset.
+func cardPresetForTuning(transport string, value int) string {
+	if value <= 0 {
+		return ""
+	}
+	for preset, setting := range manage.SetupPerformanceOptions()[transport].Values {
+		if value == setting {
+			return manage.PresetValueLabel(preset)
+		}
+	}
+	return "Custom"
 }
 
 // --- geo lookup with cache --------------------------------------------------

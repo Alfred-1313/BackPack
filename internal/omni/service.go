@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -99,11 +100,15 @@ func tuningPath(name string) string {
 }
 
 func ReadSetupOptions(name string) SetupOptions {
+	return SetupOptionsFrom(os.DirFS(app.ServiceDir), name)
+}
+
+func SetupOptionsFrom(services fs.FS, name string) SetupOptions {
 	var options SetupOptions
 	if !namePattern.MatchString(name) {
 		return options
 	}
-	body, _ := os.ReadFile(tuningPath(name))
+	body, _ := fs.ReadFile(services, ServiceName(name)+".d/backpack-tuning.conf")
 	for line := range strings.SplitSeq(string(body), "\n") {
 		if value, ok := strings.CutPrefix(line, "RestartSec="); ok {
 			options.RestartSeconds, _ = strconv.Atoi(value)

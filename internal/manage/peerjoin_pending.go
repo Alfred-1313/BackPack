@@ -12,17 +12,17 @@ import (
 // A pending setup has a listener but may not have a tunnel config yet.
 // Its command lives only as long as the listener and is never part of inventory JSON.
 type PendingPeerSetup struct {
-	Name, Direction, Transport, Ports string
-	Failed                            bool
+	Name, Direction, Transport, Ports, Preset string
+	Failed                                    bool
 }
 
 type peerSetupDisplayKey struct{}
 
-func describePeerSetup(ctx context.Context, transport, ports string) context.Context {
+func describePeerSetup(ctx context.Context, transport, ports, preset string) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return context.WithValue(ctx, peerSetupDisplayKey{}, PendingPeerSetup{Transport: transport, Ports: ports})
+	return context.WithValue(ctx, peerSetupDisplayKey{}, PendingPeerSetup{Transport: transport, Ports: ports, Preset: preset})
 }
 
 type pendingPeerEntry struct {

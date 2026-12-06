@@ -29,8 +29,10 @@ func TestRoutedInventoryIncludesEveryOmniCarrierAndBothGOSTVersions(t *testing.T
 	services[omni.ServiceName("bpct0123456789ab")] = &fstest.MapFile{}
 	config["gost-direct/v2/gost.json"] = &fstest.MapFile{Data: []byte(`{"ServeNodes":["tcp://0.0.0.0:6000/127.0.0.1:8080"],"ChainNodes":["relay+tls://backpack:private-v2@192.0.2.21:5000?secure=true"]}`)}
 	config["gost-direct/v3/gost.json"] = &fstest.MapFile{Data: []byte(`{"services":[{"addr":"0.0.0.0:5000","handler":{"auth":{"password":"private-v3"}}}]}`)}
-	services["bp-gost-direct-v2.service"] = &fstest.MapFile{}
-	services["bp-gost-direct-v3.service"] = &fstest.MapFile{}
+	services["bp-gost-direct-v2.service"] = &fstest.MapFile{Data: []byte("[Service]\nCPUWeight=50\n")}
+	services["bp-gost-direct-v3.service"] = &fstest.MapFile{Data: []byte("[Service]\nCPUWeight=200\n")}
+	services[omni.ServiceName("udp")+".d/backpack-tuning.conf"] = &fstest.MapFile{Data: []byte("[Service]\nExecStartPost=/sbin/ip link set dev bpo-udp txqueuelen 256\n")}
+	config["omnitunnel/inst/gre/panel-settings.json"] = &fstest.MapFile{Data: []byte(`{"preset":"aggressive"}`)}
 
 	inventory := routedInventory(config, services)
 	if got, want := len(inventory), len(omni.Options())+3; got != want {
@@ -67,11 +69,14 @@ func TestRoutedInventoryIncludesEveryOmniCarrierAndBothGOSTVersions(t *testing.T
 	if mux := byMode["omni-reverse-mux"]; mux.Ports != "1443" {
 		t.Errorf("missing Reverse Mux forwards: %+v", mux)
 	}
-	if v2 := byMode["gost-direct-v2"]; v2.State != "stopped" || v2.Addr != "192.0.2.21:5000" || v2.Ports != "6000" {
+	if v2 := byMode["gost-direct-v2"]; v2.State != "stopped" || v2.Addr != "192.0.2.21:5000" || v2.Ports != "6000" || v2.Preset != "Balance" {
 		t.Errorf("unexpected GOST 2 row: %+v", v2)
 	}
-	if v3 := byMode["gost-direct"]; v3.State != "offline" || v3.Role != "kharej" || v3.TunnelPort != "5000" {
+	if v3 := byMode["gost-direct"]; v3.State != "offline" || v3.Role != "kharej" || v3.TunnelPort != "5000" || v3.Preset != "Aggressive" {
 		t.Errorf("unexpected GOST 3 row: %+v", v3)
+	}
+	if gre.Preset != "Aggressive" || byMode["omni-udp"].Preset != "Balance" {
+		t.Fatal("routed cards lost the saved GRE preset or applied UDP tuning")
 	}
 	body, err := json.Marshal(rows)
 	if err != nil || strings.Contains(string(body), "private-") {

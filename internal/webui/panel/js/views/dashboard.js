@@ -17,7 +17,7 @@ import { confirmBox, confirmPeerRemoval } from '../ui/confirm.js';
 import { go } from '../router.js';
 import { statsOf, trendText, NEUTRAL_PCT } from '../lib/trend.js';
 import { svg } from '../lib/icons.js';
-import { transportDisplay, transportKey } from '../lib/transports.js';
+import { tunnelCardBadges } from '../lib/transports.js';
 
 /* ---- the rate chart behind a card ---------------------------------------- */
 /* The preview drew a fixed path; this is the same shape from real samples. */
@@ -221,28 +221,27 @@ function latencyHTML(t) {
   return `<div class="headline${value ? '' : ' none'}"><span class="ping-value">${value}</span><em>${unit}</em></div>`;
 }
 
-function compactDetails(t, ip, port) {
+function compactDetails(t, ip, port, ports) {
   const detail = (label, value) => value ? `<div><dt>${label}</dt><dd>${value}</dd></div>` : '';
   return `<dl class="card-details">
     <div><dt>Latency</dt><dd>${latencyHTML(t)}</dd></div>
     ${detail('Peer IP', esc(ip).replaceAll(':', ':<wbr>'))}
     ${detail('Tunnel port', esc(port))}
     ${detail('Interface', esc(t.interface))}
+    ${detail('Forwarded ports', esc(ports))}
     <div class="card-uptime"${t.uptime ? '' : ' hidden'}><dt>Uptime</dt><dd>${esc(t.uptime)}</dd></div>
   </dl>`;
 }
 
 function pendingCard(t) {
   const failed = t.state === 'setup-failed';
-  const { name, source } = transportDisplay(t.transport, t.carrier?.toUpperCase() || 'Setup link');
   return `<div class="c7 compact st-${esc(t.state)}" data-name="${esc(t.name)}">
     <div class="inner">
       <div class="hd"><div class="fl">?</div><div class="id"><b>${esc(t.name)}</b></div>
         ${statusBadge(t)}</div>
-      <div class="kind"><span>${t.direction === 'reverse' ? 'Reverse' : 'Direct'}</span>
-        <span class="carrier">${esc(name)}${transportKey(source)}</span>
-        ${t.ports ? `<span class="q">${esc(t.ports)}</span>` : ''}</div>
+      <div class="kind">${tunnelCardBadges(t)}</div>
       <div class="hcap">${failed ? 'Check the Setup error in the Kharej terminal.' : 'Run the Setup command on Kharej to finish creating this tunnel.'}</div>
+      ${t.ports ? `<div class="lines">Forwarded ports ${esc(t.ports)}</div>` : ''}
     </div>
     ${failed ? '' : `<div class="foot"><span class="sp2"></span>
       <button class="sb" type="button" data-act="share">Setup link</button></div>`}
@@ -252,11 +251,6 @@ function pendingCard(t) {
 function card(t, idx) {
   if (t.state === 'waiting-peer' || t.state === 'setup-failed') return pendingCard(t);
   const up = isUp(t);
-  const dir = t.direction === 'direct' ? 'Direct' : t.transport === 'matrix' && !t.direction ? '' : 'Reverse';
-  const id = t.carrier || t.transport || '';
-  const { name: carrier, source } = transportDisplay(t.transport || id,
-    t.routedID ? id : t.transport === 'udp-padder' ? 'UDP Padder' : id.toUpperCase());
-  const engine = t.core || source;
   // ports arrives as one ", "-joined string, not a list — an empty one is
   // falsy and so used to fall through to a harmless [], which is why only a
   // tunnel that actually forwards a port ever hit this.
@@ -296,9 +290,7 @@ ${field(t, idx)}
   </div>
 
   <div class="kind">
-    ${dir ? `<span>${dir}</span>` : ''}<span class="carrier">${esc(carrier)}${engine !== carrier ? transportKey(engine) : ''}</span>
-    ${t.preset ? `<span class="pr" title="Performance preset">${esc(t.preset)}</span>` : ''}
-    ${ports ? `<span class="q">${esc(ports)}</span>` : ''}
+    ${tunnelCardBadges(t)}
     ${st ? `<button type="button" class="per" data-per-open aria-haspopup="true"
       title="What the chart covers">${esc(per.label)}${CHEV}</button>` : ''}
   </div>
@@ -321,8 +313,9 @@ ${field(t, idx)}
       ip && `<span class="ip">${esc(ip)}</span>`,
       port && `<span class="pt">port ${esc(port)}</span>`,
       t.interface && `<span class="pt" title="Tunnel interface">${esc(t.interface)}</span>`,
+      ports && `<span class="pt forward-ports" title="Forwarded ports: ${esc(ports)}">forwards ${esc(ports)}</span>`,
     ].filter(Boolean).join('<span class="sep"></span>')}
-  </div>` : compactDetails(t, ip, port)}
+</div>` : compactDetails(t, ip, port, ports)}
 </div>
 
 <!-- The bottom band: flush with the card's edge, opaque, and the chart above

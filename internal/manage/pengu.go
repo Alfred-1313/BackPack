@@ -194,7 +194,7 @@ func CreatePenguWithSetup(ctx, lifetime context.Context, f PenguForm) (PenguSetu
 		if err := pengutunnel.Ensure(ctx); err != nil {
 			return PenguSetup{}, err
 		}
-		lifetime = describePeerSetup(lifetime, pengutunnel.Prefix+cfg.Mode, f.Ports)
+		lifetime = describePeerSetup(lifetime, pengutunnel.Prefix+cfg.Mode, f.Ports, cfg.Preset)
 		setup, err := beginPeerJoinAt(lifetime, host, f.Name, "direct", func(ctx context.Context, _, peer string) (peerJoinResult, error) {
 			paired, err := pairPenguSetup(cfg, peer)
 			if err != nil {

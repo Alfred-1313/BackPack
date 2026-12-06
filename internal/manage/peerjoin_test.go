@@ -19,7 +19,7 @@ func TestPeerSetupAuthenticatesAndUsesObservedAddress(t *testing.T) {
 	defer cancel()
 	done := make(chan struct{})
 	var calls atomic.Int32
-	info, err := startPeerJoin(describePeerSetup(ctx, "l3/gre", "1212"), "127.0.0.1", "local-test", "direct", func(_ context.Context, _, peer string) (peerJoinResult, error) {
+	info, err := startPeerJoin(describePeerSetup(ctx, "l3/gre", "1212", "turbo"), "127.0.0.1", "local-test", "direct", func(_ context.Context, _, peer string) (peerJoinResult, error) {
 		calls.Add(1)
 		return peerJoinResult{Name: peer}, nil
 	}, func() { close(done) })

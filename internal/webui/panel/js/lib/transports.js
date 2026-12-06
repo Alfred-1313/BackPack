@@ -22,6 +22,17 @@ const gostNames = new Map([
   ['gost-direct-v2', 'GOST 2'],
 ]);
 
+const cardNames = new Map([
+  ['naive', 'Naive / HTTP2'],
+  ['anytls', 'AnyTLS'],
+  ['xhttp', 'XHTTP / TLS'],
+  ['reality', 'REALITY / Vision'],
+  ['udp-padder', 'UDP Padder'],
+  ['tcpmux', 'TCP Mux'],
+  ['wsmux', 'WS Mux'],
+  ['wssmux', 'WSS Mux'],
+]);
+
 export function transportDisplay(id = '', label = id) {
   id = (id || '').replace(/^(?:l3|direct)\//, '').replace(/^native\//, 'native-');
   if (id === 'l2tpv3') return { name: 'L2TPv3 (IP)', source: 'VortexL2' };
@@ -77,11 +88,22 @@ export function transportDisplay(id = '', label = id) {
   if (id?.startsWith('dagger-')) {
     return { name: label.replace(/^((?:Reverse|Direct) )?Dagger /, '$1'), source: 'DaggerConnect' };
   }
-  return { name: label, source: /^omni[-/]/.test(id) ? 'OmniTunnel' : sources.get(id) };
+  return { name: label, source: /^omni(?:[-/]|$)/.test(id) ? 'OmniTunnel' : sources.get(id) };
 }
 
 export function transportKey(label) {
   return label ? '<span class="key2 transport-key">' + esc(label) + '</span>' : '';
+}
+
+export function tunnelCardBadges(t) {
+  const direction = t.direction === 'direct' ? 'Direct' : t.direction === 'reverse' ? 'Reverse' : 'Unspecified';
+  const id = t.carrier || t.transport || '';
+  const transport = t.transport || id;
+  const label = t.routedID || /^omni[-/]/.test(transport) ? id : cardNames.get(transport) || id.toUpperCase();
+  const { name, source } = transportDisplay(transport, label);
+  return `<span class="direction">${direction}</span>
+    <span class="carrier">${esc(name || 'Setup')}${transportKey(t.core || source || 'Unknown core')}</span>
+    <span class="pr${t.preset ? '' : ' unset'}" title="Performance preset">${esc(t.preset || 'No preset')}</span>`;
 }
 
 export function transportOption(id, label) {
