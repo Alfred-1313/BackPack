@@ -2,6 +2,14 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.25
+
+- Health check has a red Download all button for missing cores, with sequential
+  installation, per-core results, overall and byte download progress, and Stop.
+  Reopening Health check resumes the running job. Retries skip installed cores.
+- Individual and grouped core installations share a job lock to avoid concurrent
+  writes to the same core files.
+
 ## v2.0.24
 
 - OmniTunnel removal stops the systemd service before removing its saved

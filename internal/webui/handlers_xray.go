@@ -110,7 +110,7 @@ func (s *server) serveSelectableCore(w http.ResponseWriter, r *http.Request, cor
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		job, err := s.jobs.Start(s.jobCtx(), core.kind, tag, func(ctx context.Context, p *control.Progress) (any, error) {
+		job, err := s.jobs.StartGrouped(s.jobCtx(), core.kind, tag, coreInstallGroup, func(ctx context.Context, p *control.Progress) (any, error) {
 			ctx = assetfetch.WithProgress(ctx, p.Download)
 			err := core.install(ctx, tag, func(step string) { p.Step("%s", step) })
 			noteJob(err)

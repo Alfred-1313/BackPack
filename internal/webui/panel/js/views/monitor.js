@@ -12,6 +12,7 @@ import { openScreen } from '../ui/screen.js';
 import { oops, toast } from '../ui/toast.js';
 import { svg } from '../lib/icons.js';
 import { coreInstalled, coreInventory } from '../lib/core-availability.js';
+import { bindCoreDownloads } from '../ui/core-downloads.js';
 
 /* ---- alerts -------------------------------------------------------------- */
 const clock = d => d.toTimeString().slice(0, 5);
@@ -89,6 +90,7 @@ export function healthView(ctx) {
          dialog itself would take the header and the close button with it. */
       const body = root.querySelector('.body4');
       if (!body) return;
+      let downloads;
       /* The whole read-and-render, so "Run again" can do exactly what opening
          the screen does — rather than reopening the screen, which fights the
          dialog's own lifecycle and left it closing itself. */
@@ -133,7 +135,8 @@ export function healthView(ctx) {
             <span class="hcpill ok">${counts.ok} passed</span>
             <span class="hcpill wr">${counts.warn || 0} to look at</span>
             <span class="hcpill er">${counts.error || 0} broken</span>
-          </div>` +
+            ${checks.some(c => c.coreUpdateId && c.coreUpdateId !== 'backpack') ? '<button class="bt hcdownload hcdownloadall" type="button" data-core-download-all>Download all</button>' : ''}
+          </div><section class="hcbatch core-download-progress" data-core-download-progress aria-live="polite" hidden></section>` +
           [...groups].map(([g, list]) => `
             <div class="hcgroup">
               <div class="hcg">${esc(g)}</div>
@@ -154,6 +157,7 @@ export function healthView(ctx) {
                 </div>`).join('')}
             </div>`).join('');
         body.scrollTop = scroll;
+        downloads?.render();
         for (const button of body.querySelectorAll('[data-core]')) {
           button.addEventListener('click', () => coreDialog(button.dataset.core, {
             version: button.dataset.version, installed: button.dataset.installed === 'true',
@@ -169,13 +173,14 @@ export function healthView(ctx) {
         }
       };
       await load();
+      downloads = bindCoreDownloads(root, () => load(true));
 
       /* Diagnose runs on the server; asking again is just asking again. */
       $$('button', root)
         .filter(b2 => /^run again$/i.test((b2.textContent || '').trim()))
         .forEach(b2 => b2.addEventListener('click', () => load()));
 
-      ctx.setTeardown(close);
+      ctx.setTeardown(() => { downloads.close(); close(); });
     },
   }).catch(oops);
 }
