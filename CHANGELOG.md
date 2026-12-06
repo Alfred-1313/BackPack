@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.34
+
+- Add a Running ports dropdown below Live on each tunnel card to show its
+  configured port forwards.
+
 ## v2.0.33
 
 - Show the configured tunnel interface beside the remote IP for portless tunnels
