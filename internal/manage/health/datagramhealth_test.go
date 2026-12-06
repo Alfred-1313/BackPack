@@ -80,7 +80,9 @@ func TestPanelUsesSharedHealth(t *testing.T) {
 	}
 	body := string(src)
 
-	if !strings.Contains(body, "manage.AllHealth()") {
+	// The list cache receives the shared health function; it no longer calls
+	// it inline on every HTTP poll.
+	if !strings.Contains(body, "tunnelHealthCache.Get(names.String(), manage.AllHealth)") {
 		t.Error("the panel does not use manage.AllHealth — it is deciding tunnel state on its own again")
 	}
 	// The old logic keyed "offline" off an empty TCP peer list.

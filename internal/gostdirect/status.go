@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -16,6 +17,10 @@ import (
 )
 
 var instanceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`)
+
+// ErrListenerOnly means that the local port forwarder has no permanent peer
+// session to observe. Probing its own TLS listener cannot establish peer health.
+var ErrListenerOnly = errors.New("GOST relay is listening locally; the forwarding peer is not verified")
 
 type StatusConfig struct {
 	Endpoint, ServerName                 string
@@ -79,9 +84,8 @@ func ReadStatus(root, name string) (StatusConfig, error) {
 	out.Role = "iran"
 	if out.Endpoint == "" {
 		out.Role = "kharej"
-		out.Endpoint = net.JoinHostPort("127.0.0.1", out.ListenerPort)
 	}
-	if _, _, err := net.SplitHostPort(out.Endpoint); err != nil {
+	if _, _, err := net.SplitHostPort(out.Endpoint); out.Role == "iran" && err != nil {
 		return out, fmt.Errorf("invalid GOST relay endpoint")
 	}
 	out.ServerName, _, _ = net.SplitHostPort(out.Endpoint)
@@ -93,18 +97,6 @@ func ReadStatus(root, name string) (StatusConfig, error) {
 	if !pool.AppendCertsFromPEM(out.Certificate) {
 		return out, fmt.Errorf("invalid GOST relay certificate")
 	}
-	// The far end checks its own relay through loopback with the issued identity.
-	if out.Role == "kharej" {
-		cert, err := tls.LoadX509KeyPair(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
-		if err != nil {
-			return out, err
-		}
-		leaf, err := x509.ParseCertificate(cert.Certificate[0])
-		if err != nil || len(leaf.IPAddresses) == 0 {
-			return out, fmt.Errorf("missing GOST relay certificate identity")
-		}
-		out.ServerName = leaf.IPAddresses[0].String()
-	}
 	var metadata struct{ Peer string }
 	data, _ := os.ReadFile(filepath.Join(dir, "panel-peer.json"))
 	_ = json.Unmarshal(data, &metadata)
@@ -112,13 +104,16 @@ func ReadStatus(root, name string) (StatusConfig, error) {
 	if out.Role == "iran" {
 		out.Peer = out.ServerName
 	}
-	out.Generation = fmt.Sprintf("%x", sha256.Sum256(body))[:16]
+	out.Generation = fmt.Sprintf("%x", sha256.Sum256(append(body, out.Certificate...)))[:16]
 	return out, nil
 }
 
 // Probe verifies the configured relay's certificate without sending data to
 // the user's forwarded application. The latency is the TLS handshake time.
 func Probe(ctx context.Context, c StatusConfig) (int, error) {
+	if c.Role != "iran" || c.Endpoint == "" {
+		return -1, ErrListenerOnly
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	pool := x509.NewCertPool()
@@ -141,6 +136,9 @@ func Await(name string, within time.Duration) (bool, string) {
 		cfg, err := ReadStatus("/etc/backpack/gost-direct", name)
 		if err == nil {
 			_, err = Probe(context.Background(), cfg)
+		}
+		if errors.Is(err, ErrListenerOnly) {
+			return false, err.Error()
 		}
 		if err == nil {
 			return true, "GOST TLS relay certificate verified"

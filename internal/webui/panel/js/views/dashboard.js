@@ -8,7 +8,7 @@
  */
 
 import { $, delegate, esc } from '../lib/dom.js';
-import { isUp, stateLabel, stateTone, serviceDown } from '../lib/tstate.js';
+import { isUp, stateLabel, stateTone, serviceDown, stateDetailVisible } from '../lib/tstate.js';
 import { bytes, speed, kindLabel, flag, addressParts } from '../lib/format.js';
 import * as store from '../store.js';
 import * as api from '../api.js';
@@ -310,7 +310,7 @@ ${field(t, idx)}
        udp or quic carrier. Said in the engine's words, so "Stopped" is not
        read as something Start will fix. -->
   ${t.unrunnable ? `<div class="nosvc">${esc(t.unrunnable)}</div>` : ''}
-  ${t.stateDetail && (!isUp(t) || (t.transport.startsWith('pengu/') && t.state === 'running')) && !t.unrunnable
+  ${stateDetailVisible(t) && !t.unrunnable
     ? `<div class="nosvc">${esc(t.stateDetail)}</div>` : ''}
 
   ${st ? `

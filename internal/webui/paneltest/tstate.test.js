@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isUp, peerConnected, serviceDown, stateLabel, stateTone } from '../panel/js/lib/tstate.js';
+import { isUp, peerConnected, serviceDown, stateLabel, stateTone, stateDetailVisible } from '../panel/js/lib/tstate.js';
 
 /* The state string itself is not exported — every screen that decided for
  * itself what it was got it wrong, so the only thing a screen may use is this
@@ -20,6 +20,21 @@ test('only online confirms a peer is connected', () => {
   assert.equal(peerConnected({ state: 'online' }), true);
   assert.equal(peerConnected({ state: 'running' }), false);
   assert.equal(peerConnected({ state: 'waiting-peer' }), false);
+});
+
+test('both native GOST listeners distinguish local readiness from a verified peer', () => {
+  for (const transport of ['gost-direct', 'gost-direct-v2']) {
+    const t = { transport, role: 'kharej', state: 'running' };
+    assert.equal(stateLabel(t), 'Listening');
+    assert.equal(stateTone(t), 'warn');
+    assert.equal(peerConnected(t), false);
+    assert.equal(isUp(t), false, 'local readiness must not color the path as connected');
+    assert.equal(stateDetailVisible({ ...t, stateDetail: 'Relay listening' }), true);
+    assert.equal(stateLabel({ ...t, state: 'stopped' }), 'Stopped');
+    assert.equal(stateLabel({ ...t, role: 'iran' }), 'Running');
+    assert.equal(stateLabel({ ...t, role: 'iran', state: 'offline' }), 'Offline');
+  }
+  assert.equal(stateLabel({ transport: 'omni-gre', role: 'kharej', state: 'running' }), 'Running');
 });
 
 /* offline is its own answer, not a synonym for stopped: the service is up and

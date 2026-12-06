@@ -89,6 +89,20 @@ func TestLinkApplyReportsUnverifiedHelpers(t *testing.T) {
 	}
 }
 
+func TestGostSetupReportsListeningWithoutInventingAConnectedPeer(t *testing.T) {
+	for _, transport := range []string{"GOST 2", "GOST 3"} {
+		done := manage.LinkApplied{Name: "forward", Service: "bp-gost-direct-forward.service",
+			Kind: "direct", Transport: transport, Peer: "192.0.2.1", Active: true,
+			External: true, StatusUnavailable: true}
+		r := ReportLink(done)
+		if r.Code != CodeOK || !strings.Contains(r.Out, "Relay listening") ||
+			!strings.Contains(r.Out, "peer connectivity unverified") || !strings.Contains(r.Out, "192.0.2.1") ||
+			strings.Contains(r.Out, "Connected —") || strings.Contains(r.Out, "Waiting for") {
+			t.Fatalf("%s claimed an observed peer: %+v", transport, r)
+		}
+	}
+}
+
 func TestOmniGREReportMatchesTheNativeSetupOutput(t *testing.T) {
 	beforeProgress, beforeColor := Progress, Color
 	t.Cleanup(func() { Progress, Color = beforeProgress, beforeColor })

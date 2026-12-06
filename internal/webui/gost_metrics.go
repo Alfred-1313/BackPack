@@ -162,22 +162,45 @@ func fillGostMetrics(info *TunnelInfo, r gostReading) {
 		info.ServiceDown = "GOST traffic counters are unavailable. Check nftables and the service log."
 	}
 	routedMetricsMu.Unlock()
+	fillGostPeerState(info, r.config)
+}
+
+func fillGostPeerState(info *TunnelInfo, c gostdirect.StatusConfig) {
 	if info.State != "running" {
 		return
 	}
-	if r.config.Endpoint == "" {
+	// This native forwarder opens connections on demand. A TLS handshake to
+	// its own loopback listener proves only local readiness, even when the
+	// other end has been removed. Never reuse that as peer latency or Online.
+	info.Ping = -1
+	if c.Role == "kharej" {
+		info.StateDetail = "GOST relay is listening. Peer connectivity cannot be inferred from this on-demand listener."
 		return
 	}
-	info.Ping, _ = tunnelPingCachedGost(info.Name, r.config)
+	if c.Endpoint == "" {
+		info.StateDetail = "GOST peer status is unavailable."
+		return
+	}
+	var ready bool
+	info.Ping, ready = tunnelPingCachedGost(info.Name, c)
+	if !ready {
+		info.State = "checking-peer"
+		info.StateDetail = "Checking the configured GOST TLS relay."
+		return
+	}
 	if info.Ping >= 0 {
 		info.State = "online"
 		info.StateDetail = "GOST TLS relay verified; latency measures the TLS handshake."
 	} else {
 		info.State = "offline"
+		info.StateDetail = "The configured GOST TLS relay did not answer or its certificate could not be verified."
 	}
 }
 
 func tunnelPingCachedGost(name string, c gostdirect.StatusConfig) (int, bool) {
+	if c.Role != "iran" || c.Endpoint == "" {
+		return -1, false
+	}
 	// Reuse the panel's bounded asynchronous probe queue and cache.
 	key := "gost-relay/" + name + "/" + c.Generation
 	probeMu.Lock()
@@ -201,5 +224,8 @@ func tunnelPingCachedGost(name string, c gostdirect.StatusConfig) (int, bool) {
 		default:
 		}
 	}
-	return e.val, !e.at.IsZero()
+	if e.at.IsZero() || time.Since(e.at) > probeFresh {
+		return -1, false
+	}
+	return e.val, true
 }

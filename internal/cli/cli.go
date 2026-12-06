@@ -791,6 +791,12 @@ func ReportLink(done manage.LinkApplied) Result {
 		return Result{Out: b.String()}
 	}
 	if done.AwaitPeer == nil && (done.External || done.StatusUnavailable) {
+		if done.Transport == "GOST 2" || done.Transport == "GOST 3" {
+			say("  %s Relay listening; peer connections are on demand.\n", paint("33;1", "◌"))
+			row("link", "peer connectivity unverified")
+			say("%s", rule)
+			return Result{Out: b.String()}
+		}
 		say("  %s Connection unverified. Check the service log: journalctl -u %s -n 30\n%s",
 			paint("33;1", "!"), done.Service, rule)
 		return Result{Out: b.String()}

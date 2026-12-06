@@ -157,7 +157,8 @@ func TestTheScreensReadTunnelStateThroughOnePlace(t *testing.T) {
 	// Nowhere else may compare .state to a literal: that is how the panel drifted.
 	cmp := regexp.MustCompile(`\.state\s*[!=]==\s*'([a-z]+)'`)
 	err = fs.WalkDir(os.DirFS("panel/js"), ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".js") || p == "lib/tstate.js" {
+		// The core-download dialog compares installation jobs, not tunnels.
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".js") || p == "lib/tstate.js" || p == "ui/core-downloads.js" {
 			return err
 		}
 		b, err := os.ReadFile(filepath.Join("panel/js", p))
