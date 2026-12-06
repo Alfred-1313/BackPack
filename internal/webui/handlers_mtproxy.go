@@ -28,6 +28,7 @@ import (
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 )
 
 type mtProxyPort struct {
@@ -57,7 +58,7 @@ func mtProxyEligible(t manage.Tunnel) bool {
 	if t.Role != "server" {
 		return false
 	}
-	if mtProxyCTunnel(t) {
+	if mtProxyCTunnel(t) || mtProxyWatTunnel(t) {
 		return true
 	}
 	for _, carrier := range mtProxyReverseCarriers {
@@ -73,6 +74,11 @@ func mtProxyCTunnel(t manage.Tunnel) bool {
 	return ok && ctunnelcore.LabelFor(method) != ""
 }
 
+func mtProxyWatTunnel(t manage.Tunnel) bool {
+	method, ok := strings.CutPrefix(t.Transport, "wattunnel/")
+	return ok && wattunnelcore.LabelFor(method) != ""
+}
+
 func mtProxyPorts(t manage.Tunnel, exit, mode string) []mtProxyPort {
 	out := make([]mtProxyPort, 0)
 	exitIP, err := netip.ParseAddr(exit)
@@ -81,6 +87,12 @@ func mtProxyPorts(t manage.Tunnel, exit, mode string) []mtProxyPort {
 		return out
 	}
 	for _, rule := range t.Ports {
+		if mtProxyWatTunnel(t) {
+			if strings.HasPrefix(rule, "udp:") {
+				continue
+			}
+			rule = strings.TrimPrefix(rule, "tcp:")
+		}
 		mappings, err := portmap.Expand([]string{rule}, exit)
 		if err != nil {
 			continue
@@ -301,7 +313,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 		note = "WEB requires a loopback TCP mapping on both servers. Use a reverse stream tunnel or direct PCK."
 	}
 	samePort := cfg.Pahlavi.Present()
-	nativeOnly := target.routed || samePort || cfg.CTunnel.Present()
+	nativeOnly := target.routed || samePort || cfg.CTunnel.Present() || cfg.WatTunnel.Present()
 	switch {
 	case mode == mtproxy.ModeWeb && nativeOnly:
 		note = "MTProto WEB needs a loopback-only forward, which this tunnel does not support."
@@ -612,6 +624,9 @@ func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destinatio
 		destination = public
 	}
 	listen := net.JoinHostPort(host, strconv.Itoa(public))
+	if mtProxyWatTunnel(t) {
+		return mtProxyPort{}, "", fmt.Errorf("Add this TCP forward in Edit Tunnel and apply its Setup command on Kharej first.")
+	}
 	for _, rule := range t.Ports {
 		left, _, _ := strings.Cut(rule, "=")
 		mappings, _ := portmap.Expand([]string{left}, exit)

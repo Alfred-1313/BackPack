@@ -7,6 +7,9 @@ type WatTunnelConfig struct {
 	Method     string   `toml:"method"`
 	IranHost   string   `toml:"iran_host"`
 	KharejHost string   `toml:"kharej_host,omitempty"`
+	PortEnd    uint16   `toml:"port_end,omitempty"`
+	MTU        int      `toml:"mtu,omitempty"`
+	AcceptUDP  bool     `toml:"accept_udp,omitempty"`
 	Port       uint16   `toml:"port"`
 	Token      string   `toml:"token"`
 	Profile    string   `toml:"profile"`

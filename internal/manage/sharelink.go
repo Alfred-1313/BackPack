@@ -86,6 +86,7 @@ type ShareLink struct {
 	AcceptUDP bool   `json:"u,omitempty"`
 	MSS       int    `json:"m,omitempty"`
 	MTU       int    `json:"mt,omitempty"`
+	PortEnd   int    `json:"portEnd,omitempty"` // WatTunnel Spray range end
 
 	// The layer-3 pair of addresses, as the producer sees them. The receiver
 	// swaps them, which is the whole of the inversion at this layer.

@@ -9,6 +9,7 @@ import (
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 )
 
 type helperBind struct{ network, addr string }
@@ -56,10 +57,13 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 	case cfg.WatTunnel.Present():
 		c := cfg.WatTunnel
 		if c.Side == "iran" {
-			rules = c.Ports
+			rules, acceptUDP = c.Ports, c.AcceptUDP
 		}
-		if c.Listens() {
-			binds[helperBind{"tcp", ":" + linkPort(c.Port)}] = true
+		option := wattunnelcore.Transport(c.Method)
+		if c.Listens() && option.Port {
+			for port := int(c.Port); port <= int(wattunnelcore.PortEnd(c)); port++ {
+				binds[helperBind{option.Network, ":" + fmt.Sprint(port)}] = true
+			}
 		}
 	case cfg.EZTunnel.Present():
 		c := cfg.EZTunnel

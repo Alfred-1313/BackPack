@@ -12,6 +12,7 @@ import (
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage"
+	"github.com/backpack/backpack/internal/wattunnelcore"
 )
 
 func TestMTProxyUsesOnlyExistingLoopbackMappings(t *testing.T) {
@@ -41,6 +42,31 @@ func TestMTProxyUsesOnlyExistingLoopbackMappings(t *testing.T) {
 	tunnel.Transport = "udp"
 	if mtProxyEligible(tunnel) {
 		t.Fatal("accepted a datagram-only tunnel")
+	}
+}
+
+func TestWatTunnelMTProxyUsesAnExistingTCPForward(t *testing.T) {
+	for _, option := range wattunnelcore.Options() {
+		tunnel := manage.Tunnel{Role: "server", Transport: "wattunnel/" + strings.TrimPrefix(option.ID, wattunnelcore.Prefix), Ports: []string{"2083=2503"}}
+		if !mtProxyEligible(tunnel) {
+			t.Fatalf("%s has TCP forwarding but no MTProxy", option.ID)
+		}
+		ports := mtProxyPorts(tunnel, "127.0.0.1", "native")
+		if p, rule, err := planMTProxyForward(tunnel, ports, 2083, 2503, "127.0.0.1", "native", false, ""); err != nil || p.Destination != 2503 || rule != "" {
+			t.Fatalf("existing TCP forward was lost: %v", err)
+		}
+		if _, _, err := planMTProxyForward(tunnel, ports, 2084, 2504, "127.0.0.1", "native", false, ""); err == nil || !strings.Contains(err.Error(), "Kharej first") {
+			t.Fatal("new native allow-list destination must be configured on both sides first")
+		}
+		tunnel.Ports = []string{"udp:2083=2503", "tcp:2084=2504"}
+		ports = mtProxyPorts(tunnel, "127.0.0.1", "native")
+		if len(ports) != 1 || ports[0].Public != 2084 {
+			t.Fatal("MTProxy must select only native TCP forwards")
+		}
+		tunnel.Role = "client"
+		if mtProxyEligible(tunnel) {
+			t.Fatal("Kharej offered Iran-only MTProxy setup")
+		}
 	}
 }
 

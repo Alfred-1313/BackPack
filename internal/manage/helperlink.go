@@ -95,7 +95,7 @@ func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 			return LinkApplied{}, fmt.Errorf("the setup link has an invalid tunnel port")
 		}
 	}
-	if l.TUNPort > 65535 || l.HealthPort > 65535 {
+	if l.TUNPort > 65535 || l.HealthPort > 65535 || l.PortEnd < 0 || l.PortEnd > 65535 {
 		return LinkApplied{}, fmt.Errorf("the setup link has an invalid helper port")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)

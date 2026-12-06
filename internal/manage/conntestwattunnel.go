@@ -63,7 +63,10 @@ func (s *ConnTestIran) setupWatTunnel(ctx context.Context, c *connTestCase) erro
 		}
 		port = reply.Port
 	}
-	if port < 1 || port > 65535 || c.entry == 0 {
+	if !wattunnelcore.Transport(c.tr).Port {
+		port = 0
+	}
+	if wattunnelcore.Transport(c.tr).Port && (port < 1 || port > 65535) || c.entry == 0 {
 		return errors.New("no free WatTunnel test port")
 	}
 	cfg := config.WatTunnelConfig{Side: "iran", Direction: c.kind, Method: strings.TrimPrefix(c.tr, wattunnelcore.Prefix),
