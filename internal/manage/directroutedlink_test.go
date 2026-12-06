@@ -61,6 +61,9 @@ func TestRoutedLinkSetupFromPeer(t *testing.T) {
 			}
 			switch carrier {
 			case l3.CarrierL2TPv3:
+				if !cfg.L3.L2TPVortex || !got.L2TPVortex {
+					t.Fatal("both new endpoints must use the VortexL2 core")
+				}
 				if got.Addr != "203.0.113.5" || got.L2TPTunnelID != f.L2TPPeerTunnelID ||
 					got.L2TPPeerTunnelID != f.L2TPTunnelID || got.L2TPSessionID != f.L2TPPeerSessionID ||
 					got.L2TPPeerSessionID != f.L2TPSessionID {

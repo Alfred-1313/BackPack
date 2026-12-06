@@ -13,7 +13,7 @@ const sources = new Map([
 
 const builtIn = new Set([
   'tcp', 'tcpmux', 'stealth', 'pck', 'udp', 'kcp', 'quic', 'ws', 'wss', 'wsmux', 'wssmux',
-  'xdi', 'xdi+fec', 'spoof', 'sni', 'gre', 'ip6gre', 'gretap', 'l2tpv3',
+  'xdi', 'xdi+fec', 'spoof', 'sni', 'gre', 'ip6gre', 'gretap',
 ]);
 
 const gostNames = new Map([
@@ -24,6 +24,7 @@ const gostNames = new Map([
 
 export function transportDisplay(id = '', label = id) {
   id = (id || '').replace(/^(?:l3|direct)\//, '').replace(/^native\//, 'native-');
+  if (id === 'l2tpv3') return { name: 'L2TPv3 (IP)', source: 'VortexL2' };
   if (id.startsWith('udp2raw-') || id.startsWith('udp2raw/')) {
     const mode = id.slice('udp2raw-'.length);
     const names = {'easy-faketcp': 'Easy FakeTCP', faketcp: 'FakeTCP', udp: 'Raw UDP', icmp: 'ICMP'};

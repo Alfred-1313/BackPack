@@ -110,6 +110,12 @@ func TestConnectionTestRoutedLinksMirrorTheKernelSettings(t *testing.T) {
 			if carrier == l3.CarrierGRETAP && (c.l3.GREKey == 0 || peer.GREKey != c.l3.GREKey) {
 				t.Fatal("GRETAP key must match on both sides")
 			}
+			if carrier == l3.CarrierL2TPv3 {
+				far, err := peer.ToNewDirectTunnel().spec()
+				if err != nil || !c.l3.L2TPVortex || !far.L2TPVortex {
+					t.Fatalf("both Connection Test engines must use VortexL2: %v", err)
+				}
+			}
 			if carrier == l3.CarrierL2TPv3 &&
 				(c.l3.L2TPTunnelID == 0 || c.l3.L2TPPeerTunnelID == 0 ||
 					peer.L2TPTunnelID != c.l3.L2TPPeerTunnelID || peer.L2TPPeerTunnelID != c.l3.L2TPTunnelID ||

@@ -12,9 +12,10 @@ import (
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/tunnel/l3"
+	"github.com/backpack/backpack/internal/vortexl2"
 )
 
-func (n *NewDirectTunnel) setL2TPIDs() error {
+func (n *NewDirectTunnel) setL2TPIDs(existing string) error {
 	if n.L2TPTunnelID == 0 && n.L2TPPeerTunnelID == 0 && n.L2TPSessionID == 0 && n.L2TPPeerSessionID == 0 {
 		n.L2TPTunnelID = 1000 + rand.Uint32N(1<<30)
 		n.L2TPPeerTunnelID = 1000 + rand.Uint32N(1<<30)
@@ -24,8 +25,12 @@ func (n *NewDirectTunnel) setL2TPIDs() error {
 	if n.L2TPTunnelID == 0 || n.L2TPPeerTunnelID == 0 || n.L2TPSessionID == 0 || n.L2TPPeerSessionID == 0 {
 		return fmt.Errorf("fill all four L2TPv3 IDs, or leave all four blank to choose them")
 	}
-	for _, c := range existingL3Configs() {
-		if c.Carrier == l3.CarrierL2TPv3 && c.L2TPTunnelID == n.L2TPTunnelID {
+	for _, t := range List() {
+		if t.Name == existing {
+			continue
+		}
+		cfg, err := LoadTunnelConfig(t.Name)
+		if err == nil && cfg.L3.Carrier == l3.CarrierL2TPv3 && cfg.L3.L2TPTunnelID == n.L2TPTunnelID {
 			return fmt.Errorf("L2TPv3 tunnel ID %d is already used on this server", n.L2TPTunnelID)
 		}
 	}
@@ -100,6 +105,9 @@ func (n NewDirectTunnel) easyTierSpec(side directSide, existing string) (l3Spec,
 func routedLinkRunnable(carrier string) error {
 	switch strings.ToLower(strings.TrimSpace(carrier)) {
 	case l3.CarrierL2TPv3:
+		if err := vortexl2.Require(); err != nil {
+			return err
+		}
 		for _, module := range []string{"l2tp_netlink", "l2tp_ip", "l2tp_eth"} {
 			if err := exec.Command("modprobe", "-n", module).Run(); err != nil {
 				return fmt.Errorf("this server's running kernel is missing %s; install its L2TPv3 kernel modules", module)

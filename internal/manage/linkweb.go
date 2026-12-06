@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 )
 
@@ -165,6 +166,9 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 			info.MovePeerApply = movePeerCommand(raw, l.Host, target)
 		}
 		info.Install = InstallCommand(raw)
+		if l.Tr == l3.CarrierL2TPv3 {
+			info.Install = app.SourceInstallVortexL2Command(raw)
+		}
 		info.Where = "sudo backpack → Setup Kharej → Setup Link"
 		if managedTransport(l.Tr) {
 			info.Where = managedPeerMenu(l.Tr)

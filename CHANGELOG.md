@@ -2,6 +2,14 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.22
+
+- **VortexL2** is available as an optional core. New or rebuilt Direct L2TPv3 (IP)
+  tunnels use the verified VortexL2 module to create their kernel sessions.
+  Existing configurations keep their prior provisioner until they are rebuilt.
+- L2TPv3 Setup and Connection Test use the same managed interface and paired
+  tunnel/session IDs at both endpoints.
+
 ## v2.0.21
 
 - **Kharej tunnel removal** prints a compact heading and a colored result.

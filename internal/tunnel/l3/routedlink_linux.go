@@ -16,6 +16,7 @@ import (
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/tunnel/mssclamp"
+	"github.com/backpack/backpack/internal/vortexl2"
 )
 
 func (t *Tunnel) runRoutedLink(ctx context.Context) error {
@@ -103,13 +104,25 @@ func (t *Tunnel) runL2TPv3(ctx context.Context) error {
 		return fmt.Errorf("l3: interface %s is already in use", c.Iface)
 	}
 	tunnelID, sessionID := l2tpID(c.L2TPTunnelID), l2tpID(c.L2TPSessionID)
-	if err := run("ip", "l2tp", "add", "tunnel", "tunnel_id", tunnelID,
-		"peer_tunnel_id", l2tpID(c.L2TPPeerTunnelID), "encap", "ip", "local", local.String(), "remote", remote.String()); err != nil {
+	endpoint := vortexl2.Endpoint{Local: local.String(), Remote: remote.String(), Interface: c.Iface,
+		TunnelID: c.L2TPTunnelID, PeerTunnelID: c.L2TPPeerTunnelID, SessionID: c.L2TPSessionID, PeerSessionID: c.L2TPPeerSessionID}
+	if c.L2TPVortex {
+		err = endpoint.Create("tunnel")
+	} else {
+		err = run("ip", "l2tp", "add", "tunnel", "tunnel_id", tunnelID,
+			"peer_tunnel_id", l2tpID(c.L2TPPeerTunnelID), "encap", "ip", "local", local.String(), "remote", remote.String())
+	}
+	if err != nil {
 		return fmt.Errorf("l3: L2TPv3 tunnel creation failed: %w (requires the running kernel's l2tp_netlink and l2tp_ip modules)", err)
 	}
 	defer deleteEmptyL2TPTunnel(tunnelID)
-	if err := run("ip", "l2tp", "add", "session", "tunnel_id", tunnelID, "session_id", sessionID,
-		"peer_session_id", l2tpID(c.L2TPPeerSessionID), "name", c.Iface); err != nil {
+	if c.L2TPVortex {
+		err = endpoint.Create("session")
+	} else {
+		err = run("ip", "l2tp", "add", "session", "tunnel_id", tunnelID, "session_id", sessionID,
+			"peer_session_id", l2tpID(c.L2TPPeerSessionID), "name", c.Iface)
+	}
+	if err != nil {
 		return fmt.Errorf("l3: L2TPv3 Ethernet session creation failed: %w", err)
 	}
 	defer exec.Command("ip", "l2tp", "del", "session", "tunnel_id", tunnelID, "session_id", sessionID).Run()
@@ -135,7 +148,11 @@ func (t *Tunnel) runL2TPv3(ctx context.Context) error {
 	mssclamp.Apply("l3", c.Iface, mtu, c.MSSClamp, t.log)
 	link := &greLink{name: c.Iface, mssClamp: c.MSSClamp, mtu: mtu, log: t.log,
 		cleanup: func() {}} // the kernel removes the interface with its session
-	t.log.Infof("l3: L2TPv3 up on %s, mtu %d (IP protocol 115)", c.Iface, mtu)
+	engine := "L2TPv3"
+	if c.L2TPVortex {
+		engine = "VortexL2 L2TPv3"
+	}
+	t.log.Infof("l3: %s up on %s, mtu %d (IP protocol 115)", engine, c.Iface, mtu)
 	return t.watchRoutedLink(ctx, link, remote.String(), "IP protocol 115", nil)
 }
 

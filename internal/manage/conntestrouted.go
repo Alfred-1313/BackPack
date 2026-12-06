@@ -49,10 +49,11 @@ func (s *ConnTestIran) startPortlessCase(c *connTestCase, i int, carrier, host, 
 	}
 	if carrier == l3.CarrierL2TPv3 {
 		var form NewDirectTunnel
-		if err := form.setL2TPIDs(); err != nil {
+		if err := form.setL2TPIDs(""); err != nil {
 			return err
 		}
 		c.l3.RoutedLinkSettings = form.RoutedLinkSettings
+		c.l3.L2TPVortex = true
 	} else if carrier == l3.CarrierWaterWall {
 		c.l3.WaterWallProtocol = waterwall.DefaultProtocol
 		c.l3.MTU = 1400

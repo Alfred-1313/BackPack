@@ -344,7 +344,7 @@ func applyDirectLink(link ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 		}
 		form.ServerAddr = host
 	}
-	if n := form.ToNewDirectTunnel(); n.isGREPeer() || o.MovePeer && n.Carrier == l3.CarrierL2TPv3 {
+	if n := form.ToNewDirectTunnel(); n.isGREPeer() || n.Carrier == l3.CarrierL2TPv3 {
 		done, err := applyGREPeer(n, true, o.MovePeer)
 		done.Peer = n.PeerAddr
 		return done, err
