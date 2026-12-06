@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.23
+
+- VortexL2 Setup chooses a random unused private subnet for new links. The
+  Add tunnel form accepts an explicit pair when the peer already uses a subnet.
+  Rebuilding an existing VortexL2 link keeps its private addresses by default.
+
 ## v2.0.22
 
 - **VortexL2** is available as an optional core. New or rebuilt Direct L2TPv3 (IP)

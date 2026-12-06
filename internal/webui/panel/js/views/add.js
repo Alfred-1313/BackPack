@@ -393,6 +393,17 @@ export function addView(ctx, replaceName = '') {
       const directFields = directArea.querySelector('[name="name"]').closest('.grp3');
       const directPeer = directFields.querySelector('[data-when="server"] [name="peerAddr"]');
       const directPort = directFields.querySelector('[name="tunnelPort"]');
+      const vortexLocal = el('input', {type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: '10.42.0.1/30'});
+      const vortexPeer = el('input', {type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: '10.42.0.2'});
+      const vortexAddresses = el('details', {class: 'f3 full', hidden: true}, [
+        el('summary', {text: 'Private tunnel addresses'}),
+        el('div', {class: 'fgrid'}, [
+          el('label', {text: 'Iran tunnel address'}, [vortexLocal]),
+          el('label', {text: 'Kharej tunnel address'}, [vortexPeer]),
+        ]),
+        el('p', {class: 'hint', text: 'Leave both blank for automatic selection. If Kharej already uses that subnet, enter a free pair on both servers and generate a new Setup command.'}),
+      ]);
+      directFields.querySelector('[name="ports"]').closest('.f3').after(vortexAddresses);
       const omniGreKey = el('input', { id: 'omniGreKey', type: 'number', min: 1, max: 65535, step: 1,
         placeholder: 'Automatic', 'aria-describedby': 'omniGreKeyHint' });
       const randomOmniKey = el('button', { type: 'button', class: 'mini3 rnd', text: 'Random',
@@ -884,6 +895,7 @@ export function addView(ctx, replaceName = '') {
         const isEasyTier = easyTierSelected();
         const isWaterWall = waterWallSelected();
         waterWallOptions.hidden = !isWaterWall;
+        vortexAddresses.hidden = !direct || chosen.carrier !== 'l2tpv3';
         const isMatrix = matrixSelected();
         show('.step3rev', !direct);
         show('.step3direct', direct);
@@ -2508,6 +2520,10 @@ export function addView(ctx, replaceName = '') {
         preferredFamily = direct.setupFamily;
         paintAddressFamily();
         restoreWizardFields({...direct, routedAcceptUdp: direct.acceptUdp});
+        if (chosen.carrier === 'l2tpv3') {
+          vortexLocal.value = direct.localIp || '';
+          vortexPeer.value = direct.peerIp || '';
+        }
         if (easyTierSelected()) easyTierProtocol.value = direct.easytierProtocol || 'tcp';
         if (waterWallSelected()) {
           waterWallProtocol.value = direct.waterwallProtocol || waterWallDefaultProtocol;
@@ -3119,6 +3135,10 @@ export function addView(ctx, replaceName = '') {
           }, api.directPeerSetup);
         }
         if (automaticDirect()) {
+          if (chosen.carrier === 'l2tpv3') {
+            payload.localIp = vortexLocal.value.trim();
+            payload.peerIp = vortexPeer.value.trim();
+          }
           if (tuning) {
             payload.preset = tuning.preset;
             payload.mtu = tuning.value;

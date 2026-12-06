@@ -397,6 +397,25 @@ func StartDirectPeerSetup(ctx context.Context, form NewDirectTunnel) (SetupLinkI
 	if name := strings.TrimSpace(form.Name); canStageRebuild(ctx, name) {
 		existing = name
 	}
+	if form.Carrier == l3.CarrierL2TPv3 && strings.TrimSpace(form.LocalIP) == "" && strings.TrimSpace(form.PeerIP) == "" {
+		if existing != "" {
+			cfg, err := LoadTunnelConfig(existing)
+			if err != nil {
+				return SetupLinkInfo{}, err
+			}
+			if cfg.L3.Carrier == l3.CarrierL2TPv3 {
+				form.LocalIP, form.PeerIP = cfg.L3.LocalIP, cfg.L3.PeerIP
+			}
+		}
+		if strings.TrimSpace(form.LocalIP) == "" && strings.TrimSpace(form.PeerIP) == "" {
+			local, peer, err := SuggestDirectSubnet("")
+			if err != nil {
+				return SetupLinkInfo{}, err
+			}
+			form.LocalIP, form.PeerIP = local, peer
+		}
+		preview.LocalIP, preview.PeerIP = form.LocalIP, form.PeerIP
+	}
 	spec, err := preview.specFor(existing)
 	if err != nil {
 		return SetupLinkInfo{}, err
