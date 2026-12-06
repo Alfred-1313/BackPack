@@ -32,6 +32,13 @@ was IPv4, using the existing signed `v6.2.1-offline-fix1` PenguTunnel core on bo
   servers found no owned test configurations, unit files, processes or TUN devices.
   Original active services, including GOST units, remained active.
 
+Follow-up staging cleanup on 2026-12-06 removed 14 verified, unused BackPack QA
+directories from Finland, reclaiming 504,540 KiB (about 493 MiB). This included
+the v2.0.27 deployment copies, probe scripts/secrets and older integration-test
+workspaces. Checks confirmed that none were mounted or in use before deletion;
+the currently active BackPack services and installed runtime hash were unchanged.
+The installed cores and normal backups/restore points were retained.
+
 | Direct mode | Wizard + peer Setup | TCP echo | Connection Test | Both ends removed |
 | --- | --- | --- | --- | --- |
 | `tcpfwd` | Pass | Pass | 60/60 (ok) | Pass |
