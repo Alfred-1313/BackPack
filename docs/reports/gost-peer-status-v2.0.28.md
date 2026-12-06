@@ -51,6 +51,16 @@ the [upstream Relay documentation](https://www.gost.run/en/tutorials/protocols/r
 - Both live test workspaces and their processes/configurations were removed.
   The pre-existing active BackPack/GOST services remained active. No test
   systemd units, firewall rules or persistent network devices were created.
+- The tested v2.0.28 binary was deployed on Germany and Finland. Chromium
+  authenticated to both real panels and verified the existing native GOST
+  listener cards: Listening with a warning tone, no loopback latency and the
+  explanatory detail. Inventory retained traffic totals and rate history.
+  The original tunnel services remained active; browser checks caused no
+  JavaScript exceptions. The prior binaries were retained locally, rather than
+  leaving deployment staging copies on the servers.
+- Targeted `go vet -copylocks=false` passed for gostdirect, webui, cli and
+  manage/health. The existing unrelated manage copylocks warnings are excluded;
+  a clean full-repository vet run is not claimed.
 
 Two source-based regression guards were updated to match current architecture:
 the shared-health function is passed into the list cache, and core-download job
