@@ -1,5 +1,9 @@
 # Automatic endpoint addresses in Setup
 
+The current owner requirement is [TR-04 in the transport rules](transmission-rules.md#tr-04--تشخیص-خودکار-آدرس-دو-سرور).
+Keep this implementation guidance aligned when that rule changes. The dated
+audit below records the inspected baseline, not a promise about later builds.
+
 ## Required behavior
 
 The normal Iran panel wizard and its generated Kharej command must work without

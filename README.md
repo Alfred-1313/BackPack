@@ -143,6 +143,9 @@ See [Choosing a transport](docs/choosing-a-transport.md).
 
 # Documentation
 
+[Transport rules / قوانین ترنسمیشن‌ها](docs/transmission-rules.md) records the
+owner's current requirements and the review checklist for every core.
+
 BackPack intentionally separates **setup tutorials** from **technical reference**.
 
 ## Tutorials
