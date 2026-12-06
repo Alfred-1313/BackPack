@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.33
+
+- Show the configured tunnel interface beside the remote IP for portless tunnels
+  such as GRE and L2TPv3 (IP).
+
 ## v2.0.32
 
 - Put the remote server IP and actual tunnel port in the tunnel card details.
