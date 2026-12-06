@@ -2,6 +2,10 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.26
+
+- Remove the Support and Bug reports shortcuts from Overview.
+
 ## v2.0.25
 
 - Health check has a red Download all button for missing cores, with sequential
