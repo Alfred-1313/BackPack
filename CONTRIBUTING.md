@@ -36,9 +36,12 @@ drops, find out what stopped being exercised before lowering it.
 
 ## Adding a transport
 
-Check whether an existing transport uses the same wire protocol, direction
-and forwarding behavior before adding another choice. A different name alone
-does not establish a new transport.
+Read the owner's [transport rules](docs/transmission-rules.md) before adding or
+changing a transport. Keep each imported engine's supported transports available
+under that engine, even when another core uses the same transport name. Record
+technical differences from source and tests; a shared name alone is not grounds
+for skipping an engine's mode or claiming identical behavior. Every core-labelled
+choice must run that core's own implementation.
 
 Every new transport belongs in both the web panel's **Add a tunnel** and
 **Connection Test**. Verify that the panel builds Iran's configuration and

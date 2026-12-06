@@ -7,6 +7,7 @@ Reference pages: what each part of Backpack **is**, and every setting it has.
 - Looking for the **overview and install**? → [main README](../README.md)
 
 ### Start here
+- [قوانین ترنسمیشن‌ها](transmission-rules.md) — الزامات مالک پروژه و چک‌لیست بررسی هر هسته
 - [The CLI menu — complete reference](cli-menu.md) — every option in every menu,
   including the advanced Fine Tune settings
 - [Server layout (file locations)](server-layout.md)

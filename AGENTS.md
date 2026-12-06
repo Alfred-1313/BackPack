@@ -1,5 +1,13 @@
 # BackPack maintenance
 
+- Read `docs/transmission-rules.md` before transport work. It is the canonical,
+  evolving record of the owner's transport requirements. Identify durable rules
+  in the owner's requests and update that document in the same pull request as
+  relevant work. Apply explicit later changes to the existing rule, recording
+  what it supersedes; do not keep contradictory active rules. Keep one-off task
+  requests and proposed designs separate from accepted requirements. Rule text
+  is not proof of implementation: report actual verification and outstanding gaps
+  separately. Publish rule changes through the normal GitHub PR workflow.
 - Branch from the latest `main` and open a pull request for each BackPack update.
   Wait for the owner's approval before publishing a release as latest.
 - Give each published BackPack update a new version. Increment the patch for
