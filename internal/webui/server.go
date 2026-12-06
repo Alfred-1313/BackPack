@@ -453,6 +453,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/udp2raw/update", s.requireAdmin(s.handleUDP2RawUpdate))
 	mux.HandleFunc("/api/wattunnel/core", s.requireAdmin(s.handleWatTunnelCore))
 	mux.HandleFunc("/api/eztunnel/core", s.requireAdmin(s.handleEZTunnelCore))
+	mux.HandleFunc("/api/vortexl2/update", s.requireAdmin(s.handleVortexL2Update))
+	mux.HandleFunc("/api/vortexl2/core", s.requireAdmin(s.handleVortexL2Core))
 	mux.HandleFunc("/api/udp2raw/core", s.requireAdmin(s.handleUDP2RawCore))
 	mux.HandleFunc("/api/pengu", s.requireAdmin(s.handlePengu))
 	mux.HandleFunc("/api/direct/options", s.requireAuth(s.handleDirectOptions))

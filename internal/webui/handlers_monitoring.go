@@ -28,6 +28,7 @@ import (
 	"github.com/backpack/backpack/internal/tunnel/naive"
 	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/udppadder"
+	"github.com/backpack/backpack/internal/vortexl2"
 	"github.com/backpack/backpack/internal/waterwall"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 	"github.com/backpack/backpack/internal/xraycore"
@@ -114,6 +115,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			}
 			if engines[i].Name == wattunnelcore.Label && wattunnelcore.Supported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "wattunnel"
+			}
+			if engines[i].Name == vortexl2.Label && vortexl2.Supported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "vortexl2"
 			}
 			if engines[i].Name == eztunnelcore.Label && eztunnelcore.Supported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "eztunnel"

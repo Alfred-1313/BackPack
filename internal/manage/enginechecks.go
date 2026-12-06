@@ -22,6 +22,7 @@ import (
 	"github.com/backpack/backpack/internal/singboxcore"
 	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/udppadder"
+	"github.com/backpack/backpack/internal/vortexl2"
 	"github.com/backpack/backpack/internal/waterwall"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 	"github.com/backpack/backpack/internal/xraycore"
@@ -127,7 +128,13 @@ func EngineChecks(parent context.Context) []EngineCheck {
 	if version, err := udp2rawcore.InstalledVersion(); err == nil {
 		raw.Level, raw.Version, raw.Detail = "ok", version, "Installed from "+udp2rawcore.Repository
 	}
-	checks = append(checks, wt, raw, ez)
+	vortex := EngineCheck{Group: group, Name: vortexl2.Label, Level: "fail", Detail: "VortexL2 core not installed", GitHubRepository: vortexl2.Repository}
+	if version, err := vortexl2.InstalledVersion(); err == nil {
+		vortex.Level, vortex.Version, vortex.Detail = "ok", version, "Verified source from "+vortexl2.Repository
+	} else if !errors.Is(err, os.ErrNotExist) {
+		vortex.Detail = err.Error()
+	}
+	checks = append(checks, wt, raw, ez, vortex)
 	padding := EngineCheck{Group: group, Name: udppadder.Label, Level: "fail", Detail: "Verified UDP Padder binaries missing"}
 	if version, source, err := udppadder.InstalledVersion(); err == nil {
 		padding.Level, padding.Version, padding.Detail = "ok", version, source

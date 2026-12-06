@@ -31,7 +31,7 @@ test('the Naive core is required on its client end and sing-box on Iran', () => 
 });
 
 test('native transports stay available without optional cores', () => {
-  for (const transport of ['tcp', 'tcpmux', 'ws', 'wss', 'gre', 'gretap', 'l2tpv3', 'pck', 'native-dagger-http', 'native-dagger-https', 'native-dagger-xhttp']) {
+  for (const transport of ['tcp', 'tcpmux', 'ws', 'wss', 'gre', 'gretap', 'pck', 'native-dagger-http', 'native-dagger-https', 'native-dagger-xhttp']) {
     assert.equal(coreError(transport, {}), '', transport);
   }
 });

@@ -63,6 +63,8 @@ func ctTerminalCore(tr string) string {
 		return "WatTunnel"
 	case "eztunnel":
 		return "EZTunnel"
+	case "vortexl2":
+		return "VortexL2"
 	case "matrix":
 		return "Tinc"
 	case "gost-2":

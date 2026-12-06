@@ -22,6 +22,7 @@ import (
 	"github.com/backpack/backpack/internal/tunnel/naive"
 	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/udppadder"
+	"github.com/backpack/backpack/internal/vortexl2"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 	"github.com/backpack/backpack/internal/xraycore"
 )
@@ -48,6 +49,8 @@ func ctCoreID(tr string) string {
 		return "xray"
 	case tr == "udp-padder":
 		return "udp-padder"
+	case tr == l3.CarrierL2TPv3:
+		return "vortexl2"
 	case tr == l3.CarrierEasyTier:
 		return "easy-mesh"
 	case matrix.IsDirectionalMode(tr):
@@ -72,6 +75,9 @@ func ctCoreID(tr string) string {
 
 func ctInstalledTestCore(ctx context.Context, id string) string {
 	switch id {
+	case "vortexl2":
+		v, _ := vortexl2.InstalledVersion()
+		return v
 	case "ctunnel":
 		v, _ := ctunnelcore.InstalledVersion()
 		return v
@@ -165,6 +171,11 @@ func ctInstallTestCore(ctx context.Context, id, version string) error {
 			return wattunnelcore.InstallUpdate(ctx, version)
 		}
 		return wattunnelcore.Ensure(ctx)
+	case "vortexl2":
+		if version == "" {
+			version = vortexl2.Version
+		}
+		return vortexl2.InstallUpdate(ctx, version)
 	case "eztunnel":
 		if version != "" {
 			return eztunnelcore.InstallUpdate(ctx, version)

@@ -22,6 +22,7 @@ import (
 	"github.com/backpack/backpack/internal/tunnel/naive"
 	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/udppadder"
+	"github.com/backpack/backpack/internal/vortexl2"
 	"github.com/backpack/backpack/internal/waterwall"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 	"github.com/backpack/backpack/internal/xraycore"
@@ -54,6 +55,10 @@ var coreUpdaters = []coreUpdater{
 	{"wattunnel", wattunnelcore.Label, wattunnelcore.Supported, latestCoreUpdate(wattunnelcore.CheckUpdate, func(r wattunnelcore.Release) string { return r.Latest }, wattunnelcore.InstallUpdate)},
 	{"udp2raw", udp2rawcore.Label, udp2rawcore.Supported, latestCoreUpdate(udp2rawcore.CheckUpdate, func(r udp2rawcore.Release) string { return r.Latest }, udp2rawcore.InstallUpdate)},
 	{"eztunnel", eztunnelcore.Label, eztunnelcore.Supported, latestCoreUpdate(eztunnelcore.CheckUpdate, func(r eztunnelcore.Release) string { return r.Latest }, eztunnelcore.InstallUpdate)},
+	{"vortexl2", vortexl2.Label, vortexl2.Supported, func(ctx context.Context, log func(string)) error {
+		log("Verified release " + vortexl2.Version)
+		return vortexl2.InstallUpdate(ctx, vortexl2.Version)
+	}},
 	{"backpack", "BackPack", nil, func(_ context.Context, log func(string)) error {
 		_, err := ApplyUpdate(log)
 		return err

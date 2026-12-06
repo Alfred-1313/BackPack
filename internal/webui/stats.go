@@ -47,6 +47,7 @@ type TunnelInfo struct {
 	// out because there was one field where there are two facts.
 	Direction string `json:"direction"`
 	Carrier   string `json:"carrier"`
+	Core      string `json:"core,omitempty"`
 	Addr      string `json:"addr"`
 	// PeerIP is the observed or resolved far end; Addr remains the configured endpoint.
 	PeerIP       string  `json:"peerIP,omitempty"`
@@ -692,6 +693,12 @@ func peerHost(peer string) string {
 func fillDirectConfig(info *TunnelInfo, cfg config.Config) {
 	if !cfg.L3.Enabled() {
 		return
+	}
+	if cfg.L3.Carrier == l3.CarrierL2TPv3 {
+		info.Core = "BackPack"
+		if cfg.L3.L2TPVortex {
+			info.Core = "VortexL2"
+		}
 	}
 	info.Interface = cfg.L3.Iface
 	if info.Interface == "" {

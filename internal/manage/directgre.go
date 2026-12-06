@@ -478,9 +478,10 @@ func (n NewDirectTunnel) greSpecFor(side directSide, carrier, existing string) (
 		key = freeGREKey()
 	}
 	if carrier == l3.CarrierL2TPv3 {
-		if err := n.setL2TPIDs(); err != nil {
+		if err := n.setL2TPIDs(existing); err != nil {
 			return l3Spec{}, err
 		}
+		n.L2TPVortex = true
 	} else if other := greTunnelJoining(carrier, host, key); carrier != l3.CarrierWaterWall && other != "" && other != existing {
 		return l3Spec{}, fmt.Errorf("tunnel %s already joins %s using %s with key %d; choose another key on both ends",
 			other, host, carrierLabel(carrier), key)

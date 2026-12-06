@@ -75,6 +75,11 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 		return out, err
 	}
 	n.Carrier = carrier
+	if carrier == l3.CarrierL2TPv3 {
+		if err := routedLinkRunnable(carrier); err != nil {
+			return out, err
+		}
+	}
 	var existing string
 	if l3.KernelCarrier(carrier) {
 		existing = greTunnelJoining(carrier, n.PeerAddr, n.GREKey)
@@ -88,6 +93,9 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 			return out, err
 		}
 		sameEndpoint := cfg.L3.Mode == "listen" && cfg.L3.Carrier == carrier && sameGREEndpoint(cfg.L3.Addr, n.PeerAddr)
+		if carrier == l3.CarrierL2TPv3 {
+			sameEndpoint = sameEndpoint && matchesGREMove(cfg.L3, n)
+		}
 		if movePeer && !matchesGREMove(cfg.L3, n) {
 			return out, fmt.Errorf("cannot move %q: the carrier, paired key or session IDs, and private tunnel addresses must match", n.Name)
 		}
@@ -143,6 +151,9 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 	// Keep local interface selection, binding, and administrative settings.
 	local := directSpecFrom(existing, old)
 	before := local.Render()
+	if carrier == l3.CarrierL2TPv3 {
+		local.L2TPVortex = true
+	}
 	if movePeer {
 		local.Addr = n.PeerAddr
 	} else {

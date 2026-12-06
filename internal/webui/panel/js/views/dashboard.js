@@ -254,8 +254,9 @@ function card(t, idx) {
   const up = isUp(t);
   const dir = t.direction === 'direct' ? 'Direct' : t.transport === 'matrix' && !t.direction ? '' : 'Reverse';
   const id = t.carrier || t.transport || '';
-  const { name: carrier, source: engine } = transportDisplay(t.transport || id,
+  const { name: carrier, source } = transportDisplay(t.transport || id,
     t.routedID ? id : t.transport === 'udp-padder' ? 'UDP Padder' : id.toUpperCase());
+  const engine = t.core || source;
   // ports arrives as one ", "-joined string, not a list — an empty one is
   // falsy and so used to fall through to a harmless [], which is why only a
   // tunnel that actually forwards a port ever hit this.
@@ -497,7 +498,7 @@ function cardSig(t) {
   return JSON.stringify([
     t.state, t.stateDetail, t.quotaHit, t.kcpLossPercent > 2, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.addr, t.peerIP, t.ports,
     t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort,
-    t.preset, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.interface, t.canRoutedSetup, t.canRoutedEdit, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
+    t.preset, t.core, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.interface, t.canRoutedSetup, t.canRoutedEdit, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
   ]);
 }
 

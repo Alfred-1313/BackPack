@@ -22,6 +22,9 @@ func (s L3Spec) renderRoutedLink() string {
 	writeKV(&b, "carrier", quote(s.Carrier))
 	writeKV(&b, "addr", quote(s.Addr))
 	if s.Carrier == l3.CarrierL2TPv3 {
+		if s.L2TPVortex {
+			writeKV(&b, "l2tp_vortex", "true")
+		}
 		if s.GRELocal != "" {
 			writeKV(&b, "gre_local", quote(s.GRELocal))
 		}

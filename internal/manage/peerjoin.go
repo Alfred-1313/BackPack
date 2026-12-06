@@ -136,6 +136,9 @@ func startPeerJoinProtocol(parent context.Context, host, name, kind string, matr
 	raw := peerJoinScheme + base64.RawURLEncoding.EncodeToString(payload)
 	info := SetupLinkInfo{Name: name, For: "kharej", Kind: kind, Apply: "sudo backpack link apply '" + raw + "'",
 		Install: app.SourceInstallCommand("link", "apply", raw), Where: "Peer terminal", Pending: true, Matrix: matrixJoin}
+	if display, ok := parent.Value(peerSetupDisplayKey{}).(PendingPeerSetup); ok && display.Transport == "l3/"+l3.CarrierL2TPv3 {
+		info.Install = app.SourceInstallVortexL2Command(raw)
+	}
 	expires, _ := ctx.Deadline()
 	var entry *pendingPeerEntry
 	// Invitations and handshakes for an existing tunnel do not replace its card.
@@ -338,6 +341,11 @@ func StartDirectPeerSetup(ctx context.Context, form NewDirectTunnel) (SetupLinkI
 	}
 	if form.Side != "iran" {
 		return SetupLinkInfo{}, errors.New("create the Setup command on Iran")
+	}
+	if form.Carrier == l3.CarrierL2TPv3 {
+		if err := routedLinkRunnable(form.Carrier); err != nil {
+			return SetupLinkInfo{}, err
+		}
 	}
 	if _, hasTuning := SetupPerformanceOptions()[form.Carrier]; hasTuning {
 		tuning := SetupTuning{Preset: form.Preset}
