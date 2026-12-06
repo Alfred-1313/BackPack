@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/manage"
 )
 
@@ -48,6 +49,36 @@ func TestLinkApplyTakesTheLinkAndSaysWhetherItConnected(t *testing.T) {
 	awaitLink = func(string, time.Duration) (bool, string) { return false, "control channel not up" }
 	if r := Run([]string{"link", "apply", "backpack://x"}); r.Code != CodeUnhealthy || !strings.Contains(r.Out, "Not connected yet") {
 		t.Errorf("an unconnected tunnel: exit %d\n%s", r.Code, r.Out)
+	}
+}
+
+func TestGostNameConflictHasAShortPrivateFailureReport(t *testing.T) {
+	oldApply, oldRoot, oldColor := applyLink, isRoot, Color
+	t.Cleanup(func() { applyLink, isRoot, Color = oldApply, oldRoot, oldColor })
+	isRoot = func() bool { return true }
+	applyLink = func(string, manage.LinkApplyOptions) (manage.LinkApplied, error) {
+		return manage.LinkApplied{}, &gostdirect.NameConflictError{Name: "DE-Static"}
+	}
+	const token = "backpack://p.private-fixture"
+	for _, colored := range []bool{false, true} {
+		Color = colored
+		r := Run([]string{"link", "apply", token})
+		if r.Code != CodeFailed || r.Out != "" || strings.Count(r.Err, "\n") != 4 {
+			t.Fatalf("expected three short lines on stderr: %+v", r)
+		}
+		for _, text := range []string{"Backpack · setup link", `GOST tunnel "DE-Static" already exists.`, "Choose another name on Iran or remove the existing tunnel."} {
+			if !strings.Contains(r.Err, text) {
+				t.Fatalf("missing %q: %s", text, r.Err)
+			}
+		}
+		for _, text := range []string{token, "[Errno", "/etc/backpack", "Connected", "created"} {
+			if strings.Contains(r.Err, text) {
+				t.Fatalf("leaked or misleading %q: %s", text, r.Err)
+			}
+		}
+		if colored != strings.Contains(r.Err, "\033[31m") {
+			t.Fatal("incorrect color fallback")
+		}
 	}
 }
 
