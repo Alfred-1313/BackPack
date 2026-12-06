@@ -245,6 +245,17 @@ function pendingCard(t) {
   </div>`;
 }
 
+function runningPorts(ports) {
+  const entries = String(ports || '').split(',').map(port => port.trim()).filter(Boolean);
+  return `<details class="running-ports">
+    <summary class="per">Running ports${CHEV}</summary>
+    <div class="permenu ports-list" role="region" aria-label="Forwarded ports" tabindex="0">
+      ${entries.length ? `<ul>${entries.map(port => `<li>${esc(port)}</li>`).join('')}</ul>`
+        : '<p>No forwarded ports</p>'}
+    </div>
+  </details>`;
+}
+
 function card(t, idx) {
   if (t.state === 'waiting-peer' || t.state === 'setup-failed') return pendingCard(t);
   const up = isUp(t);
@@ -284,8 +295,18 @@ ${field(t, idx)}
 
   <div class="kind">
     ${tunnelCardBadges(t)}
-    ${st ? `<button type="button" class="per" data-per-open aria-haspopup="true"
-      title="What the chart covers">${esc(per.label)}${CHEV}</button>` : ''}
+    <div class="card-controls">
+      ${st ? `<div class="chart-window">
+        <button type="button" class="per" data-per-open aria-haspopup="true"
+          title="What the chart covers">${esc(per.label)}${CHEV}</button>
+        <div class="permenu">
+          <i>Chart window</i>
+          ${PERIODS.map(o => `<button data-per="${o.key}" class="${o.key === per.key ? 'on' : ''}"
+            title="${esc(o.note)}">${esc(o.label)}</button>`).join('')}
+        </div>
+      </div>` : ''}
+      ${runningPorts(t.ports)}
+    </div>
   </div>
 
   <!-- Said in full, on the card, because it is the one failure where every
@@ -327,12 +348,6 @@ ${t.quotaSettable || t.botRelay || st ? `<div class="mfoot">
     <button class="btn" data-act="more" title="Tunnel actions" aria-label="Tunnel actions" aria-haspopup="true">${BTN.more}</button>
   </div>
 </div>
-
-${st ? `<div class="permenu">
-  <i>Chart window</i>
-  ${PERIODS.map(o => `<button data-per="${o.key}" class="${o.key === per.key ? 'on' : ''}"
-    title="${esc(o.note)}">${esc(o.label)}</button>`).join('')}
-</div>` : ''}
 
 <div class="card-more">
   <button data-do="start"><span>${svg('play')}</span>Start</button>
@@ -476,7 +491,7 @@ function paintReading(el, t) {
 function cardSig(t) {
   return JSON.stringify([
     t.state, t.stateDetail, t.quotaHit, t.kcpLossPercent > 2, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.peerIP,
-    t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort, t.interface,
+    t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort, t.interface, t.ports,
     t.preset, t.core, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.canRoutedSetup, t.canRoutedEdit, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
   ]);
 }
@@ -590,7 +605,7 @@ export function dashboard(ctx) {
     const menu = card?.querySelector('.permenu');
     if (!menu) return;
     const was = menu.classList.contains('on');
-    view.querySelectorAll('.permenu.on,.card-more.on').forEach(m => m.classList.remove('on'));
+    closeSheets();
     menu.classList.toggle('on', !was);
   });
 
@@ -626,7 +641,7 @@ export function dashboard(ctx) {
         const sheet = btn.closest('.c7').querySelector('.card-more');
         if (!sheet) return;
         const was = sheet.classList.contains('on');
-        view.querySelectorAll('.card-more.on').forEach(s => s.classList.remove('on'));
+        closeSheets();
         sheet.classList.toggle('on', !was);
         break;
       }
@@ -753,8 +768,18 @@ export function dashboard(ctx) {
     store.refresh();
   });
 
-  const closeSheets = () =>
-    view.querySelectorAll('.card-more.on,.permenu.on').forEach(s => s.classList.remove('on'));
+  const closeSheets = ev => {
+    view.querySelectorAll('.card-more.on,.permenu.on').forEach(sheet => sheet.classList.remove('on'));
+    view.querySelectorAll('.running-ports[open]').forEach(ports => {
+      if (!ev || !ports.contains(ev.target)) ports.open = false;
+    });
+  };
+  const offPortsEscape = delegate(view, 'keydown', '.running-ports[open]', (ev, ports) => {
+    if (ev.key !== 'Escape') return;
+    ev.preventDefault();
+    ports.open = false;
+    ports.querySelector('summary').focus();
+  });
   document.addEventListener('click', closeSheets);
 
   ctx.setTeardown(() => {
@@ -762,6 +787,7 @@ export function dashboard(ctx) {
     offView();
     offPerOpen();
     offPerPick();
+    offPortsEscape();
     offAct();
     offDo();
     document.removeEventListener('click', closeSheets);

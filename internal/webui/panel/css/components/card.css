@@ -14,7 +14,8 @@
     display:flex;flex-direction:column;min-height:344px;
     box-shadow:var(--glass-lift);
     transition:border-color .3s var(--spring),transform .12s ease-out}
-.c7:has(.card-more.on){overflow:visible;z-index:8}
+.c7:has(.card-more.on,.permenu.on,.running-ports[open]){overflow:visible;z-index:8}
+.c7:has(.permenu.on,.running-ports[open]) .inner{overflow:visible;z-index:7}
 .c7:hover{border-color:var(--ln2)}
 .c7.warn{border-color:color-mix(in srgb,var(--wr) 34%,transparent)}
 .c7.compact{min-height:0;align-self:start}
@@ -159,21 +160,29 @@ body:not([data-accent]) .c7 .qm.ok .qm-bar i{background:var(--tx2)}
    peak/low/avg, and the extra control pushed all three off the card — the
    page-level container query that would have hidden them measures the page,
    not the card, so a wide window full of narrow cards never triggered it.
-   A <button> rather than a wrapped <span>, because .kind styles its spans as
-   chips and this is a control, not a label. The menu is a child of the card:
-   .inner clips, and a dropdown clipped by its own row is not a dropdown. */
-.c7 .per{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:4px;
+   Running ports sits below the chart window and uses the same controls. */
+.c7 .card-controls{position:relative;display:flex;flex:none;flex-direction:column;align-items:flex-end;margin-left:auto}
+.c7 .chart-window{display:flex}
+.c7 .running-ports{position:relative}
+.c7 .per{display:inline-flex;align-items:center;gap:4px;
   padding:3px 7px;border:0;border-radius:7px;background:transparent;font:inherit;
   font-size:10.5px;font-weight:580;color:var(--dim);cursor:pointer;white-space:nowrap;
   transition:background .2s ease,color .2s ease}
 .c7 .per:hover{background:var(--sunk);color:var(--tx2)}
 .c7 .per svg{width:9px;height:9px;fill:none;stroke:currentColor;stroke-width:1.6;
   stroke-linecap:round;stroke-linejoin:round}
-.c7 .permenu{position:absolute;right:16px;top:92px;z-index:6;min-width:142px;padding:4px;
+.c7 .running-ports .per{display:flex;list-style:none;pointer-events:auto}
+.c7 .running-ports .per::-webkit-details-marker{display:none}
+.c7 .permenu{position:absolute;right:0;top:calc(100% + 4px);z-index:6;min-width:142px;padding:4px;
   background:var(--s1);border:1px solid var(--ln2);border-radius:13px;box-shadow:var(--lift);
-  transform-origin:top right;transform:scale(.94) translateY(-4px);opacity:0;pointer-events:none;
+  transform-origin:top right;transform:scale(.94) translateY(-4px);opacity:0;visibility:hidden;pointer-events:none;
   transition:transform .3s var(--spring),opacity .18s ease}
-.c7 .permenu.on{transform:none;opacity:1;pointer-events:auto}
+.c7 .permenu.on,.c7 .ports-list{transform:none;opacity:1;visibility:visible;pointer-events:auto}
+.c7 .ports-list{max-width:240px;max-height:168px;overflow:auto;overscroll-behavior:contain}
+.c7 .ports-list ul{list-style:none;margin:0;padding:0}
+.c7 .ports-list li,.c7 .ports-list p{margin:0;padding:7px 10px;font-size:12px;
+  color:var(--tx2);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.c7 .ports-list li + li{border-top:1px solid var(--ln)}
 .c7 .permenu button{display:flex;align-items:center;justify-content:space-between;gap:10px;
   width:100%;padding:8px 10px;border:0;background:transparent;border-radius:9px;
   font:inherit;font-size:12px;color:var(--tx);text-align:left;cursor:pointer}
@@ -203,7 +212,7 @@ body:not([data-accent]) .c7 .qm.ok .qm-bar i{background:var(--tx2)}
 .c7 .dot.off{background:var(--faint);animation:none}
 @keyframes bp{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 45%,transparent)}
   70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
-.c7 .kind{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-height:22px;margin-top:11px}
+.c7 .kind{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px;min-height:22px;margin-top:11px}
 .c7 .kind > span{font-size:12px;font-weight:620;letter-spacing:0;
   padding:3px 8px;border-radius:6px;background:var(--sunk);color:var(--mu)}
 .c7 .kind .carrier{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;overflow-wrap:anywhere}
