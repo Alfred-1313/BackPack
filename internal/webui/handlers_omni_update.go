@@ -260,7 +260,7 @@ func (s *server) serveReleaseCore(w http.ResponseWriter, r *http.Request, core r
 			http.Error(w, "invalid "+core.name+" release tag", http.StatusBadRequest)
 			return
 		}
-		job, err := s.jobs.Start(s.jobCtx(), core.jobKind, req.Version, func(ctx context.Context, p *control.Progress) (any, error) {
+		job, err := s.jobs.StartGrouped(s.jobCtx(), core.jobKind, req.Version, coreInstallGroup, func(ctx context.Context, p *control.Progress) (any, error) {
 			timeout := core.installTimeout
 			if timeout == 0 {
 				timeout = 2 * time.Minute

@@ -108,11 +108,22 @@ func (p *Progress) Download(asset string, received, total int64) {
 	}
 }
 
+// Snapshot publishes an immutable intermediate result for a running job.
+// Callers must copy mutable slices or maps before publishing them.
+func (p *Progress) Snapshot(result any) {
+	p.jobs.mu.Lock()
+	defer p.jobs.mu.Unlock()
+	if entry, ok := p.jobs.live[p.id]; ok {
+		entry.job.Result = result
+	}
+}
+
 // Jobs is the registry. The zero value is not usable; call NewJobs.
 type Jobs struct {
 	mu      sync.Mutex
 	live    map[string]*entry // by id
 	byKind  map[string]string // kind -> the id currently running
+	byGroup map[string]string // mutually exclusive operations
 	history []Job             // finished, oldest first
 
 	// keep is how many finished jobs are remembered. Enough that an operator
@@ -130,15 +141,17 @@ type Jobs struct {
 type entry struct {
 	job    Job
 	cancel context.CancelFunc
+	group  string
 }
 
 // NewJobs builds a registry.
 func NewJobs() *Jobs {
 	return &Jobs{
-		live:   map[string]*entry{},
-		byKind: map[string]string{},
-		keep:   50,
-		now:    time.Now,
+		live:    map[string]*entry{},
+		byKind:  map[string]string{},
+		byGroup: map[string]string{},
+		keep:    50,
+		now:     time.Now,
 	}
 }
 
@@ -161,20 +174,33 @@ func (e ErrBusy) Error() string {
 // rollout running against servers nobody is watching.
 func (j *Jobs) Start(parent context.Context, kind, target string,
 	work func(ctx context.Context, p *Progress) (any, error)) (Job, error) {
+	return j.StartGrouped(parent, kind, target, "", work)
+}
+
+// StartGrouped serializes related job kinds under the same lock as Start.
+func (j *Jobs) StartGrouped(parent context.Context, kind, target, group string,
+	work func(ctx context.Context, p *Progress) (any, error)) (Job, error) {
 
 	j.mu.Lock()
-	if id, ok := j.byKind[kind]; ok {
+	id, busy := j.byKind[kind]
+	if !busy && group != "" {
+		id, busy = j.byGroup[group]
+	}
+	if busy {
 		running := j.live[id].job
 		j.mu.Unlock()
 		return running, ErrBusy{Running: running}
 	}
 
 	j.seq++
-	id := fmt.Sprintf("%s-%d", kind, j.seq)
+	id = fmt.Sprintf("%s-%d", kind, j.seq)
 	ctx, cancel := context.WithCancel(parent)
 	job := Job{ID: id, Kind: kind, Target: target, State: Running, Started: j.now()}
-	j.live[id] = &entry{job: job, cancel: cancel}
+	j.live[id] = &entry{job: job, cancel: cancel, group: group}
 	j.byKind[kind] = id
+	if group != "" {
+		j.byGroup[group] = id
+	}
 	j.mu.Unlock()
 
 	go func() {
@@ -216,6 +242,9 @@ func (j *Jobs) finish(id string, res any, err error, cancelled bool) {
 	delete(j.live, id)
 	if j.byKind[e.job.Kind] == id {
 		delete(j.byKind, e.job.Kind)
+	}
+	if e.group != "" && j.byGroup[e.group] == id {
+		delete(j.byGroup, e.group)
 	}
 }
 

@@ -390,6 +390,13 @@ export const terminalURL = (cols, rows) =>
 
 /* ---- alerts -------------------------------------------------------------- */
 export const alerts = () => get('/api/alerts');
+export const coreDownloads = id => get('/api/cores/download' + (id ? '?id=' + encodeURIComponent(id) : ''));
+export const startCoreDownloads = () => post('/api/cores/download');
+export const stopCoreDownloads = async id => {
+  const response = await fetch(at('/api/cores/download?id=' + encodeURIComponent(id)), {method: 'DELETE'});
+  if (!response.ok) throw await refusal(response);
+  return response.json();
+};
 
 /* The panel's own base, for the few places that build an address outside the
    fetch helpers above — a link, a form action. */

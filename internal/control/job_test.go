@@ -111,6 +111,38 @@ func TestDifferentKindsRunTogether(t *testing.T) {
 	close(release)
 }
 
+func TestGroupedJobsKeepSnapshotsAndRejectConcurrentCoreInstalls(t *testing.T) {
+	jobs := NewJobs()
+	started := make(chan struct{})
+	job, err := jobs.StartGrouped(t.Context(), "core-downloads", "missing", "core-install", func(ctx context.Context, p *Progress) (any, error) {
+		p.Snapshot("one core installed")
+		close(started)
+		<-ctx.Done()
+		return "stopped", ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if snapshot, _ := jobs.Get(job.ID); snapshot.Result != "one core installed" {
+		t.Fatal("the active job's progress snapshot was lost")
+	}
+	_, err = jobs.StartGrouped(t.Context(), "vortexl2-core", "v4.0.0", "core-install", func(context.Context, *Progress) (any, error) {
+		t.Error("a concurrent installation started")
+		return nil, nil
+	})
+	var busy ErrBusy
+	if !errors.As(err, &busy) || busy.Running.ID != job.ID {
+		t.Fatalf("the grouped job was not blocked: %v", err)
+	}
+	jobs.Cancel(job.ID)
+	waitFor(t, time.Second, func() bool { result, _ := jobs.Get(job.ID); return result.State == Cancelled })
+	_, err = jobs.StartGrouped(t.Context(), "vortexl2-core", "v4.0.0", "core-install", func(context.Context, *Progress) (any, error) { return nil, nil })
+	if err != nil {
+		t.Fatal("the cancelled operation did not release its installation group", err)
+	}
+}
+
 // A kind becomes free again the moment its job finishes, or the second link
 // test anybody runs is refused for ever.
 func TestAKindIsFreeAgainAfterItsJobEnds(t *testing.T) {
