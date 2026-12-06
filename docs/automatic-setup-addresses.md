@@ -24,6 +24,20 @@ Public endpoint addresses, private tunnel addresses, HTTP Host and TLS server
 names are separate settings with separate validation. Preserve each transport's
 own engine and existing settings when adapting Setup.
 
+## Implementation in v2.0.27
+
+The 21 Direct PenguTunnel modes now use the authenticated pending-Setup exchange
+to discover Kharej. The wizard no longer asks for a public Kharej address, and
+the native configuration is finalized after the peer joins. The pending command
+survives the create request; Direct rebuilds defer replacement until peer apply.
+
+All 21 live wizard and peer-Setup paths passed between Turkey and Finland, and
+their peer addresses were shown on the cards. Twenty modes passed real traffic
+and 60/60 Connection Test replies. DNS remained a failed data-plane test, as it
+was in the previous baseline. See the [complete v2.0.27 report](reports/pengu-automatic-setup-v2.0.27.md)
+for test coverage and remaining limitations. The dated v2.0.26 audit below is
+retained as the record of the original gap.
+
 ## Source audit, 2026-12-06
 
 Baseline: main commit `03e30a20c7fb614bdb47def34c6ad76080506aaa`, v2.0.26.

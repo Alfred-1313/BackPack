@@ -2194,8 +2194,8 @@ export function addView(ctx, replaceName = '') {
         };
         const num = (min, max, placeholder = 'Automatic') => ({ type: 'number', min, max, placeholder });
         const only = id => mode => mode.id === id;
-        const peer = add(grid, 'kharejHost', 'Kharej server address', { placeholder: 'IP or hostname', required: true },
-          () => chosen.direction === 'direct', 'Used by Direct and IPX to reach the other endpoint.');
+        const peerHint = el('p', { class: 'hint full', text: 'Run the Setup command on Kharej to detect its address and finish configuring both endpoints.' });
+        grid.append(peerHint);
         const iranPort = add(grid, 'iranPort', 'Iran listener port', { type: 'number', min: 1, max: 65535, required: true },
           mode => mode.dualway, 'Dualway listens on both servers. Tunnel port above is the Kharej listener.');
         const randomPort = el('button', { type: 'button', class: 'mini3', text: 'Random' });
@@ -2237,17 +2237,17 @@ export function addView(ctx, replaceName = '') {
           only('tcpfwd'));
         add(fine, 'icmpType', 'ICMP type', num(0, 255, 'Core default'), only('icmp'));
         add(fine, 'icmpCode', 'ICMP code', num(0, 255, '0'), only('icmp'));
-        return { settings, optional, rows, peer };
+        return { settings, optional, rows, peerHint };
       }
 
       function paintPenguFields() {
         if (!penguFields) return;
         const mode = penguSetup();
-        const { settings, optional, rows, peer } = penguFields;
+        const { settings, optional, rows, peerHint } = penguFields;
         settings.hidden = optional.hidden = !mode;
         if (!mode) return;
         settings.style.display = optional.style.display = '';
-        peer.placeholder = mode.ipx ? 'Kharej public IPv4' : 'IP or hostname';
+        peerHint.hidden = chosen.direction !== 'direct';
         for (const { row, when } of rows.values()) row.hidden = !!when && !when(mode);
         if (!mode.ipx) {
           const port = chosen.direction === 'direct' ? directPort : reversePort;

@@ -2,6 +2,14 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.27
+
+- Direct PenguTunnel Setup learns the Kharej address from the authenticated Setup
+  connection for all 21 modes. The Iran wizard no longer requires a Kharej IP.
+- Pending Setup remains available after the HTTP request ends and is shown in
+  Tunnels. Editing a Direct PenguTunnel keeps the current tunnel until Kharej
+  applies the replacement command.
+
 ## v2.0.26
 
 - Remove the Support and Bug reports shortcuts from Overview.
