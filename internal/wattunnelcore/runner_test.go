@@ -217,6 +217,7 @@ func TestWatTunnelForwardAndCarrierBounds(t *testing.T) {
 		{"UDP expansion overlaps explicit UDP", func(c *config.WatTunnelConfig) { c.AcceptUDP = true; c.Ports = []string{"8080", "udp:8080"} }, true},
 		{"UDP expansion overlaps control port", func(c *config.WatTunnelConfig) { c.AcceptUDP = true; c.Ports = []string{"4444"} }, true},
 		{"TCP may share UDP control number", func(c *config.WatTunnelConfig) { c.Ports = []string{"tcp:4444"} }, false},
+		{"carrier name must be native", func(c *config.WatTunnelConfig) { c.Method = "wattunnel-udp" }, true},
 		{"canonical duplicate", func(c *config.WatTunnelConfig) { c.Ports = []string{"08080", "8080"} }, true},
 		{"raw port rejected", func(c *config.WatTunnelConfig) { c.Method = "icmp"; c.KharejHost = "198.51.100.2" }, true},
 		{"raw requires discovered peer", func(c *config.WatTunnelConfig) { c.Method = "icmp"; c.Port = 0 }, true},

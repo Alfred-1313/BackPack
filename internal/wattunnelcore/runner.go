@@ -138,7 +138,7 @@ func Validate(c config.WatTunnelConfig) error {
 		return errors.New("invalid WatTunnel endpoint or direction")
 	}
 	option := Transport(c.Method)
-	if option.ID == "" || c.Direction == "reverse" && !option.Reverse {
+	if option.ID == "" || option.ID != Prefix+c.Method || c.Direction == "reverse" && !option.Reverse {
 		return errors.New("unsupported WatTunnel transport or direction")
 	}
 	if option.Port && c.Port == 0 || !tokenPattern.MatchString(c.Token) {
