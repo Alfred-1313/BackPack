@@ -29,6 +29,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -39,6 +40,7 @@ import (
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/gostcore"
+	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/tunhist"
@@ -673,6 +675,11 @@ func runLink(args []string) Result {
 
 	done, err := applyLink(link, o)
 	if err != nil {
+		var conflict *gostdirect.NameConflictError
+		if errors.As(err, &conflict) {
+			return fail(CodeFailed, "\n  %s\n  %s GOST tunnel %q already exists.\n    Choose another name on Iran or remove the existing tunnel.\n",
+				paint("1", "Backpack · setup link"), paint("31", "✕"), conflict.Name)
+		}
 		return fail(CodeFailed, "could not set up the tunnel: %v\n", err)
 	}
 	return ReportLink(done)

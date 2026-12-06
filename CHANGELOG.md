@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.29
+
+- Existing GOST names produce a compact, colored Setup conflict message with
+  the tunnel name and a clear next step, instead of a Python filesystem error.
+  Saved configurations and orphaned service units are preserved.
+
 ## v2.0.28
 
 - Native GOST 2/3 relay listeners report Listening, rather than Online with a

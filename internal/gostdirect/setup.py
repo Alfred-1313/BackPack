@@ -15,6 +15,10 @@ import sys
 import time
 from urllib.parse import quote, urlencode
 
+class NameConflict(ValueError):
+    def __init__(self, name):
+        self.name = name
+
 def run(*args):
     return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, check=True, timeout=25)
@@ -83,6 +87,14 @@ def install(form):
     helpers = {2: ("gost-v2", "v2.12.0"), 3: ("gost", "v3.2.6")}
     if type(version) is not int or version not in helpers:
         raise ValueError("unsupported GOST version")
+    directory = Path("/etc/backpack/gost-direct") / name
+    unit = Path("/etc/systemd/system") / ("bp-gost-direct-"+name+".service")
+    if temporary:
+        directory, unit = test_paths(name)
+    # Detect a saved instance before checking its already-occupied port. Never
+    # overwrite an existing directory, dangling link or orphaned service unit.
+    if os.path.lexists(directory) or os.path.lexists(unit):
+        raise NameConflict(name)
     helper, release = helpers[version]
     binary = Path("/usr/local/lib/backpack/helpers") / helper / (release+"-"+arch) / "gost"
     if not os.access(binary, os.X_OK):
@@ -95,12 +107,11 @@ def install(form):
             candidate.bind((listen_host, listen_port))
         except OSError as err:
             raise ValueError(f"GOST TCP port {listen_port} is unavailable: {err.strerror}") from err
-    directory = Path("/etc/backpack/gost-direct") / name
-    unit = Path("/etc/systemd/system") / ("bp-gost-direct-"+name+".service")
-    if temporary:
-        directory, unit = test_paths(name)
     directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    directory.mkdir(mode=0o700)
+    try:
+        directory.mkdir(mode=0o700)
+    except FileExistsError:
+        raise NameConflict(name) from None
     unit_created = False
     try:
         cert, key = directory/"cert.pem", directory/"key.pem"
@@ -147,7 +158,11 @@ def install(form):
             (directory/"panel-peer.json").write_text(json.dumps({"Peer":str(ipaddress.IPv4Address(origin))}))
         if token:
             (directory/"setup-token").write_text(token)
-        with unit.open("x") as out:
+        try:
+            unit_file = unit.open("x")
+        except FileExistsError:
+            raise NameConflict(name) from None
+        with unit_file as out:
             unit_created = True
             out.write("[Unit]\nDescription=BackPack GOST "+release+" Direct "+name+"\nAfter=network-online.target\n"
                       "[Service]\nExecStart="+str(binary)+" -C "+str(cfg)+"\n")
@@ -198,6 +213,8 @@ if __name__ == "__main__":
                 except BlockingIOError:
                     raise ValueError("GOST setup is busy; try again shortly") from None
                 print(json.dumps(install(form)))
+    except NameConflict as err:
+        sys.exit(json.dumps({"error": "gost_name_exists", "name": err.name}))
     except subprocess.CalledProcessError as err:
         sys.exit(err.cmd[0]+": "+(err.stderr.decode(errors="replace").strip() or "service did not become active"))
     except Exception as err:

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"time"
@@ -72,6 +73,20 @@ type Result struct {
 	Unit  string `json:"unit"`
 }
 
+type NameConflictError struct{ Name string }
+
+func (e *NameConflictError) Error() string {
+	return fmt.Sprintf("GOST tunnel %q already exists. Choose another name on Iran or remove the existing tunnel.", e.Name)
+}
+
+func setupError(message string) error {
+	var detail struct{ Error, Name string }
+	if json.Unmarshal([]byte(message), &detail) == nil && detail.Error == "gost_name_exists" && instanceName.MatchString(detail.Name) {
+		return &NameConflictError{Name: detail.Name}
+	}
+	return errors.New(message)
+}
+
 func Install(ctx context.Context, f Form) (Result, error) {
 	return install(ctx, f, false)
 }
@@ -101,7 +116,7 @@ func install(ctx context.Context, f Form, test bool) (Result, error) {
 	output, err := cmd.Output()
 	if err != nil {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return result, errors.New(msg)
+			return result, setupError(msg)
 		}
 		return result, err
 	}
