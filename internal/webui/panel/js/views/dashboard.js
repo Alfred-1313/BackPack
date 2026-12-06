@@ -221,12 +221,12 @@ function latencyHTML(t) {
   return `<div class="headline${value ? '' : ' none'}"><span class="ping-value">${value}</span><em>${unit}</em></div>`;
 }
 
-function compactDetails(t, ip, port) {
+function compactDetails(t, endpointLabel, endpointValue) {
   const detail = (label, value) => value ? `<div><dt>${label}</dt><dd>${value}</dd></div>` : '';
   return `<dl class="card-details">
     <div><dt>Latency</dt><dd>${latencyHTML(t)}</dd></div>
-    ${detail('Peer IP', esc(ip).replaceAll(':', ':<wbr>'))}
-    ${detail('Tunnel port', esc(port))}
+    ${detail('Peer IP', esc(t.peerIP).replaceAll(':', ':<wbr>'))}
+    ${detail(endpointLabel, esc(endpointValue))}
     <div class="card-uptime"${t.uptime ? '' : ' hidden'}><dt>Uptime</dt><dd>${esc(t.uptime)}</dd></div>
   </dl>`;
 }
@@ -250,9 +250,11 @@ function card(t, idx) {
   const up = isUp(t);
   const ip = t.peerIP;
   const port = t.tunnelPort;
+  const endpointLabel = port ? 'Tunnel port' : 'Tunnel interface';
+  const endpointValue = port || t.interface;
   const endpoint = [
     ip && `<span class="ip" title="${esc(ip)}">${esc(ip)}</span>`,
-    port && `<span class="pt" title="Tunnel port">port ${esc(port)}</span>`,
+    endpointValue && `<span class="pt" title="${endpointLabel}">${port ? 'port' : 'iface'} ${esc(endpointValue)}</span>`,
   ].filter(Boolean).join('<span class="sep" aria-hidden="true"></span>');
   const series = seriesOf(t);
   const st = series.length >= 2 ? statsOf(series.map(p => p.v)) : null;
@@ -299,7 +301,7 @@ ${field(t, idx)}
   ${st ? `
   ${latencyHTML(t)}
   <div class="hcap">${esc(trafficCaption(t))}</div>
-  ${endpoint ? `<div class="lines">${endpoint}</div>` : ''}` : compactDetails(t, ip, port)}
+  ${endpoint ? `<div class="lines">${endpoint}</div>` : ''}` : compactDetails(t, endpointLabel, endpointValue)}
 </div>
 
 <!-- The bottom band: flush with the card's edge, opaque, and the chart above
@@ -474,7 +476,7 @@ function paintReading(el, t) {
 function cardSig(t) {
   return JSON.stringify([
     t.state, t.stateDetail, t.quotaHit, t.kcpLossPercent > 2, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.peerIP,
-    t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort,
+    t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort, t.interface,
     t.preset, t.core, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.canRoutedSetup, t.canRoutedEdit, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
   ]);
 }
