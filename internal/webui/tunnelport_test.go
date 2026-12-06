@@ -13,6 +13,11 @@ func TestTunnelPortIsReducedToThePortAlone(t *testing.T) {
 		{":443", "443"},            // bare port
 		{"", ""},                   // nothing to report rather than a guess
 		{"not-an-address", ""},
+		{"192.0.2.5", ""},
+		{"2001:db8::66", ""},
+		{"[2001:db8::66]:8080", "8080"},
+		{":0", ""},
+		{":65536", ""},
 	} {
 		if got := tunnelPortOf(tc.addr); got != tc.want {
 			t.Errorf("tunnelPortOf(%q) = %q, want %q", tc.addr, got, tc.want)

@@ -81,6 +81,7 @@ func discoverTunnelCards() []TunnelInfo {
 	for _, t := range native {
 		ports, relayPort, relay := splitBotRelay(t.Ports, "")
 		info := TunnelInfo{Name: t.Name, Role: t.Role, Transport: t.Transport, Addr: t.Addr,
+			PeerIP: cardPeerIP(t.PeerAddr), TunnelPort: tunnelPortOf(t.Addr),
 			Ports: ports, State: "checking", Ping: -1, Unrunnable: t.Unrunnable,
 			MTProxy: mtProxyEligible(t), BotRelay: relay, BotRelayPort: relayPort}
 		info.Direction, info.Carrier = manage.TunnelDirection(t), manage.TunnelCarrier(t)

@@ -147,7 +147,7 @@ func readGostTraffic(inventory []routedTunnel) map[string]gostReading {
 
 func fillGostMetrics(info *TunnelInfo, r gostReading) {
 	if info.PeerIP == "" && r.config.Peer != "" {
-		info.PeerIP = r.config.Peer
+		info.PeerIP = cardPeerIP(r.config.Peer)
 	}
 	routedMetricsMu.Lock()
 	dir := filepath.Join(app.ConfigDir, "gost-direct", info.Name)

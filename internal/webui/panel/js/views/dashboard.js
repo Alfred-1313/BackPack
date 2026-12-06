@@ -9,7 +9,7 @@
 
 import { $, delegate, esc } from '../lib/dom.js';
 import { isUp, stateLabel, stateTone, serviceDown, stateDetailVisible } from '../lib/tstate.js';
-import { bytes, speed, kindLabel, flag, addressParts } from '../lib/format.js';
+import { bytes, speed, kindLabel, flag } from '../lib/format.js';
 import * as store from '../store.js';
 import * as api from '../api.js';
 import { toast, oops, onFix } from '../ui/toast.js';
@@ -221,14 +221,12 @@ function latencyHTML(t) {
   return `<div class="headline${value ? '' : ' none'}"><span class="ping-value">${value}</span><em>${unit}</em></div>`;
 }
 
-function compactDetails(t, ip, port, ports) {
+function compactDetails(t, ip, port) {
   const detail = (label, value) => value ? `<div><dt>${label}</dt><dd>${value}</dd></div>` : '';
   return `<dl class="card-details">
     <div><dt>Latency</dt><dd>${latencyHTML(t)}</dd></div>
     ${detail('Peer IP', esc(ip).replaceAll(':', ':<wbr>'))}
     ${detail('Tunnel port', esc(port))}
-    ${detail('Interface', esc(t.interface))}
-    ${detail('Forwarded ports', esc(ports))}
     <div class="card-uptime"${t.uptime ? '' : ' hidden'}><dt>Uptime</dt><dd>${esc(t.uptime)}</dd></div>
   </dl>`;
 }
@@ -241,7 +239,6 @@ function pendingCard(t) {
         ${statusBadge(t)}</div>
       <div class="kind">${tunnelCardBadges(t)}</div>
       <div class="hcap">${failed ? 'Check the Setup error in the Kharej terminal.' : 'Run the Setup command on Kharej to finish creating this tunnel.'}</div>
-      ${t.ports ? `<div class="lines">Forwarded ports ${esc(t.ports)}</div>` : ''}
     </div>
     ${failed ? '' : `<div class="foot"><span class="sp2"></span>
       <button class="sb" type="button" data-act="share">Setup link</button></div>`}
@@ -251,18 +248,12 @@ function pendingCard(t) {
 function card(t, idx) {
   if (t.state === 'waiting-peer' || t.state === 'setup-failed') return pendingCard(t);
   const up = isUp(t);
-  // ports arrives as one ", "-joined string, not a list — an empty one is
-  // falsy and so used to fall through to a harmless [], which is why only a
-  // tunnel that actually forwards a port ever hit this.
-  //
-  // Just the numbers. "port :8080" said the word and the colon and then the
-  // thing, and with three of them it said the colon three times.
-  const ports = String(t.ports || '').split(',')
-    .map(p => p.trim()).filter(Boolean)
-    .map(p => p.split('=')[0]).join(', ');
-  const endpoint = addressParts(t.addr);
-  const ip = t.peerIP || endpoint.host;
-  const port = t.tunnelPort || endpoint.port;
+  const ip = t.peerIP;
+  const port = t.tunnelPort;
+  const endpoint = [
+    ip && `<span class="ip" title="${esc(ip)}">${esc(ip)}</span>`,
+    port && `<span class="pt" title="Tunnel port">port ${esc(port)}</span>`,
+  ].filter(Boolean).join('<span class="sep" aria-hidden="true"></span>');
   const series = seriesOf(t);
   const st = series.length >= 2 ? statsOf(series.map(p => p.v)) : null;
   const side = ['client', 'kharej'].includes(t.role) ? 'Kharej' : 'Iran';
@@ -308,14 +299,7 @@ ${field(t, idx)}
   ${st ? `
   ${latencyHTML(t)}
   <div class="hcap">${esc(trafficCaption(t))}</div>
-  <div class="lines">
-    ${[
-      ip && `<span class="ip">${esc(ip)}</span>`,
-      port && `<span class="pt">port ${esc(port)}</span>`,
-      t.interface && `<span class="pt" title="Tunnel interface">${esc(t.interface)}</span>`,
-      ports && `<span class="pt forward-ports" title="Forwarded ports: ${esc(ports)}">forwards ${esc(ports)}</span>`,
-    ].filter(Boolean).join('<span class="sep"></span>')}
-</div>` : compactDetails(t, ip, port, ports)}
+  ${endpoint ? `<div class="lines">${endpoint}</div>` : ''}` : compactDetails(t, ip, port)}
 </div>
 
 <!-- The bottom band: flush with the card's edge, opaque, and the chart above
@@ -489,9 +473,9 @@ function paintReading(el, t) {
 /* Keep readings and chart changes out of the card's structural signature. */
 function cardSig(t) {
   return JSON.stringify([
-    t.state, t.stateDetail, t.quotaHit, t.kcpLossPercent > 2, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.addr, t.peerIP, t.ports,
+    t.state, t.stateDetail, t.quotaHit, t.kcpLossPercent > 2, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.peerIP,
     t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort,
-    t.preset, t.core, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.interface, t.canRoutedSetup, t.canRoutedEdit, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
+    t.preset, t.core, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.canRoutedSetup, t.canRoutedEdit, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
   ]);
 }
 

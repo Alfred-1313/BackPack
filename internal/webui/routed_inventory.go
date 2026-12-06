@@ -227,7 +227,7 @@ func gostTunnelInfo(info TunnelInfo, body []byte, config, services fs.FS, dir st
 	if err != nil || host == "" || inventoryPort(remotePort) == "" {
 		return info, false
 	}
-	info.Addr, info.PeerIP, info.TunnelPort, info.Ports = peer, host, remotePort, localPort
+	info.Addr, info.PeerIP, info.TunnelPort, info.Ports = peer, cardPeerIP(host), remotePort, localPort
 	_, err = fs.Stat(config, path.Join(dir, "setup-token"))
 	info.CanRoutedSetup = err == nil
 	return info, true

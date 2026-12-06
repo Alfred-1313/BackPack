@@ -251,6 +251,7 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 		Role:         t.Role,
 		Transport:    t.Transport,
 		Addr:         t.Addr,
+		PeerIP:       cardPeerIP(t.PeerAddr),
 		Ports:        ports,
 		MTProxy:      mtProxyEligible(t),
 		BotRelay:     bot,
@@ -274,11 +275,21 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 	// server listens and a reverse client dials; a direct tunnel has
 	// the same split, with Iran on the dialling side. See DialsOut.
 	if snapErr == nil && h.Active && time.Since(snap.Taken) <= 90*time.Second && (snap.Connected == nil || *snap.Connected) {
-		info.PeerIP = peerHost(snap.Peer)
+		if ip := cardPeerIP(snap.Peer); ip != "" {
+			info.PeerIP = ip
+		}
 	}
 	if t.UsesExternalHelper() || t.Transport == "matrix" {
 		info.State = h.State
 		info.StateDetail = h.Detail
+		if info.PeerIP == "" && h.Active && !manage.DialsOut(t) && t.Transport != "matrix" {
+			if peers := peersByPort[info.TunnelPort]; len(peers) != 0 {
+				info.PeerIP = cardPeerIP(peers[0].IP)
+			}
+		}
+		if info.PeerIP != "" {
+			locate(&info, info.PeerIP)
+		}
 	} else if carrier, ok := strings.CutPrefix(t.Transport, "l3/"); ok && (l3.KernelCarrier(carrier) || carrier == l3.CarrierL2TPv3) {
 		observeKernelTunnel(&info, t, h)
 	} else if !manage.DialsOut(t) {
@@ -465,7 +476,9 @@ func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair m
 
 // locate fills in where an address is, when the geo lookup knows.
 func locate(info *TunnelInfo, ip string) {
-	info.PeerIP = peerHost(ip)
+	if peer := cardPeerIP(ip); peer != "" {
+		info.PeerIP = peer
+	}
 	ip = info.PeerIP
 	// Never waits on the network: the providers are asked in the background
 	// and the card fills in on a later poll. See geo.Peek.
@@ -707,6 +720,15 @@ func peerHost(peer string) string {
 		return ip.String()
 	}
 	return host
+}
+
+// cardPeerIP accepts only a usable peer address, never a listener bind or a name.
+func cardPeerIP(addr string) string {
+	ip := net.ParseIP(peerHost(addr))
+	if ip == nil || ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() {
+		return ""
+	}
+	return ip.String()
 }
 
 // fillDirectConfig reports what a direct tunnel actually has.
