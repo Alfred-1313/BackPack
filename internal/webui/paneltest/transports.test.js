@@ -34,6 +34,7 @@ test('same-name transports identify the actual core in lists and on saved tunnel
     ['EasyTier', ['easytier-direct-tcp', 'l3/easytier']],
     ['VortexL2', ['l2tpv3', 'l3/l2tpv3']],
     ['OmniTunnel', ['omni-icmp', 'omni/icmp']], ['UDP Padder', ['udp-padder']],
+    ['WatTunnel', ['wattunnel-tcp', 'wattunnel/gre', 'wattunnel-xfrm-ipsec', 'wattunnel-dnscrypt-udp']],
   ]) {
     for (const id of ids) assert.equal(transportDisplay(id).source, source, id);
   }

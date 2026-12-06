@@ -21,6 +21,9 @@ type WatTunnelForm struct {
 	Secret      string `json:"secret"`
 	Ports       string `json:"ports"`
 	Profile     string `json:"profile"`
+	MTU         int    `json:"mtu"`
+	PortEnd     uint16 `json:"portEnd"`
+	AcceptUDP   bool   `json:"acceptUdp"`
 	SetupFamily string `json:"setupFamily"`
 }
 
@@ -36,6 +39,7 @@ func CreateWatTunnel(ctx, lifetime context.Context, f WatTunnelForm) (SetupLinkI
 		return SetupLinkInfo{}, err
 	}
 	c := config.WatTunnelConfig{Side: "iran", Direction: f.Direction, Method: f.Method, Port: f.Port, IranHost: host,
+		MTU: f.MTU, PortEnd: f.PortEnd, AcceptUDP: f.AcceptUDP,
 		Token: strings.ToLower(strings.TrimSpace(f.Secret)), Profile: orDefault(f.Profile, "turbo"),
 		Ports: parsePorts(strings.ReplaceAll(f.Ports, "\n", ","))}
 	if c.Token == "" {
@@ -45,7 +49,7 @@ func CreateWatTunnel(ctx, lifetime context.Context, f WatTunnelForm) (SetupLinkI
 		}
 	}
 	preview := c
-	if c.Direction == "direct" {
+	if c.Direction == "direct" || !wattunnelcore.Transport(c.Method).Port {
 		preview.KharejHost = "192.0.2.1"
 	}
 	if err := wattunnelcore.Validate(preview); err != nil {
@@ -54,11 +58,11 @@ func CreateWatTunnel(ctx, lifetime context.Context, f WatTunnelForm) (SetupLinkI
 	if err := wattunnelcore.Ensure(ctx); err != nil {
 		return SetupLinkInfo{}, err
 	}
-	if c.Direction == "direct" {
+	if c.Direction == "direct" || !wattunnelcore.Transport(c.Method).Port {
 		if !canStageRebuild(lifetime, f.Name) && fileExists(app.ConfigPath(f.Name)) {
 			return SetupLinkInfo{}, errors.New("a tunnel with this name already exists")
 		}
-		return beginPeerJoinAt(lifetime, host, f.Name, "direct", func(joinCtx context.Context, _, peer string) (peerJoinResult, error) {
+		return beginPeerJoinAt(describePeerSetup(lifetime, wattunnelcore.Prefix+c.Method, f.Ports, c.Profile), host, f.Name, c.Direction, func(joinCtx context.Context, _, peer string) (peerJoinResult, error) {
 			joined := c
 			joined.KharejHost = peer
 			if _, _, err := installWatTunnel(joinCtx, f.Name, joined); err != nil {
@@ -90,7 +94,7 @@ func installWatTunnel(ctx context.Context, name string, c config.WatTunnelConfig
 
 func wattunnelShare(name string, c config.WatTunnelConfig) ShareLink {
 	return ShareLink{Name: name, Kind: c.Direction, From: "iran", Tr: wattunnelcore.Prefix + c.Method, Host: c.IranHost,
-		PeerHost: c.KharejHost, Port: linkPort(c.Port), Tok: c.Token, Profile: c.Profile, Ports: strings.Join(c.Ports, ",")}
+		PeerHost: c.KharejHost, Port: linkPort(c.Port), MTU: c.MTU, AcceptUDP: c.AcceptUDP, PortEnd: int(c.PortEnd), Tok: c.Token, Profile: c.Profile, Ports: strings.Join(c.Ports, ",")}
 }
 
 func applyWatTunnelPeer(ctx context.Context, l ShareLink, port uint16) (LinkApplied, error) {
@@ -98,12 +102,12 @@ func applyWatTunnelPeer(ctx context.Context, l ShareLink, port uint16) (LinkAppl
 		return LinkApplied{}, errors.New("invalid WatTunnel Setup link")
 	}
 	c := config.WatTunnelConfig{Side: "kharej", Direction: l.Kind, Method: strings.TrimPrefix(l.Tr, wattunnelcore.Prefix),
-		IranHost: l.Host, KharejHost: l.PeerHost, Port: port, Token: l.Tok, Profile: l.Profile, Ports: parsePorts(l.Ports)}
+		IranHost: l.Host, KharejHost: l.PeerHost, Port: port, MTU: l.MTU, AcceptUDP: l.AcceptUDP, PortEnd: uint16(l.PortEnd), Token: l.Tok, Profile: l.Profile, Ports: parsePorts(l.Ports)}
 	if err := wattunnelcore.Validate(c); err != nil {
 		return LinkApplied{}, err
 	}
 	out := LinkApplied{Name: l.Name, Kind: c.Direction, Transport: wattunnelcore.LabelFor(c.Method), Peer: c.IranHost}
-	if !c.Listens() {
+	if wattunnelcore.Transport(c.Method).Port && !c.Listens() {
 		out.Dials = net.JoinHostPort(c.IranHost, linkPort(c.Port))
 	}
 	return installLinkedHelper(out, func(cfg config.Config) bool { return reflect.DeepEqual(cfg.WatTunnel, c) },

@@ -107,10 +107,17 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 	case cfg.WatTunnel.Present():
 		c := cfg.WatTunnel
 		s.Family, s.Transport = wattunnelcore.Label, wattunnelcore.LabelFor(c.Method)
-		choice("profile", "Performance preset", connection, c.Profile, true, "balance", "turbo", "aggressive")
-		if c.Side == "iran" {
-			forwards(strings.Join(c.Ports, ", "))
+		knob := "Carrier connections"
+		if wattunnelcore.Transport(c.Method).Network != "tcp" || c.Method == "ptcp" {
+			knob = "Receive window (MiB)"
 		}
+		choice("profile", "Performance preset", knob, c.Profile, true, "balance", "turbo", "aggressive")
+		number("mtu", "MTU (0 uses the core default)", tune, c.MTU, 0, wattunnelcore.MTUMax(c.Method), true)
+		if c.Method == "spray" {
+			number("port_end", "Last Spray UDP port", tune, int(wattunnelcore.PortEnd(c)), int(c.Port), min(65535, int(c.Port)+127), true)
+		}
+		add("ports", "Forwarded ports", ports, "ports", strings.Join(c.Ports, ", "), true, 0, 0)
+		add("accept_udp", "Forward UDP as well as TCP", ports, "checkbox", c.AcceptUDP, true, 0, 0)
 		return "wattunnel", s
 	case cfg.EZTunnel.Present():
 		c := cfg.EZTunnel
@@ -403,7 +410,11 @@ func prepareHelperEdit(name, raw string, changes map[string]json.RawMessage, pee
 			target[key] = v
 		}
 		if field.shared {
-			shared[key], _ = json.Marshal(v)
+			sharedValue := v
+			if table == "wattunnel" && key == "ports" {
+				sharedValue = strings.Join(v.([]string), ", ")
+			}
+			shared[key], _ = json.Marshal(sharedValue)
 		}
 	}
 	if rawPreset, changed := changes["preset"]; changed {

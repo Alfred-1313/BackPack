@@ -2,6 +2,20 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.35
+
+- Expand WatTunnel from gRPC and h2c to all 26 standalone carriers present in
+  the signed 4.1.1 core, including the nine supported Reverse modes. Use the
+  same catalogue in Add Tunnel and Connection Test.
+- Discover raw-carrier endpoints through authenticated Setup, retain MTU and
+  UDP-forward settings in Edit and Setup links, and bound Spray port ranges.
+- Apply native TLS certificate pins and transport-specific port/MTU validation.
+  Shaped carriers are identified as shapes rather than interoperable protocols.
+- Read native peer latency and traffic counters for live cards and persistent
+  usage totals. Share Edit changes with Kharej without rotating the tunnel key.
+- Offer MTProxy for existing WatTunnel TCP forwards. New MTProxy destinations
+  must first be added to both endpoints through Edit and its generated command.
+
 ## v2.0.34
 
 - Add a Running ports dropdown below Live on each tunnel card to show its

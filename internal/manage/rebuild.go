@@ -79,29 +79,30 @@ type DirectRebuild struct {
 
 // RebuildInfo supplies the common fields of the existing tunnel to Add Tunnel.
 type RebuildInfo struct {
-	OmniGRE         *RoutedPeerForm     `json:"omniGRE,omitempty"`
-	Name            string              `json:"name"`
-	Revision        string              `json:"revision"`
-	Direction       string              `json:"direction"`
-	Transport       string              `json:"transport"`
-	Port            string              `json:"port,omitempty"`
-	Ports           []string            `json:"ports,omitempty"`
-	Preset          string              `json:"preset,omitempty"`
-	Paqet           *config.PaqetConfig `json:"paqet,omitempty"`
-	Pahlavi         *PahlaviRebuild     `json:"pahlavi,omitempty"`
-	Backhaul        *BackhaulRebuild    `json:"backhaul,omitempty"`
-	Dagger          *DaggerRebuild      `json:"dagger,omitempty"`
-	Pengu           *PenguForm          `json:"pengu,omitempty"`
-	UDP2RawSettings *udp2rawSettings    `json:"udp2rawSettings,omitempty"`
-	EZTunnelLanes   int                 `json:"ezTunnelLanes,omitempty"`
-	EZTunnelUDP     bool                `json:"ezTunnelUDP,omitempty"`
-	CTunnelProfile  string              `json:"ctunnelProfile,omitempty"`
-	CTunnelSNI      string              `json:"ctunnelSNI,omitempty"`
-	Direct          *DirectRebuild      `json:"direct,omitempty"`
-	Reverse         *TunnelSettings     `json:"reverse,omitempty"`
-	Tuning          *SetupTuning        `json:"tuning,omitempty"`
-	MatrixSubnet    string              `json:"matrixSubnet,omitempty"`
-	AcceptUDP       bool                `json:"acceptUdp,omitempty"`
+	OmniGRE         *RoutedPeerForm         `json:"omniGRE,omitempty"`
+	Name            string                  `json:"name"`
+	Revision        string                  `json:"revision"`
+	Direction       string                  `json:"direction"`
+	Transport       string                  `json:"transport"`
+	Port            string                  `json:"port,omitempty"`
+	Ports           []string                `json:"ports,omitempty"`
+	Preset          string                  `json:"preset,omitempty"`
+	Paqet           *config.PaqetConfig     `json:"paqet,omitempty"`
+	Pahlavi         *PahlaviRebuild         `json:"pahlavi,omitempty"`
+	Backhaul        *BackhaulRebuild        `json:"backhaul,omitempty"`
+	Dagger          *DaggerRebuild          `json:"dagger,omitempty"`
+	Pengu           *PenguForm              `json:"pengu,omitempty"`
+	UDP2RawSettings *udp2rawSettings        `json:"udp2rawSettings,omitempty"`
+	EZTunnelLanes   int                     `json:"ezTunnelLanes,omitempty"`
+	WatTunnel       *config.WatTunnelConfig `json:"watTunnel,omitempty"`
+	EZTunnelUDP     bool                    `json:"ezTunnelUDP,omitempty"`
+	CTunnelProfile  string                  `json:"ctunnelProfile,omitempty"`
+	CTunnelSNI      string                  `json:"ctunnelSNI,omitempty"`
+	Direct          *DirectRebuild          `json:"direct,omitempty"`
+	Reverse         *TunnelSettings         `json:"reverse,omitempty"`
+	Tuning          *SetupTuning            `json:"tuning,omitempty"`
+	MatrixSubnet    string                  `json:"matrixSubnet,omitempty"`
+	AcceptUDP       bool                    `json:"acceptUdp,omitempty"`
 }
 
 func ReadRebuild(name string) (RebuildInfo, error) {
@@ -147,6 +148,9 @@ func readRebuild(name string) (RebuildInfo, error) {
 			info.Transport = "eztunnel-parallax-" + c.Method
 			info.EZTunnelLanes, info.EZTunnelUDP = c.Lanes, c.AcceptUDP
 		case cfg.WatTunnel.Present():
+			c := cfg.WatTunnel
+			c.Token = ""
+			info.WatTunnel = &c
 			info.Direction, info.Port = cfg.WatTunnel.Direction, linkPort(cfg.WatTunnel.Port)
 			info.Preset = cfg.WatTunnel.Profile
 		case cfg.Paqet.Present():

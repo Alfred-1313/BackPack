@@ -110,7 +110,10 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 		} else {
 			t.Role, peer = "client", c.IranHost
 		}
-		t.Addr = net.JoinHostPort(peer, strconv.Itoa(int(c.Port)))
+		t.Addr = peer
+		if c.Port != 0 {
+			t.Addr = net.JoinHostPort(peer, strconv.Itoa(int(c.Port)))
+		}
 		t.PeerAddr = t.Addr
 	case cfg.EZTunnel.Present():
 		c := cfg.EZTunnel

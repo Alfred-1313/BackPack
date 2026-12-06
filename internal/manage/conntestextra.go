@@ -62,6 +62,9 @@ func ctExtraCases() []*connTestCase {
 	}
 	for _, choice := range wattunnelcore.Options() {
 		for _, direction := range []string{"direct", "reverse"} {
+			if direction == "reverse" && !choice.Reverse {
+				continue
+			}
 			cases = append(cases, &connTestCase{kind: direction, tr: choice.ID, extra: true})
 		}
 	}
