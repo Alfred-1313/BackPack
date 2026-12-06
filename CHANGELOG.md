@@ -2,6 +2,14 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.30
+
+- GOST 2/3 cards show peer health on both servers, including during idle
+  periods. Authenticated checks use UDP on the existing relay port number
+  after the forwarding side verifies the relay over TCP.
+- Keep the last verified status for 35 seconds to tolerate missed checks.
+  The unverified listener has a neutral badge and a short tooltip.
+
 ## v2.0.29
 
 - Existing GOST names produce a compact, colored Setup conflict message with

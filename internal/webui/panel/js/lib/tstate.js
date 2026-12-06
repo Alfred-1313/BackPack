@@ -12,7 +12,7 @@
 const UP = 'online';
 
 export const peerConnected = t => t?.state === UP;
-export const isUp = t => peerConnected(t) || (t?.state === 'running' && !gostListener(t));
+export const isUp = t => peerConnected(t) || t?.state === 'running';
 
 /* Stopped on purpose — the service is not running — as against offline. */
 export const isStopped = t => !!t && t.state === 'stopped';
@@ -30,15 +30,15 @@ export const serviceDown = t => !!(t && t.serviceDown);
  * engine stopped it and holds it until the limit is raised. Said as that, not
  * as "Offline", which sends somebody looking for a fault. */
 const limitReached = t => !!(t && t.quotaHit);
-const gostListener = t => t?.state === 'running' && t.role === 'kharej'
-  && ['gost-direct', 'gost-direct-v2'].includes(t.transport);
+const isGost = t => ['gost-direct', 'gost-direct-v2'].includes(t?.transport);
 
-export const stateDetailVisible = t => !!t?.stateDetail && (!isUp(t)
+export const stateDetailVisible = t => !!t?.stateDetail && !isGost(t) && (!isUp(t)
   || (t?.transport?.startsWith('pengu/') && t.state === 'running'));
 
-export const stateLabel = t => (limitReached(t) ? 'Limit reached' : serviceDown(t) ? 'No service' : gostListener(t) ? 'Listening' : ({
+export const stateLabel = t => (limitReached(t) ? 'Limit reached' : serviceDown(t) ? 'No service' : ({
   online: 'Online',
   running: 'Running',
+  listening: 'Listening',
   starting: 'Starting',
   checking: 'Checking status',
   'checking-peer': 'Checking peer',
@@ -53,4 +53,4 @@ export const stateLabel = t => (limitReached(t) ? 'Limit reached' : serviceDown(
  * unanswered, it is not up at all. A tunnel whose far service is missing takes
  * the middle one — it is up, and it is not carrying anything. */
 export const stateTone = t =>
-  (limitReached(t) || serviceDown(t) || gostListener(t) ? 'warn' : (isUp(t) ? 'ok' : (t && ['offline', 'starting', 'checking', 'checking-peer', 'waiting-peer', 'setup-failed'].includes(t.state) ? 'warn' : 'off')));
+  (limitReached(t) || serviceDown(t) ? 'warn' : (isUp(t) ? 'ok' : (t && ['offline', 'starting', 'checking', 'checking-peer', 'waiting-peer', 'setup-failed'].includes(t.state) ? 'warn' : 'off')));

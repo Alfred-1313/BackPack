@@ -210,7 +210,7 @@ function statusBadge(t) {
 function latencyReading(t) {
   if (Number.isFinite(t.ping) && t.ping >= 0) return [String(t.ping), 'ms'];
   const text = {
-    offline: 'No reply', stopped: 'Unavailable', starting: 'Starting',
+    offline: 'No reply', listening: 'Awaiting peer', stopped: 'Unavailable', starting: 'Starting',
     checking: 'Checking…', 'checking-peer': 'Checking…',
   };
   return ['', text[t.state] || 'No reading'];

@@ -26,6 +26,7 @@ type StatusConfig struct {
 	Endpoint, ServerName                 string
 	ListenerPort, Peer, Role, Generation string
 	Certificate                          []byte
+	peerKey                              [32]byte
 }
 
 // ReadStatus supports configurations created before panel telemetry existed.
@@ -42,12 +43,14 @@ func ReadStatus(root, name string) (StatusConfig, error) {
 	var cfg struct {
 		ServeNodes, ChainNodes []string
 		Services               []struct {
-			Addr string
+			Addr    string
+			Handler struct{ Auth struct{ Password string } }
 		}
 		Chains []struct {
 			Hops []struct {
 				Nodes []struct {
-					Addr string
+					Addr      string
+					Connector struct{ Auth struct{ Password string } }
 				}
 			}
 		}
@@ -55,26 +58,30 @@ func ReadStatus(root, name string) (StatusConfig, error) {
 	if err = json.Unmarshal(body, &cfg); err != nil {
 		return out, err
 	}
-	var listen string
+	var listen, password string
 	if len(cfg.ServeNodes) > 0 {
 		u, err := url.Parse(cfg.ServeNodes[0])
 		if err != nil {
 			return out, err
 		}
 		listen = u.Host
+		password, _ = u.User.Password()
 		if len(cfg.ChainNodes) > 0 {
 			u, err = url.Parse(cfg.ChainNodes[0])
 			if err != nil {
 				return out, err
 			}
 			out.Endpoint = u.Host
+			password, _ = u.User.Password()
 		}
 	} else if len(cfg.Services) > 0 {
 		service := cfg.Services[0]
 		listen = service.Addr
+		password = service.Handler.Auth.Password
 		if len(cfg.Chains) > 0 && len(cfg.Chains[0].Hops) > 0 && len(cfg.Chains[0].Hops[0].Nodes) > 0 {
 			node := cfg.Chains[0].Hops[0].Nodes[0]
 			out.Endpoint = node.Addr
+			password = node.Connector.Auth.Password
 		}
 	}
 	_, out.ListenerPort, err = net.SplitHostPort(listen)
@@ -105,6 +112,9 @@ func ReadStatus(root, name string) (StatusConfig, error) {
 		out.Peer = out.ServerName
 	}
 	out.Generation = fmt.Sprintf("%x", sha256.Sum256(append(body, out.Certificate...)))[:16]
+	if len(password) >= 32 {
+		out.peerKey = heartbeatKey(password, out.Certificate)
+	}
 	return out, nil
 }
 

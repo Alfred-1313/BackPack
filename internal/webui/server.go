@@ -300,6 +300,7 @@ func Serve() error {
 	// The cards' rate history, kept whether or not a browser is polling. See
 	// runRateSampler.
 	go runRateSampler(probeCtx.Done())
+	go runGostPeers(probeCtx)
 	// Asked once now, so the first Settings or Maintenance opened does not
 	// wait on GitHub. See updateAnswer.
 	go updateAnswer.get(context.Background(), false)
