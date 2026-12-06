@@ -123,6 +123,7 @@ export function addView(ctx, replaceName = '') {
         value: id, mode: id.slice('wattunnel-'.length), label, wattunnel: true,
         port, network: network.toUpperCase(), needsRoot, forward: true,
         udp: true, secret: false, setupFamilies: ['ipv4'],
+        desc: id === 'wattunnel-ptcp' ? 'Experimental native carrier. Check stability with Connection test on your path.' : '',
       }]);
       const managedReverse = new Map([
         ['pahlavi-tcp', { value: 'pahlavi-tcp', mode: 'pahlavi', label: 'TCP', pahlavi: true,

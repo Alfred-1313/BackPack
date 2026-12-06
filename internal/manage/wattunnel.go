@@ -49,35 +49,25 @@ func CreateWatTunnel(ctx, lifetime context.Context, f WatTunnelForm) (SetupLinkI
 		}
 	}
 	preview := c
-	if c.Direction == "direct" || !wattunnelcore.Transport(c.Method).Port {
-		preview.KharejHost = "192.0.2.1"
-	}
+	preview.KharejHost = "192.0.2.1"
 	if err := wattunnelcore.Validate(preview); err != nil {
 		return SetupLinkInfo{}, err
 	}
 	if err := wattunnelcore.Ensure(ctx); err != nil {
 		return SetupLinkInfo{}, err
 	}
-	if c.Direction == "direct" || !wattunnelcore.Transport(c.Method).Port {
-		if !canStageRebuild(lifetime, f.Name) && fileExists(app.ConfigPath(f.Name)) {
-			return SetupLinkInfo{}, errors.New("a tunnel with this name already exists")
+	if !canStageRebuild(lifetime, f.Name) && fileExists(app.ConfigPath(f.Name)) {
+		return SetupLinkInfo{}, errors.New("a tunnel with this name already exists")
+	}
+	return beginPeerJoinAt(describePeerSetup(lifetime, wattunnelcore.Prefix+c.Method, f.Ports, c.Profile), host, f.Name, c.Direction, func(joinCtx context.Context, _, peer string) (peerJoinResult, error) {
+		joined := c
+		joined.KharejHost = peer
+		if _, _, err := installWatTunnel(joinCtx, f.Name, joined); err != nil {
+			return peerJoinResult{}, err
 		}
-		return beginPeerJoinAt(describePeerSetup(lifetime, wattunnelcore.Prefix+c.Method, f.Ports, c.Profile), host, f.Name, c.Direction, func(joinCtx context.Context, _, peer string) (peerJoinResult, error) {
-			joined := c
-			joined.KharejHost = peer
-			if _, _, err := installWatTunnel(joinCtx, f.Name, joined); err != nil {
-				return peerJoinResult{}, err
-			}
-			raw, err := wattunnelShare(f.Name, joined).Encode()
-			return peerJoinResult{Link: raw}, err
-		})
-	}
-	setup, err := importedSetupLink(wattunnelShare(f.Name, c))
-	if err != nil {
-		return SetupLinkInfo{}, err
-	}
-	_, _, err = installWatTunnel(ctx, f.Name, c)
-	return setup, err
+		raw, err := wattunnelShare(f.Name, joined).Encode()
+		return peerJoinResult{Link: raw}, err
+	})
 }
 
 func installWatTunnel(ctx context.Context, name string, c config.WatTunnelConfig) (string, bool, error) {

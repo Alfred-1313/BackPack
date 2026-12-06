@@ -52,6 +52,8 @@ The normal wizard detects Iran's address and learns Kharej's address through the
 authenticated Setup-token exchange. It never asks for either public IP. A raw
 carrier has no tunnel-port field. IPv4 endpoints are required by this integration.
 Root privileges are needed for raw-IP carriers, Phantom TCP and Spray.
+Phantom TCP is experimental in this core; verify its stability on the intended
+path before using it for a live service.
 
 Forward entries accept `2083` or `2083=8443`; a bare number becomes an equal-port
 pair. `tcp:2083` and `udp:2083` choose one protocol. “Forward UDP as well as TCP”

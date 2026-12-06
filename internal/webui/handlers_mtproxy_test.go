@@ -58,6 +58,11 @@ func TestWatTunnelMTProxyUsesAnExistingTCPForward(t *testing.T) {
 		if _, _, err := planMTProxyForward(tunnel, ports, 2084, 2504, "127.0.0.1", "native", false, ""); err == nil || !strings.Contains(err.Error(), "Kharej first") {
 			t.Fatal("new native allow-list destination must be configured on both sides first")
 		}
+		tunnel.Ports = []string{"udp:2083=2503", "tcp:2084=2504"}
+		ports = mtProxyPorts(tunnel, "127.0.0.1", "native")
+		if len(ports) != 1 || ports[0].Public != 2084 {
+			t.Fatal("MTProxy must select only native TCP forwards")
+		}
 		tunnel.Role = "client"
 		if mtProxyEligible(tunnel) {
 			t.Fatal("Kharej offered Iran-only MTProxy setup")

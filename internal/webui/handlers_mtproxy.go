@@ -87,6 +87,12 @@ func mtProxyPorts(t manage.Tunnel, exit, mode string) []mtProxyPort {
 		return out
 	}
 	for _, rule := range t.Ports {
+		if mtProxyWatTunnel(t) {
+			if strings.HasPrefix(rule, "udp:") {
+				continue
+			}
+			rule = strings.TrimPrefix(rule, "tcp:")
+		}
 		mappings, err := portmap.Expand([]string{rule}, exit)
 		if err != nil {
 			continue
