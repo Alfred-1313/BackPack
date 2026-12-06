@@ -22,7 +22,7 @@ func (s *server) handlePengu(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
-		out, err := manage.CreatePengu(r.Context(), form)
+		out, err := manage.CreatePenguWithSetup(r.Context(), s.ctx, form)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

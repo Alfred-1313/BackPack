@@ -130,12 +130,85 @@ func penguFromForm(f PenguForm) (config.PenguConfig, error) {
 }
 
 func CreatePengu(ctx context.Context, f PenguForm) (PenguSetup, error) {
+	return CreatePenguWithSetup(ctx, ctx, f)
+}
+
+// penguSetupConfig validates every setting before issuing a pending command.
+// The preview address is never saved or shared with the engine.
+func penguSetupConfig(f PenguForm) (config.PenguConfig, error) {
+	automatic := f.Direction == "direct" && strings.TrimSpace(f.KharejHost) == ""
+	if automatic {
+		f.KharejHost = "198.51.100.254"
+		if f.Family == "ipv6" {
+			f.KharejHost = "2001:db8::ffff"
+		}
+		if f.Family != "ipv6" && strings.Trim(strings.TrimSpace(f.IranHost), "[]") == f.KharejHost {
+			f.KharejHost = "192.0.2.254"
+		}
+	}
+	c, err := penguFromForm(f)
+	if automatic {
+		c.KharejHost = ""
+	}
+	return c, err
+}
+
+func pairPenguSetup(c config.PenguConfig, peer string) (config.PenguConfig, error) {
+	address, err := netip.ParseAddr(peer)
+	if err != nil || address.Zone() != "" ||
+		(!address.IsGlobalUnicast() && !address.IsLoopback()) ||
+		address.Unmap().Is4() != (c.Family == "ipv4") {
+		return c, errors.New("the Kharej Setup connection does not match the selected IP family")
+	}
+	if c.KharejHost == "" {
+		c.KharejHost = address.Unmap().String()
+	}
+	return c, pengutunnel.Validate(c)
+}
+
+// Direct engines need both public endpoints. Keep their configuration pending
+// until the authenticated Kharej connection supplies its source address.
+func CreatePenguWithSetup(ctx, lifetime context.Context, f PenguForm) (PenguSetup, error) {
+	if lifetime == nil {
+		lifetime = ctx
+	}
 	if err := core.CheckName(f.Name); err != nil {
 		return PenguSetup{}, err
 	}
-	cfg, err := penguFromForm(f)
+	cfg, err := penguSetupConfig(f)
 	if err != nil {
 		return PenguSetup{}, err
+	}
+	if cfg.Direction == "direct" {
+		if !canStageRebuild(lifetime, f.Name) && fileExists(app.ConfigPath(f.Name)) {
+			return PenguSetup{}, errors.New("a tunnel with this name already exists")
+		}
+		family := "IPv4"
+		if cfg.Family == "ipv6" {
+			family = "IPv6"
+		}
+		host, err := ctResolveHost(ctx, cfg.IranHost, family)
+		if err != nil {
+			return PenguSetup{}, err
+		}
+		if err := pengutunnel.Ensure(ctx); err != nil {
+			return PenguSetup{}, err
+		}
+		lifetime = describePeerSetup(lifetime, pengutunnel.Prefix+cfg.Mode, f.Ports)
+		setup, err := beginPeerJoinAt(lifetime, host, f.Name, "direct", func(ctx context.Context, _, peer string) (peerJoinResult, error) {
+			paired, err := pairPenguSetup(cfg, peer)
+			if err != nil {
+				return peerJoinResult{}, err
+			}
+			link, err := penguShare(f.Name, paired).Encode()
+			if err != nil {
+				return peerJoinResult{}, err
+			}
+			_, _, err = installPengu(ctx, f.Name, paired)
+			return peerJoinResult{Link: link}, err
+		})
+		setup.Pengu = true
+		return PenguSetup{Setup: setup}, err
 	}
 	setup, err := importedSetupLink(penguShare(f.Name, cfg))
 	if err != nil {

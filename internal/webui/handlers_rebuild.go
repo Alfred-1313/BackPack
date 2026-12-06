@@ -186,6 +186,10 @@ func (s *server) rebuildDestination(r *http.Request, req rebuildRequest, plan ma
 			if err := manage.RequireInstalledCore(ctx, pengutunnel.Label); err != nil {
 				return manage.SetupLinkInfo{}, err
 			}
+			if f.Direction == "direct" {
+				out, err := manage.CreatePenguWithSetup(ctx, lifetime, f)
+				return out.Setup, err
+			}
 			return commit(func() (manage.SetupLinkInfo, error) {
 				out, err := manage.CreatePengu(ctx, f)
 				return out.Setup, err
