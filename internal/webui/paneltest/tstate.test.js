@@ -24,14 +24,15 @@ test('only online confirms a peer is connected', () => {
 
 test('both native GOST listeners distinguish local readiness from a verified peer', () => {
   for (const transport of ['gost-direct', 'gost-direct-v2']) {
-    const t = { transport, role: 'kharej', state: 'running' };
+    const t = { transport, role: 'kharej', state: 'listening' };
     assert.equal(stateLabel(t), 'Listening');
-    assert.equal(stateTone(t), 'warn');
+    assert.equal(stateTone(t), 'off');
     assert.equal(peerConnected(t), false);
     assert.equal(isUp(t), false, 'local readiness must not color the path as connected');
-    assert.equal(stateDetailVisible({ ...t, stateDetail: 'Relay listening' }), true);
+    assert.equal(stateDetailVisible({ ...t, stateDetail: 'Relay listening' }), false);
     assert.equal(stateLabel({ ...t, state: 'stopped' }), 'Stopped');
-    assert.equal(stateLabel({ ...t, role: 'iran' }), 'Running');
+    assert.equal(stateLabel({ ...t, state: 'online' }), 'Online');
+    assert.equal(stateTone({ ...t, state: 'online' }), 'ok');
     assert.equal(stateLabel({ ...t, role: 'iran', state: 'offline' }), 'Offline');
   }
   assert.equal(stateLabel({ transport: 'omni-gre', role: 'kharej', state: 'running' }), 'Running');
