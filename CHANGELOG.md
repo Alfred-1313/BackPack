@@ -2,6 +2,13 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.24
+
+- OmniTunnel removal stops the systemd service before removing its saved
+  configuration and checks for leftover services or configuration before reporting success.
+- Routed removal preserves the local configuration when a requested Kharej
+  removal command cannot identify the peer.
+
 ## v2.0.23
 
 - VortexL2 Setup chooses a random unused private subnet for new links. The

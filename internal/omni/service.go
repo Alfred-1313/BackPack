@@ -26,6 +26,74 @@ type SetupOptions struct {
 
 func ServiceName(name string) string { return "backpack-omni-" + name + ".service" }
 
+var temporaryInstanceName = regexp.MustCompile(`^bpct[a-f0-9]{12}$`)
+
+func stopInstanceForRemoval(ctx context.Context, name string) error {
+	unit := ServiceName(name)
+	stopped, err := instanceServiceStopped(ctx, unit)
+	if err != nil || stopped {
+		return err
+	}
+	// Stop outside the manager's forwarding lock. The manager can otherwise
+	// ignore a failed stop while discarding the configuration needed to retry.
+	if _, err := os.Stat(filepath.Join(app.ConfigDir, "omnitunnel", "inst", name, "instance.conf")); err != nil {
+		return fmt.Errorf("cannot safely remove running OmniTunnel %q: %w", name, err)
+	}
+	out, err := exec.CommandContext(ctx, "systemctl", "stop", "--", unit).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("stop %s before removal: %s: %w", unit, strings.TrimSpace(string(out)), err)
+	}
+	return requireInstanceServiceStopped(ctx, unit)
+}
+
+func verifyInstanceRemoved(ctx context.Context, name string) error {
+	unit := ServiceName(name)
+	if err := requireInstanceServiceStopped(ctx, unit); err != nil {
+		return err
+	}
+	for _, path := range []string{filepath.Join(app.ServiceDir, unit), filepath.Join(app.ConfigDir, "omnitunnel", "inst", name)} {
+		if _, err := os.Lstat(path); err == nil {
+			return fmt.Errorf("OmniTunnel %q was not fully removed: %s remains", name, path)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func requireInstanceServiceStopped(ctx context.Context, unit string) error {
+	stopped, err := instanceServiceStopped(ctx, unit)
+	if err != nil {
+		return err
+	}
+	if !stopped {
+		return fmt.Errorf("%s is still running. Removal could not be confirmed", unit)
+	}
+	return nil
+}
+
+func instanceServiceStopped(ctx context.Context, unit string) (bool, error) {
+	out, err := exec.CommandContext(ctx, "systemctl", "show", "--property=LoadState,ActiveState,MainPID", "--", unit).CombinedOutput()
+	fields := make(map[string]string, 3)
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if key, value, ok := strings.Cut(line, "="); ok {
+			fields[key] = strings.TrimSpace(value)
+		}
+	}
+	state := fields["ActiveState"]
+	pid := fields["MainPID"]
+	if fields["LoadState"] == "not-found" && state == "inactive" && (pid == "" || pid == "0") {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check %s before completing removal: %s: %w", unit, strings.TrimSpace(string(out)), err)
+	}
+	if state == "" || pid == "" {
+		return false, fmt.Errorf("could not verify the state of %s", unit)
+	}
+	return pid == "0" && (state == "inactive" || state == "failed"), nil
+}
+
 func tuningPath(name string) string {
 	return filepath.Join(app.ServiceDir, ServiceName(name)+".d", "backpack-tuning.conf")
 }
