@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"math/big"
 	"net"
@@ -74,6 +75,15 @@ func TestProbeInstalledGOSTCores(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if status.Role != "kharej" || status.Endpoint != "" {
+				t.Fatalf("listener invented an outgoing peer: %+v", status)
+			}
+			if ms, err := Probe(context.Background(), status); ms != -1 || !errors.Is(err, ErrListenerOnly) {
+				t.Fatal("local listener was mistaken for a connected peer")
+			}
+			// Run the remote probe from the forwarder's point of view. The
+			// loopback address belongs to the isolated test relay, not itself.
+			status.Role, status.Endpoint, status.ServerName = "iran", addr, "127.0.0.1"
 			var probeErr error
 			for until := time.Now().Add(5 * time.Second); time.Now().Before(until); {
 				_, probeErr = Probe(context.Background(), status)
@@ -89,6 +99,23 @@ func TestProbeInstalledGOSTCores(t *testing.T) {
 			if _, err := Probe(context.Background(), status); err == nil {
 				t.Fatal("accepted the wrong relay certificate identity")
 			}
+			status.ServerName = "127.0.0.1"
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			if ms, err := Probe(context.Background(), status); err == nil || ms != -1 {
+				t.Fatal("a removed remote relay was still reported reachable")
+			}
 		})
+	}
+}
+
+func TestProbeCannotUseALocalListenerAsPeerEvidence(t *testing.T) {
+	// This test needs no core or certificate: listener roles must be rejected
+	// before a TLS connection can even be attempted, including old loopback data.
+	for _, role := range []string{"kharej", "", "unexpected"} {
+		c := StatusConfig{Role: role, Endpoint: "127.0.0.1:443"}
+		if ms, err := Probe(context.Background(), c); ms != -1 || !errors.Is(err, ErrListenerOnly) {
+			t.Fatalf("role %q accepted as a remote peer: %d %v", role, ms, err)
+		}
 	}
 }

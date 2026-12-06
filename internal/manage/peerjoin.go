@@ -502,7 +502,9 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 		// authenticated Setup request names the Iran host when available.
 		done.Peer = result.setupHost
 		done.Transport = fmt.Sprintf("GOST %d", token.Version)
-		done.AwaitPeer = func(within time.Duration) (bool, string) { return gostdirect.Await(token.Name, within) }
+		// A native GOST forwarder has no permanent client session. Its local
+		// TLS listener is not proof that the forwarding side still exists.
+		done.StatusUnavailable = true
 		return done, err
 	case "omni":
 		fields, fieldErr := ctOmniTokenFields(result.Token)

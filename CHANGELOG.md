@@ -2,6 +2,14 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.28
+
+- Native GOST 2/3 relay listeners report Listening, rather than Online with a
+  loopback TLS latency. Local readiness does not establish that the forwarding
+  peer still exists; Setup output no longer claims that it does.
+- GOST outbound probes discard expired results while rechecking the configured
+  relay, and certificate changes invalidate cached probe results.
+
 ## v2.0.27
 
 - Direct PenguTunnel Setup learns the Kharej address from the authenticated Setup
