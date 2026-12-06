@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"context"
 	"encoding/base64"
 	"os"
 	"path/filepath"
@@ -9,6 +10,29 @@ import (
 
 	"github.com/backpack/backpack/internal/omni"
 )
+
+func TestRoutedRemovalKeepsLocalWhenPeerCannotBeIdentified(t *testing.T) {
+	if os.Getenv("BACKPACK_ISOLATED_VM") != "1" {
+		t.Skip("requires an isolated BackPack configuration directory")
+	}
+	const name = "qa-removal-no-peer"
+	dir := filepath.Join(routedRemovalDir("omni"), name)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "instance.conf")
+	const conf = "TYPE=mux\nROLE=client\nLOCAL_IP=192.0.2.10\nPORT=7020\n"
+	if err := os.WriteFile(path, []byte(conf), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if link, err := DeleteRoutedTunnel(context.Background(), "omni", name, true); link != "" || err == nil || !strings.Contains(err.Error(), "could not identify the Kharej end") {
+		t.Fatalf("expected a missing peer error, got %v", err)
+	}
+	if saved, err := os.ReadFile(path); err != nil || string(saved) != conf {
+		t.Fatalf("the local config was not preserved: %v", err)
+	}
+}
 
 func TestRoutedRemovalIdentifiesEveryOmniMode(t *testing.T) {
 	for _, option := range omni.Options() {

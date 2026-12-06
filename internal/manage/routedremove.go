@@ -51,11 +51,12 @@ func DeleteRoutedTunnel(ctx context.Context, driver, name string, alsoFar bool) 
 	var link string
 	if alsoFar {
 		id, side := routedRemovalIdentity(driver, name)
-		if id != "" && side == "iran" {
-			link, err = encodeRemovalLink(removalLink{Name: name, ID: id, Driver: driver})
-			if err != nil {
-				return "", err
-			}
+		if id == "" || side != "iran" {
+			return "", fmt.Errorf("could not identify the Kharej end of %q. Choose local-only removal to remove just this end", name)
+		}
+		link, err = encodeRemovalLink(removalLink{Name: name, ID: id, Driver: driver})
+		if err != nil {
+			return "", err
 		}
 	}
 	if err := deleteRoutedTunnel(ctx, driver, name); err != nil {

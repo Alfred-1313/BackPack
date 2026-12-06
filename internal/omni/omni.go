@@ -3,6 +3,7 @@ package omni
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -344,8 +345,18 @@ func run(ctx context.Context, args []string, input io.Reader, stdout, stderr io.
 	if err != nil {
 		return err
 	}
+	verifyRemoval := op.args[0] == "remove" && !temporaryInstanceName.MatchString(op.args[1])
+	if verifyRemoval {
+		if err := stopInstanceForRemoval(ctx, op.args[1]); err != nil {
+			return err
+		}
+	}
 	cmd := exec.CommandContext(ctx, path, op.args...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	var removalOutput bytes.Buffer
+	if verifyRemoval {
+		cmd.Stdout, cmd.Stderr = &removalOutput, &removalOutput
+	}
 	cmd.Env = append([]string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}, env...)
 	cmd.WaitDelay = 2 * time.Second
 	if op.token != "" {
@@ -354,10 +365,23 @@ func run(ctx context.Context, args []string, input io.Reader, stdout, stderr io.
 		cmd.Stdin = input
 	}
 	if err := cmd.Run(); err != nil {
+		if message := strings.TrimSpace(removalOutput.String()); message != "" {
+			return fmt.Errorf("remove OmniTunnel %q: %s: %w", op.args[1], message, err)
+		}
 		return err
 	}
 	if op.args[0] == "remove" {
-		return removeServiceTuning(ctx, op.args[1])
+		if verifyRemoval {
+			if err := verifyInstanceRemoved(ctx, op.args[1]); err != nil {
+				return err
+			}
+		}
+		if err := removeServiceTuning(ctx, op.args[1]); err != nil {
+			return err
+		}
+		if verifyRemoval && stdout != nil {
+			_, _ = removalOutput.WriteTo(stdout)
+		}
 	}
 	return nil
 }
