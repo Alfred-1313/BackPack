@@ -15,3 +15,16 @@
   files before reporting a runtime change as released. If GitHub Actions is
   disabled, publish the tested assets directly.
 - External cores keep the version policy of their own repositories.
+- Every new or revised transport must discover endpoint public addresses in the
+  normal panel Setup flow. Detect Iran's reachable address on Iran and obtain
+  Kharej's address through the authenticated Setup-token exchange when the
+  generated command runs there. Do not require the user to enter either public
+  IP in the normal wizard or generated command. If the engine needs both
+  endpoints, finish its configuration after the peer joins. Validate the selected
+  IPv4/IPv6 family and bind the exchange to the intended setup; never trust an
+  unauthenticated address claim or an arbitrary forwarded HTTP header. Keep any
+  necessary NAT/multiple-interface address override in optional advanced settings
+  and explain discovery failures. Preserve each transport's own core, settings
+  and lifecycle features. Private tunnel subnets and TLS/HTTP hostnames retain
+  their own validation. See `docs/automatic-setup-addresses.md` for the audit and
+  acceptance checks; recording this rule does not mean legacy setups are fixed.
