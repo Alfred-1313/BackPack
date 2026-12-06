@@ -1,6 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { transportDisplay, transportOption } from '../panel/js/lib/transports.js';
+import { transportDisplay, transportOption, tunnelCardBadges } from '../panel/js/lib/transports.js';
+
+test('all tunnel cards use direction, transport/core, and performance in that order', () => {
+  const rows = [
+    [{ direction: 'direct', transport: 'omni-gre', carrier: 'GRE (IPv4)', preset: 'Aggressive' }, 'Direct', 'GRE (IPv4)', 'OmniTunnel', 'Aggressive'],
+    [{ direction: 'reverse', transport: 'tcp', preset: 'Turbo' }, 'Reverse', 'TCP', 'BackPack', 'Turbo'],
+    [{ direction: 'direct', transport: 'gost-direct-v2', preset: 'Balance' }, 'Direct', 'GOST 2', 'GOST', 'Balance'],
+    [{ direction: 'direct', transport: 'gost-direct' }, 'Direct', 'GOST 3', 'GOST', 'No preset'],
+    [{ direction: 'direct', transport: 'l3/l2tpv3', core: 'BackPack', preset: 'Custom' }, 'Direct', 'L2TPv3 (IP)', 'BackPack', 'Custom'],
+    [{ direction: 'direct', transport: 'pengu-tls', preset: 'Turbo', state: 'waiting-peer' }, 'Direct', 'TLS', 'PenguTunnel', 'Turbo'],
+  ];
+  for (const [tunnel, ...expected] of rows) {
+    const badges = tunnelCardBadges({ ...tunnel, ports: '48103=48104' });
+    assert.deepEqual(badges.split(/<[^>]+>/).map(s => s.trim()).filter(Boolean), expected);
+  }
+});
 
 test('built-in reverse and direct transports display BackPack', () => {
   for (const id of ['tcp', 'tcpmux', 'stealth', 'pck', 'udp', 'quic', 'kcp', 'ws', 'wss', 'wsmux', 'wssmux',

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/manage"
+	"github.com/backpack/backpack/internal/omni"
 )
 
 // Discover cards synchronously from configuration. Slow engine/peer checks
@@ -110,8 +111,15 @@ func includePendingPeerCards(rows []TunnelInfo, pending []manage.PendingPeerSetu
 			state = "setup-failed"
 		}
 		carrier := strings.TrimPrefix(strings.TrimPrefix(p.Transport, "l3/"), "omni-")
+		if mode, ok := strings.CutPrefix(p.Transport, "omni-"); ok {
+			carrier = omni.Label(mode)
+		}
+		var preset string
+		if p.Preset != "" {
+			preset = manage.PresetValueLabel(p.Preset)
+		}
 		rows = append(rows, TunnelInfo{Name: p.Name, Role: "iran", Direction: p.Direction, Transport: p.Transport,
-			Carrier: carrier, Ports: p.Ports, State: state, Ping: -1})
+			Carrier: carrier, Ports: p.Ports, Preset: preset, State: state, Ping: -1})
 	}
 	return rows
 }

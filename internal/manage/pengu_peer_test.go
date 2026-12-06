@@ -123,7 +123,7 @@ func TestPenguPendingSetupLearnsTheAuthenticatedSourceForEveryMode(t *testing.T)
 			defer cancel()
 			done := make(chan struct{})
 			var calls atomic.Int32
-			info, err := startPeerJoin(describePeerSetup(ctx, pengutunnel.Prefix+mode.ID, f.Ports),
+			info, err := startPeerJoin(describePeerSetup(ctx, pengutunnel.Prefix+mode.ID, f.Ports, pending.Preset),
 				host, f.Name, "direct", func(_ context.Context, _, peer string) (peerJoinResult, error) {
 					calls.Add(1)
 					paired, err := pairPenguSetup(pending, peer)

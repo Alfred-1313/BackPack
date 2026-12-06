@@ -421,7 +421,7 @@ func StartDirectPeerSetup(ctx context.Context, form NewDirectTunnel) (SetupLinkI
 		return SetupLinkInfo{}, err
 	}
 	form.Name = spec.Name
-	ctx = describePeerSetup(ctx, "l3/"+form.Carrier, form.Ports)
+	ctx = describePeerSetup(ctx, "l3/"+form.Carrier, form.Ports, form.Preset)
 	setup := func(_ context.Context, host, peer string) (peerJoinResult, error) {
 		if form.PeerAddr == "" && !form.EasyTierReverse {
 			form.PeerAddr = peer

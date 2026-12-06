@@ -2,6 +2,13 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.31
+
+- Tunnel cards consistently show direction, transport with a muted core name,
+  and the performance preset. Forwarded ports are in the card details.
+- Show applicable helper presets from their saved tuning and carry the selected
+  preset onto the waiting Setup card.
+
 ## v2.0.30
 
 - GOST 2/3 cards show peer health on both servers, including during idle
