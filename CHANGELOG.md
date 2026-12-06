@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.32
+
+- Put the remote server IP and actual tunnel port in the tunnel card details.
+  Remove the interface name and forwarded-port list from the cards.
+
 ## v2.0.31
 
 - Tunnel cards consistently show direction, transport with a muted core name,

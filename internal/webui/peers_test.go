@@ -74,3 +74,19 @@ func TestPeerHostPreservesIPv6AndNormalizesMappedIPv4(t *testing.T) {
 		}
 	}
 }
+
+func TestCardPeerIPExcludesBindPlaceholders(t *testing.T) {
+	for _, tc := range []struct{ addr, want string }{
+		{"198.51.100.7:5123", "198.51.100.7"},
+		{"[2001:db8::1]:5123", "2001:db8::1"},
+		{"[::ffff:192.0.2.8]:5123", "192.0.2.8"},
+		{"0.0.0.0:5123", ""},
+		{"[::]:5123", ""},
+		{"127.0.0.1:5123", ""},
+		{":5123", ""},
+	} {
+		if got := cardPeerIP(tc.addr); got != tc.want {
+			t.Errorf("cardPeerIP(%q) = %q, want %q", tc.addr, got, tc.want)
+		}
+	}
+}

@@ -56,13 +56,3 @@ export function flag(cc) {
   if (!cc || cc.length !== 2) return '';
   return cc.toUpperCase();
 }
-
-/* A bare IPv6 address has colons of its own; only brackets identify its port. */
-export function addressParts(addr) {
-  const value = String(addr || '');
-  const bracketed = value.match(/^\[([^\]]+)\](?::(\d+))?$/);
-  if (bracketed) return { host: bracketed[1], port: bracketed[2] || '' };
-  const endpoint = value.match(/^([^:]*):(\d+)$/);
-  if (endpoint) return { host: endpoint[1], port: endpoint[2] };
-  return { host: value, port: '' };
-}

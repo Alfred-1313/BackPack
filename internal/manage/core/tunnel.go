@@ -32,6 +32,7 @@ type Tunnel struct {
 	WatTunnelDirection string
 	EZTunnelDirection  string
 	Addr               string   // listener or dial target visible to the peer
+	PeerAddr           string   // configured remote endpoint, if this side knows it
 	Ports              []string // server only
 	Service            string
 
@@ -88,6 +89,7 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 			t.Role, peer = "client", c.IranHost
 		}
 		t.Addr = net.JoinHostPort(peer, strconv.Itoa(int(c.Port)))
+		t.PeerAddr = t.Addr
 	case cfg.UDP2Raw.Present():
 		c := cfg.UDP2Raw
 		t.Role, t.Transport = "server", "udp2raw/"+c.Method
@@ -98,6 +100,7 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 			t.Role, peer = "client", c.IranHost
 		}
 		t.Addr = net.JoinHostPort(peer, strconv.Itoa(int(c.TunnelPort)))
+		t.PeerAddr = t.Addr
 	case cfg.WatTunnel.Present():
 		c := cfg.WatTunnel
 		t.Role, t.Transport, t.WatTunnelDirection = "server", "wattunnel/"+c.Method, c.Direction
@@ -108,6 +111,7 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 			t.Role, peer = "client", c.IranHost
 		}
 		t.Addr = net.JoinHostPort(peer, strconv.Itoa(int(c.Port)))
+		t.PeerAddr = t.Addr
 	case cfg.EZTunnel.Present():
 		c := cfg.EZTunnel
 		t.Role, t.Transport, t.EZTunnelDirection = "server", "eztunnel/"+c.Method, c.Direction
@@ -118,6 +122,7 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 			t.Role, peer = "client", c.IranHost
 		}
 		t.Addr = net.JoinHostPort(peer, strconv.Itoa(int(c.Port)))
+		t.PeerAddr = t.Addr
 	case cfg.Paqet.Present():
 		c := cfg.Paqet
 		t.Role, t.Transport = "server", "paqet/kcp"
@@ -128,12 +133,16 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 			t.Role = "client"
 			t.Addr = net.JoinHostPort(c.IranHost, strconv.Itoa(int(c.Port)))
 		}
+		t.PeerAddr = t.Addr
 	case cfg.Pahlavi.Present():
 		c := cfg.Pahlavi
 		t.Role, t.Transport = c.Role, "pahlavi/tcp"
 		t.Addr = net.JoinHostPort(c.IranHost, strconv.Itoa(int(c.Port)))
 		if c.Role == "server" {
 			t.Ports = c.Ports
+		}
+		if t.Role == "client" {
+			t.PeerAddr = t.Addr
 		}
 	case cfg.Matrix.Present():
 		c := cfg.Matrix
@@ -143,6 +152,9 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 			t.Role = "main"
 		}
 		t.Addr = net.JoinHostPort(c.Local.IP, strconv.Itoa(int(c.Local.Port)))
+		if len(c.Peers) == 1 {
+			t.PeerAddr = c.Peers[0].Address
+		}
 	case cfg.Pengu.Present():
 		c := cfg.Pengu
 		t.Role, t.Transport, t.Ports = "server", "pengu/"+c.Mode, c.Ports
@@ -158,6 +170,7 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 			}
 			t.Addr = net.JoinHostPort(t.Addr, strconv.Itoa(int(port)))
 		}
+		t.PeerAddr = t.Addr
 	case cfg.Backhaul.Present():
 		c := cfg.Backhaul
 		t.Role, t.Transport, t.Ports = c.Role, "backhaul/"+c.Mode, c.Ports
@@ -175,17 +188,38 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 				t.Addr = c.IranHost
 			}
 		}
+		if t.Role == "client" || c.Mode == "tun-ipx" {
+			t.PeerAddr = t.Addr
+		}
 	case cfg.Dagger.Present():
 		t.Role = cfg.Dagger.Role
 		t.Transport = "dagger/" + cfg.Dagger.Flavor
-		port := strconv.Itoa(int(cfg.Dagger.Port))
 		host := cfg.Dagger.IranIP
 		if cfg.Dagger.Flavor == "dc6" {
 			host = cfg.Dagger.IranIPv6
-		} else if t.Role == "server" {
-			host = "0.0.0.0"
 		}
-		t.Addr = net.JoinHostPort(host, port)
+		switch t.Role {
+		case "client":
+			t.PeerAddr = host
+		case "server":
+			if cfg.Dagger.Flavor != "dc6" {
+				host = "0.0.0.0"
+			}
+			if cfg.Dagger.Flavor == "tun" {
+				t.PeerAddr = cfg.Dagger.KharejIP
+			}
+		}
+		port := cfg.Dagger.Port
+		if cfg.Dagger.Flavor == "tun" {
+			port = 0
+			if cfg.Dagger.TUNProfile == "tcp" || cfg.Dagger.TUNProfile == "udp" {
+				port = cfg.Dagger.TUNPort
+			}
+		}
+		t.Addr = host
+		if port != 0 {
+			t.Addr = net.JoinHostPort(host, strconv.Itoa(int(port)))
+		}
 		if t.Role == "server" && cfg.Dagger.Ports != "" {
 			t.Ports = strings.FieldsFunc(cfg.Dagger.Ports, func(r rune) bool { return r == ',' || r == '\n' })
 		}
@@ -208,6 +242,7 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 		} else if cfg.Client.Naive.Mode == "anytls" {
 			t.Transport, t.Addr = "anytls", cfg.Client.Naive.Server
 		}
+		t.PeerAddr = t.Addr
 	// A direct tunnel is listed on the same terms as a reverse tunnel, so it
 	// can be started, stopped, watched and deleted from the same menu.
 	// Without this it would run perfectly well and be invisible to every
@@ -225,6 +260,10 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 			}
 		}
 		t.Addr = cfg.L3.Addr
+		carrier := cfg.L3.Carrier
+		if cfg.L3.Mode == "dial" || l3.KernelCarrier(carrier) || carrier == l3.CarrierL2TPv3 || carrier == l3.CarrierWaterWall {
+			t.PeerAddr = t.Addr
+		}
 		t.Ports = cfg.L3.Ports
 		if l3.RemovedCarrier(cfg.L3.Carrier) {
 			t.Unrunnable = strings.TrimPrefix(l3.RemovedCarrierError(cfg.L3.Carrier).Error(), "l3: ")
@@ -237,6 +276,9 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 		}
 		t.Transport = "direct/" + OrDefault(cfg.Direct.Transport, "tcp")
 		t.Addr = cfg.Direct.Addr
+		if t.Role == "iran" {
+			t.PeerAddr = t.Addr
+		}
 		t.Ports = cfg.Direct.Ports
 		t.Unrunnable = config.ErrDirectRemoved.Error()
 	default:

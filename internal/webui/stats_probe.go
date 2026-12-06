@@ -205,10 +205,8 @@ func resolveIP(host string) string {
 // "0.0.0.0:1231" or "[::]:1231"; the host half is noise on a card, and on a
 // client the address is the peer's and belongs in full.
 func tunnelPortOf(addr string) string {
-	if _, port := splitHostPort(addr); port != "" {
-		return port
-	}
-	return ""
+	_, port := splitHostPort(addr)
+	return inventoryPort(port)
 }
 
 func splitHostPort(addr string) (string, string) {

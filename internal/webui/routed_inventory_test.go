@@ -63,13 +63,13 @@ func TestRoutedInventoryIncludesEveryOmniCarrierAndBothGOSTVersions(t *testing.T
 		}
 	}
 	gre := byMode["omni-gre"]
-	if gre.State != "running" || gre.Addr != "192.0.2.20" || gre.TunnelPort != "" || gre.Ports != "8080, 9090" || byMode["l3/gre"].Name != gre.Name || gre.RoutedID == "" {
+	if gre.State != "running" || gre.PeerIP != "192.0.2.20" || gre.TunnelPort != "" || gre.Ports != "8080, 9090" || byMode["l3/gre"].Name != gre.Name || gre.RoutedID == "" {
 		t.Errorf("unexpected GRE rows: %+v, %+v", gre, byMode["l3/gre"])
 	}
 	if mux := byMode["omni-reverse-mux"]; mux.Ports != "1443" {
 		t.Errorf("missing Reverse Mux forwards: %+v", mux)
 	}
-	if v2 := byMode["gost-direct-v2"]; v2.State != "stopped" || v2.Addr != "192.0.2.21:5000" || v2.Ports != "6000" || v2.Preset != "Balance" {
+	if v2 := byMode["gost-direct-v2"]; v2.State != "stopped" || v2.PeerIP != "192.0.2.21" || v2.TunnelPort != "5000" || v2.Ports != "6000" || v2.Preset != "Balance" {
 		t.Errorf("unexpected GOST 2 row: %+v", v2)
 	}
 	if v3 := byMode["gost-direct"]; v3.State != "offline" || v3.Role != "kharej" || v3.TunnelPort != "5000" || v3.Preset != "Aggressive" {
