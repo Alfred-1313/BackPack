@@ -36,7 +36,7 @@ func TestEZTunnelOptionsAndForwardEditsReachBothEnds(t *testing.T) {
 	}{c}); err != nil {
 		t.Fatal(err)
 	}
-	changes := map[string]json.RawMessage{"ports": json.RawMessage(`"5000=6000,5001=6001"`), "settings.http_path": json.RawMessage(`"/changed"`)}
+	changes := map[string]json.RawMessage{"ports": json.RawMessage(`"5000=6000,5001=6001"`), "settings.http_path": json.RawMessage(`"/changed"`), "settings.xhttp_mode": json.RawMessage(`""`)}
 	_, _, near, shared, err := prepareHelperEdit("ez", body.String(), changes, false)
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestEZTunnelOptionsAndForwardEditsReachBothEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, far, _, err := prepareHelperEdit("ez", body.String(), shared, true)
-	if err != nil || !reflect.DeepEqual(near.EZTunnel.Ports, far.EZTunnel.Ports) || far.EZTunnel.Settings.HTTPPath != "/changed" || far.EZTunnel.Token != key {
+	if err != nil || !reflect.DeepEqual(near.EZTunnel.Ports, far.EZTunnel.Ports) || far.EZTunnel.Settings.HTTPPath != "/changed" || far.EZTunnel.Settings.XHTTPMode != "" || far.EZTunnel.Token != key {
 		t.Fatal("peer edit lost destinations, path or key", err)
 	}
 	for _, invalid := range []string{`{"unknown":true}`, `{} {}`, strings.Repeat(" ", 2049)} {
