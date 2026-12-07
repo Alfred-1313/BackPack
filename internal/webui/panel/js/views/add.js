@@ -2818,7 +2818,7 @@ export function addView(ctx, replaceName = '') {
         const valid = port => /^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535;
         if (!valid(entry)) return '';
         if (reverseSetup()?.pahlavi) return entry;
-        if (cTunnelSetup()?.ctunnel || cTunnelSetup()?.wattunnel || cTunnelSetup()?.ezTunnel) return entry + '=' + mtExit.value.trim();
+        if (cTunnelSetup()?.ctunnel || cTunnelSetup()?.wattunnel) return entry + '=' + mtExit.value.trim();
         return (mtMode.value === 'web' ? '127.0.0.1:' : '') + entry + '=' + mtExit.value.trim();
       }
 

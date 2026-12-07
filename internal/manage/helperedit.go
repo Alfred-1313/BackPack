@@ -138,7 +138,7 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 		}
 		if c.Method == "xhttp" || c.Method == "xhttps" {
 			input("settings.http_host", "HTTP Host", carrier, ez.HTTPHost, true)
-			choice("settings.xhttp_mode", "XHTTP mode", carrier, orDefault(ez.XHTTPMode, "stream-up"), true, "auto", "stream-up", "packet-up")
+			choice("settings.xhttp_mode", "XHTTP mode", carrier, ez.XHTTPMode, true, "", "auto", "stream-up", "packet-up")
 		}
 		if eztunnelcore.Transport(c.Method).Raw && c.Method != "mirage" {
 			choice("settings.raw_profile", "Raw packet profile", carrier, orDefault(ez.RawProfile, "tcp"), true, "tcp", "udp", "icmp", "icmpv6", "bip", "gre", "ipip", "raw", "dns")
@@ -149,7 +149,7 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 			number("settings.tun_mtu", "Inner TUN MTU (0 uses 1280)", tune, ez.TunMTU, 0, 1400, true)
 		}
 		if c.Method == "game" {
-			number("settings.game_port", "GAME control / UDP port", carrier, int(eztunnelcore.GamePort(c)), 1, 65535, true)
+			number("settings.game_port", "GAME control / UDP port (0 uses tunnel port + 1)", carrier, int(c.Settings.GamePort), 0, 65535, true)
 			number("settings.game_copies", "Datagram copies (0 uses 3)", tune, ez.GameCopies, 0, 4, true)
 		}
 		if c.Method == "mirage" {
