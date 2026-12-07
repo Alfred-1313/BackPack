@@ -1,8 +1,11 @@
 package manage
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"reflect"
@@ -15,16 +18,17 @@ import (
 )
 
 type EZTunnelForm struct {
-	Name        string `json:"name"`
-	Direction   string `json:"direction"`
-	Method      string `json:"method"`
-	Port        uint16 `json:"port"`
-	Secret      string `json:"secret"`
-	Ports       string `json:"ports"`
-	Profile     string `json:"profile"`
-	SetupFamily string `json:"setupFamily"`
-	Lanes       int    `json:"lanes"`
-	AcceptUDP   bool   `json:"acceptUDP"`
+	Settings    config.EZTunnelSettings `json:"settings"`
+	Name        string                  `json:"name"`
+	Direction   string                  `json:"direction"`
+	Method      string                  `json:"method"`
+	Port        uint16                  `json:"port"`
+	Secret      string                  `json:"secret"`
+	Ports       string                  `json:"ports"`
+	Profile     string                  `json:"profile"`
+	SetupFamily string                  `json:"setupFamily"`
+	Lanes       int                     `json:"lanes"`
+	AcceptUDP   bool                    `json:"acceptUDP"`
 }
 
 func CreateEZTunnel(ctx, lifetime context.Context, f EZTunnelForm) (SetupLinkInfo, error) {
@@ -36,7 +40,7 @@ func CreateEZTunnel(ctx, lifetime context.Context, f EZTunnelForm) (SetupLinkInf
 		return SetupLinkInfo{}, err
 	}
 	c := config.EZTunnelConfig{Side: "iran", Direction: f.Direction, Method: f.Method, Port: f.Port, IranHost: host,
-		Token: strings.TrimSpace(f.Secret), Profile: orDefault(f.Profile, "turbo"), Lanes: f.Lanes, AcceptUDP: f.AcceptUDP,
+		Token: strings.TrimSpace(f.Secret), Profile: orDefault(f.Profile, "turbo"), Lanes: f.Lanes, AcceptUDP: f.AcceptUDP, Settings: f.Settings,
 		Ports: parsePorts(strings.ReplaceAll(f.Ports, "\n", ","))}
 	if c.Token == "" {
 		c.Token, err = eztunnelcore.GenerateKey()
@@ -47,7 +51,7 @@ func CreateEZTunnel(ctx, lifetime context.Context, f EZTunnelForm) (SetupLinkInf
 		return SetupLinkInfo{}, err
 	}
 	preview := c
-	if c.Direction == "direct" {
+	if c.KharejHost == "" {
 		preview.KharejHost = "192.0.2.1"
 		if ip, err := netip.ParseAddr(host); err == nil && ip.Is6() {
 			preview.KharejHost = "2001:db8::1"
@@ -59,26 +63,18 @@ func CreateEZTunnel(ctx, lifetime context.Context, f EZTunnelForm) (SetupLinkInf
 	if err := RequireInstalledCore(ctx, eztunnelcore.Label); err != nil {
 		return SetupLinkInfo{}, err
 	}
-	if c.Direction == "direct" {
-		if !canStageRebuild(lifetime, f.Name) && fileExists(app.ConfigPath(f.Name)) {
-			return SetupLinkInfo{}, errors.New("a tunnel with this name already exists")
+	if !canStageRebuild(lifetime, f.Name) && fileExists(app.ConfigPath(f.Name)) {
+		return SetupLinkInfo{}, errors.New("a tunnel with this name already exists")
+	}
+	return beginPeerJoinAt(describePeerSetup(lifetime, eztunnelcore.IDFor(c.Method), f.Ports, c.Profile), host, f.Name, c.Direction, func(joinCtx context.Context, _, peer string) (peerJoinResult, error) {
+		joined := c
+		joined.KharejHost = peer
+		if _, _, err := installEZTunnel(joinCtx, f.Name, joined); err != nil {
+			return peerJoinResult{}, err
 		}
-		return beginPeerJoinAt(lifetime, host, f.Name, "direct", func(joinCtx context.Context, _, peer string) (peerJoinResult, error) {
-			joined := c
-			joined.KharejHost = peer
-			if _, _, err := installEZTunnel(joinCtx, f.Name, joined); err != nil {
-				return peerJoinResult{}, err
-			}
-			raw, err := eztunnelShare(f.Name, joined).Encode()
-			return peerJoinResult{Link: raw}, err
-		})
-	}
-	setup, err := importedSetupLink(eztunnelShare(f.Name, c))
-	if err != nil {
-		return SetupLinkInfo{}, err
-	}
-	_, _, err = installEZTunnel(ctx, f.Name, c)
-	return setup, err
+		raw, err := eztunnelShare(f.Name, joined).Encode()
+		return peerJoinResult{Link: raw}, err
+	})
 }
 
 func installEZTunnel(ctx context.Context, name string, c config.EZTunnelConfig) (string, bool, error) {
@@ -96,16 +92,21 @@ func installEZTunnel(ctx context.Context, name string, c config.EZTunnelConfig) 
 }
 
 func eztunnelShare(name string, c config.EZTunnelConfig) ShareLink {
-	return ShareLink{Name: name, Kind: c.Direction, From: "iran", Tr: eztunnelcore.Prefix + c.Method, Host: c.IranHost,
-		PeerHost: c.KharejHost, Port: linkPort(c.Port), Tok: c.Token, Profile: c.Profile, TunnelLanes: c.Lanes, AcceptUDP: c.AcceptUDP, Ports: strings.Join(c.Ports, ",")}
+	return ShareLink{Name: name, Kind: c.Direction, From: "iran", Tr: eztunnelcore.IDFor(c.Method), Host: c.IranHost,
+		EZTunnelOptions: encodeEZTunnelSettings(c.Settings), PeerHost: c.KharejHost, Port: linkPort(c.Port), Tok: c.Token, Profile: c.Profile, TunnelLanes: c.Lanes, AcceptUDP: c.AcceptUDP, Ports: strings.Join(c.Ports, ",")}
 }
 
 func applyEZTunnelPeer(ctx context.Context, l ShareLink, port uint16) (LinkApplied, error) {
 	if l.From != "iran" {
 		return LinkApplied{}, errors.New("invalid EZTunnel Setup link")
 	}
-	c := config.EZTunnelConfig{Side: "kharej", Direction: l.Kind, Method: strings.TrimPrefix(l.Tr, eztunnelcore.Prefix),
+	c := config.EZTunnelConfig{Side: "kharej", Direction: l.Kind, Method: eztunnelcore.Method(l.Tr),
 		IranHost: l.Host, KharejHost: l.PeerHost, Port: port, Token: l.Tok, Profile: l.Profile, Lanes: l.TunnelLanes, AcceptUDP: l.AcceptUDP, Ports: parsePorts(l.Ports)}
+	var err error
+	c.Settings, err = decodeEZTunnelSettings(l.EZTunnelOptions)
+	if err != nil {
+		return LinkApplied{}, err
+	}
 	if err := eztunnelcore.Validate(c); err != nil {
 		return LinkApplied{}, err
 	}
@@ -123,4 +124,33 @@ func ezTunnelListen(host string, port uint16) string {
 		return net.JoinHostPort("::", linkPort(port))
 	}
 	return net.JoinHostPort("0.0.0.0", linkPort(port))
+}
+
+func encodeEZTunnelSettings(s config.EZTunnelSettings) string {
+	if s == (config.EZTunnelSettings{}) {
+		return ""
+	}
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+func decodeEZTunnelSettings(raw string) (config.EZTunnelSettings, error) {
+	var s config.EZTunnelSettings
+	if raw == "" {
+		return s, nil
+	}
+	if len(raw) > 2048 {
+		return s, errors.New("EZTunnel setup options are too large")
+	}
+	d := json.NewDecoder(strings.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&s); err != nil {
+		return s, errors.New("invalid EZTunnel setup options")
+	}
+	if err := d.Decode(new(any)); err != io.EOF {
+		return s, errors.New("invalid EZTunnel setup options")
+	}
+	if bytes.ContainsRune([]byte(raw), 0) {
+		return s, errors.New("invalid EZTunnel setup options")
+	}
+	return s, nil
 }

@@ -2,6 +2,17 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.36
+
+- Expand EZTunnel's native catalogue to 17 carriers, including 13 Reverse
+  options. Preserve the existing Parallax transport identifiers and tunnels.
+- Add carrier-specific HTTP/XHTTP, KCP/FEC, raw packet, TUN and GAME settings,
+  carried through authenticated Setup, Edit and the generated Kharej command.
+- Discover both endpoint addresses in Direct and Reverse setup. Read peer
+  latency and traffic from the native core instead of public-host ping.
+- Offer MTProxy on existing EZTunnel TCP mappings and validate the additional
+  GAME TCP/UDP ports. Mirage retains explicit source-address acknowledgement.
+
 ## v2.0.35
 
 - Expand WatTunnel from gRPC and h2c to all 26 standalone carriers present in

@@ -7,6 +7,7 @@ import (
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/ctunnelcore"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
 	"github.com/backpack/backpack/internal/wattunnelcore"
@@ -70,8 +71,16 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 		if c.Side == "iran" {
 			rules, acceptUDP = c.Ports, c.AcceptUDP
 		}
-		if c.Listens() {
-			binds[helperBind{"tcp", ezTunnelListen(c.IranHost, c.Port)}] = true
+		option := eztunnelcore.Transport(c.Method)
+		if c.Listens() && !option.Raw {
+			binds[helperBind{option.Network, ezTunnelListen(c.IranHost, c.Port)}] = true
+		}
+		if c.Method == "game" {
+			addr := ezTunnelListen(c.IranHost, eztunnelcore.GamePort(c))
+			binds[helperBind{"udp", addr}] = true
+			if c.Side == "iran" {
+				binds[helperBind{"tcp", addr}] = true
+			}
 		}
 	case cfg.Paqet.Present():
 		c := cfg.Paqet

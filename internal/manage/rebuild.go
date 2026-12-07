@@ -16,6 +16,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
 	"github.com/backpack/backpack/internal/tunnel/l3"
@@ -79,30 +80,31 @@ type DirectRebuild struct {
 
 // RebuildInfo supplies the common fields of the existing tunnel to Add Tunnel.
 type RebuildInfo struct {
-	OmniGRE         *RoutedPeerForm         `json:"omniGRE,omitempty"`
-	Name            string                  `json:"name"`
-	Revision        string                  `json:"revision"`
-	Direction       string                  `json:"direction"`
-	Transport       string                  `json:"transport"`
-	Port            string                  `json:"port,omitempty"`
-	Ports           []string                `json:"ports,omitempty"`
-	Preset          string                  `json:"preset,omitempty"`
-	Paqet           *config.PaqetConfig     `json:"paqet,omitempty"`
-	Pahlavi         *PahlaviRebuild         `json:"pahlavi,omitempty"`
-	Backhaul        *BackhaulRebuild        `json:"backhaul,omitempty"`
-	Dagger          *DaggerRebuild          `json:"dagger,omitempty"`
-	Pengu           *PenguForm              `json:"pengu,omitempty"`
-	UDP2RawSettings *udp2rawSettings        `json:"udp2rawSettings,omitempty"`
-	EZTunnelLanes   int                     `json:"ezTunnelLanes,omitempty"`
-	WatTunnel       *config.WatTunnelConfig `json:"watTunnel,omitempty"`
-	EZTunnelUDP     bool                    `json:"ezTunnelUDP,omitempty"`
-	CTunnelProfile  string                  `json:"ctunnelProfile,omitempty"`
-	CTunnelSNI      string                  `json:"ctunnelSNI,omitempty"`
-	Direct          *DirectRebuild          `json:"direct,omitempty"`
-	Reverse         *TunnelSettings         `json:"reverse,omitempty"`
-	Tuning          *SetupTuning            `json:"tuning,omitempty"`
-	MatrixSubnet    string                  `json:"matrixSubnet,omitempty"`
-	AcceptUDP       bool                    `json:"acceptUdp,omitempty"`
+	OmniGRE          *RoutedPeerForm         `json:"omniGRE,omitempty"`
+	Name             string                  `json:"name"`
+	Revision         string                  `json:"revision"`
+	Direction        string                  `json:"direction"`
+	Transport        string                  `json:"transport"`
+	Port             string                  `json:"port,omitempty"`
+	Ports            []string                `json:"ports,omitempty"`
+	Preset           string                  `json:"preset,omitempty"`
+	Paqet            *config.PaqetConfig     `json:"paqet,omitempty"`
+	Pahlavi          *PahlaviRebuild         `json:"pahlavi,omitempty"`
+	Backhaul         *BackhaulRebuild        `json:"backhaul,omitempty"`
+	Dagger           *DaggerRebuild          `json:"dagger,omitempty"`
+	Pengu            *PenguForm              `json:"pengu,omitempty"`
+	UDP2RawSettings  *udp2rawSettings        `json:"udp2rawSettings,omitempty"`
+	EZTunnelSettings config.EZTunnelSettings `json:"ezTunnelSettings,omitempty"`
+	EZTunnelLanes    int                     `json:"ezTunnelLanes,omitempty"`
+	WatTunnel        *config.WatTunnelConfig `json:"watTunnel,omitempty"`
+	EZTunnelUDP      bool                    `json:"ezTunnelUDP,omitempty"`
+	CTunnelProfile   string                  `json:"ctunnelProfile,omitempty"`
+	CTunnelSNI       string                  `json:"ctunnelSNI,omitempty"`
+	Direct           *DirectRebuild          `json:"direct,omitempty"`
+	Reverse          *TunnelSettings         `json:"reverse,omitempty"`
+	Tuning           *SetupTuning            `json:"tuning,omitempty"`
+	MatrixSubnet     string                  `json:"matrixSubnet,omitempty"`
+	AcceptUDP        bool                    `json:"acceptUdp,omitempty"`
 }
 
 func ReadRebuild(name string) (RebuildInfo, error) {
@@ -145,8 +147,9 @@ func readRebuild(name string) (RebuildInfo, error) {
 		case cfg.EZTunnel.Present():
 			c := cfg.EZTunnel
 			info.Direction, info.Port, info.Preset = c.Direction, linkPort(c.Port), c.Profile
-			info.Transport = "eztunnel-parallax-" + c.Method
+			info.Transport = eztunnelcore.IDFor(c.Method)
 			info.EZTunnelLanes, info.EZTunnelUDP = c.Lanes, c.AcceptUDP
+			info.EZTunnelSettings = c.Settings
 		case cfg.WatTunnel.Present():
 			c := cfg.WatTunnel
 			c.Token = ""

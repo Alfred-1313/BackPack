@@ -41,8 +41,12 @@ export function transportDisplay(id = '', label = id) {
     const names = {'easy-faketcp': 'Easy FakeTCP', faketcp: 'FakeTCP', udp: 'Raw UDP', icmp: 'ICMP'};
     if (names[mode]) return {name: names[mode], source: 'udp2raw'};
   }
-  if (id === 'eztunnel-parallax-stream' || id === 'eztunnel/stream') return {name: 'Parallax Stream', source: 'EZTunnel'};
-  if (id === 'eztunnel-parallax-packet' || id === 'eztunnel/packet') return {name: 'Parallax Packet', source: 'EZTunnel'};
+  if (id.startsWith('eztunnel-') || id.startsWith('eztunnel/')) {
+    const method = id.replace(/^eztunnel(?:-parallax-|-|\/)/, '');
+    const labels = {tcp:'TCP',tcp6:'TCP (IPv6)',http:'HTTP',https:'HTTPS',ws:'WebSocket',wss:'WebSocket TLS',xhttp:'XHTTP',xhttps:'XHTTPS',kcp:'KCP',
+      'fec-udp':'FEC UDP',game:'GAME',stream:'Parallax Stream',packet:'Parallax Packet','fec-raw':'FEC Raw','fec-raw-gaming':'FEC Raw Gaming',tun:'Raw TUN',mirage:'Mirage'};
+    return {name: labels[method] || method, source:'EZTunnel'};
+  }
   if (id === 'wattunnel-grpc' || id === 'wattunnel/grpc') return { name: 'gRPC / TLS', source: 'WatTunnel' };
   if (id === 'wattunnel-h2c' || id === 'wattunnel/h2c') return { name: 'HTTP/2 (h2c)', source: 'WatTunnel' };
   if (/^wattunnel[-/]/.test(id)) return { name: label.replace(/^wattunnel[-/]/, ''), source: 'WatTunnel' };

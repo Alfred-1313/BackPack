@@ -70,6 +70,9 @@ func ctExtraCases() []*connTestCase {
 	}
 	for _, choice := range eztunnelcore.Options() {
 		for _, direction := range []string{"direct", "reverse"} {
+			if direction == "reverse" && !choice.Reverse {
+				continue
+			}
 			cases = append(cases, &connTestCase{kind: direction, tr: choice.ID, extra: true})
 		}
 	}
@@ -187,6 +190,9 @@ func (a *ctExtraPorts) take(mode string) (int, error) {
 	if mode == "ackless" {
 		span = 100
 	}
+	if mode == "eztunnel-game" || ezTunnelMode(mode) && eztunnelcore.Transport(mode).Raw {
+		span = 2
+	}
 	for attempt := 0; attempt < 30; attempt++ {
 		p := ctPickPort(map[int]bool{}, true)
 		if p == 0 || p+span > ephemeralDefaultLow {
@@ -200,7 +206,7 @@ func (a *ctExtraPorts) take(mode string) (int, error) {
 			var l io.Closer
 			var err error
 			pengu, _, isPengu := ctPenguMode(mode)
-			if isPengu && pengu.Network() == "udp" || ctunnelMode(mode) && ctunnelcore.Transport(mode).Network == "udp" {
+			if isPengu && pengu.Network() == "udp" || ctunnelMode(mode) && ctunnelcore.Transport(mode).Network == "udp" || ezTunnelMode(mode) && eztunnelcore.Transport(mode).Network == "udp" {
 				l, err = net.ListenPacket("udp", fmt.Sprintf(":%d", p+i))
 			} else {
 				l, err = net.Listen("tcp", fmt.Sprintf(":%d", p+i))

@@ -40,6 +40,9 @@ func (p *ctHelperProcess) startEZTunnel(ctx context.Context, name string, c conf
 }
 
 func (s *ConnTestIran) setupEZTunnel(ctx context.Context, c *connTestCase) error {
+	if eztunnelcore.Method(c.tr) == "mirage" {
+		return errors.New("Mirage needs explicitly authorized alternative source addresses; test a configured peer pair with Add Tunnel")
+	}
 	if err := s.cores.prepare(ctx, c.tr, s.link.CoreVersions); err != nil {
 		return err
 	}
@@ -69,7 +72,7 @@ func (s *ConnTestIran) setupEZTunnel(ctx context.Context, c *connTestCase) error
 	if port < 1 || port > 65535 || c.entry == 0 {
 		return errors.New("no free EZTunnel test port")
 	}
-	cfg := config.EZTunnelConfig{Side: "iran", Direction: c.kind, Method: strings.TrimPrefix(c.tr, eztunnelcore.Prefix),
+	cfg := config.EZTunnelConfig{Side: "iran", Direction: c.kind, Method: eztunnelcore.Method(c.tr),
 		IranHost: iran.String(), KharejHost: peer.String(), Port: uint16(port), Token: key,
 		Profile: orDefault(s.link.Preset, "turbo"), Ports: []string{fmt.Sprintf("127.0.0.1:%d=%d", c.entry, s.link.TCP)}}
 	dir, err := os.MkdirTemp(s.dir, "eztunnel-")
@@ -95,8 +98,9 @@ func (w *ctExtraInstance) joinEZTunnel(ctx context.Context, link ConnTestLink, j
 	var c config.EZTunnelConfig
 	if len(job.Token) > 2048 || json.Unmarshal([]byte(job.Token), &c) != nil ||
 		c.Side != "kharej" || c.AcceptUDP || len(c.Ports) != 1 ||
+		c.Method == "mirage" || c.Settings != (config.EZTunnelSettings{}) ||
 		c.IranHost != link.Host ||
-		eztunnelcore.Prefix+c.Method != job.Mode || c.Profile != orDefault(link.Preset, "turbo") {
+		eztunnelcore.IDFor(c.Method) != job.Mode || c.Profile != orDefault(link.Preset, "turbo") {
 		return errors.New("invalid EZTunnel test setup")
 	}
 	entry, valid := strings.CutPrefix(c.Ports[0], "127.0.0.1:")

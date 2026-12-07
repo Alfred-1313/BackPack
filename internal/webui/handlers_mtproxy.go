@@ -21,6 +21,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/ctunnelcore"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/mtproxy"
@@ -58,7 +59,7 @@ func mtProxyEligible(t manage.Tunnel) bool {
 	if t.Role != "server" {
 		return false
 	}
-	if mtProxyCTunnel(t) || mtProxyWatTunnel(t) {
+	if mtProxyCTunnel(t) || mtProxyWatTunnel(t) || mtProxyEZTunnel(t) {
 		return true
 	}
 	for _, carrier := range mtProxyReverseCarriers {
@@ -74,6 +75,11 @@ func mtProxyCTunnel(t manage.Tunnel) bool {
 	return ok && ctunnelcore.LabelFor(method) != ""
 }
 
+func mtProxyEZTunnel(t manage.Tunnel) bool {
+	method, ok := strings.CutPrefix(t.Transport, "eztunnel/")
+	return ok && eztunnelcore.LabelFor(method) != ""
+}
+
 func mtProxyWatTunnel(t manage.Tunnel) bool {
 	method, ok := strings.CutPrefix(t.Transport, "wattunnel/")
 	return ok && wattunnelcore.LabelFor(method) != ""
@@ -87,7 +93,7 @@ func mtProxyPorts(t manage.Tunnel, exit, mode string) []mtProxyPort {
 		return out
 	}
 	for _, rule := range t.Ports {
-		if mtProxyWatTunnel(t) {
+		if mtProxyWatTunnel(t) || mtProxyEZTunnel(t) {
 			if strings.HasPrefix(rule, "udp:") {
 				continue
 			}
@@ -624,7 +630,7 @@ func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destinatio
 		destination = public
 	}
 	listen := net.JoinHostPort(host, strconv.Itoa(public))
-	if mtProxyWatTunnel(t) {
+	if mtProxyWatTunnel(t) || mtProxyEZTunnel(t) {
 		return mtProxyPort{}, "", fmt.Errorf("Add this TCP forward in Edit Tunnel and apply its Setup command on Kharej first.")
 	}
 	for _, rule := range t.Ports {

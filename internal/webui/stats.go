@@ -10,6 +10,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/enginectl"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/geo"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/manage/core"
@@ -274,6 +275,9 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 	if method, ok := strings.CutPrefix(t.Transport, "wattunnel/"); ok {
 		info.Carrier = wattunnelcore.LabelFor(method)
 	}
+	if method, ok := strings.CutPrefix(t.Transport, "eztunnel/"); ok {
+		info.Carrier = eztunnelcore.LabelFor(method)
+	}
 	// The question is whether this side can ping the far end from its
 	// own config, or has to detect whoever connected to it. A reverse
 	// server listens and a reverse client dials; a direct tunnel has
@@ -289,6 +293,11 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 		if strings.HasPrefix(t.Transport, "wattunnel/") && h.Connected {
 			if reading, err := wattunnelcore.ReadStatus(t.Name); err == nil && reading.Alive && reading.RTT > 0 && reading.RTT < 60000 {
 				info.Ping = int(reading.RTT + 0.5)
+			}
+		}
+		if strings.HasPrefix(t.Transport, "eztunnel/") && h.Connected {
+			if reading, err := eztunnelcore.ReadStatus(t.Name); err == nil && reading.Sessions > 0 && reading.RTT() > 0 && reading.RTT() < 60000 {
+				info.Ping = int(reading.RTT() + 0.5)
 			}
 		}
 		if info.PeerIP == "" && h.Active && !manage.DialsOut(t) && t.Transport != "matrix" {

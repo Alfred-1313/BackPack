@@ -13,37 +13,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
 	"golang.org/x/crypto/blake2s"
 )
-
-const Prefix = "eztunnel-parallax-"
-
-type Option struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
-
-func Options() []Option {
-	return []Option{{Prefix + "stream", "Parallax Stream"}, {Prefix + "packet", "Parallax Packet"}}
-}
-
-func LabelFor(id string) string {
-	switch strings.TrimPrefix(id, Prefix) {
-	case "stream":
-		return "Parallax Stream"
-	case "packet":
-		return "Parallax Packet"
-	default:
-		return ""
-	}
-}
 
 const keyAlphabet = "0123456789abcdefghjkmnpqrstvwxyz"
 
@@ -168,14 +147,17 @@ func Validate(c config.EZTunnelConfig) error {
 	switch {
 	case c.Side != "iran" && c.Side != "kharej" || c.Direction != "direct" && c.Direction != "reverse":
 		return errors.New("invalid EZTunnel endpoint or direction")
-	case LabelFor(c.Method) == "" || c.Method != "stream" && c.Method != "packet":
-		return errors.New("select a Parallax mode")
+	case LabelFor(c.Method) == "" || Transport(c.Method).Method != c.Method:
+		return errors.New("select an EZTunnel carrier")
 	case c.Port == 0 || !validIP(c.IranHost) || (c.Direction == "direct" || c.KharejHost != "") && !validIP(c.KharejHost):
 		return errors.New("EZTunnel requires a tunnel port and matching IP endpoints")
 	case connections(c.Profile) == 0:
 		return errors.New("select Balance, Turbo, or Aggressive for EZTunnel")
-	case c.Lanes < 0 || c.Lanes > 16 || c.Method == "stream" && c.Lanes != 0:
+	case c.Lanes < 0 || c.Lanes > 16 || c.Method != "packet" && c.Lanes != 0:
 		return errors.New("Parallax Packet allows 1 to 16 TCP lanes, or 0 for the default")
+	}
+	if err := validateSettings(c); err != nil {
+		return err
 	}
 	if c.KharejHost != "" && netip.MustParseAddr(c.IranHost).Is4() != netip.MustParseAddr(c.KharejHost).Is4() {
 		return errors.New("EZTunnel endpoint address families must match")
@@ -190,82 +172,13 @@ func Validate(c config.EZTunnelConfig) error {
 	if c.Direction == "reverse" {
 		for _, m := range maps {
 			bind := netip.MustParseAddrPort(m.Bind)
-			if m.Kind == "tcp" && bind.Port() == c.Port &&
+			if m.Kind == Transport(c.Method).Network && bind.Port() == c.Port &&
 				(bind.Addr().Is4() == netip.MustParseAddr(c.IranHost).Is4() || bind.Addr().IsUnspecified()) {
-				return errors.New("an EZTunnel TCP forward overlaps the tunnel port")
+				return errors.New("an EZTunnel forward overlaps the carrier listener port")
 			}
 		}
 	}
 	return nil
-}
-
-type parallax struct {
-	Mode  string `json:"mode"`
-	Lanes int    `json:"lanes,omitempty"`
-}
-
-type endpoint struct {
-	Address   string    `json:"addr"`
-	Transport string    `json:"transport"`
-	Parallax  parallax  `json:"parallax"`
-	Pool      int       `json:"connection_pool,omitempty"`
-	MaxPool   int       `json:"connection_pool_max,omitempty"`
-	Maps      []Forward `json:"maps,omitempty"`
-}
-
-type nativeConfig struct {
-	Mode        string     `json:"mode"`
-	ServerDials bool       `json:"server_dials"`
-	TunnelKey   string     `json:"tunnel_key"`
-	Listeners   []endpoint `json:"listeners,omitempty"`
-	Paths       []endpoint `json:"paths,omitempty"`
-	Targets     []string   `json:"allowed_targets,omitempty"`
-}
-
-// Build keeps the logical server on Iran in both modes. Only the carrier
-// listener and dialer switch sides. The client authorizes the exact mappings.
-func Build(c config.EZTunnelConfig) ([]byte, error) {
-	if err := Validate(c); err != nil {
-		return nil, err
-	}
-	key, _ := NormalizeKey(c.Token)
-	bind := "0.0.0.0"
-	if !netip.MustParseAddr(c.IranHost).Is4() {
-		bind = "::"
-	}
-	peer := c.KharejHost
-	if c.Side == "kharej" {
-		peer = c.IranHost
-	}
-	host := peer
-	if c.Listens() {
-		host = bind
-	}
-	e := endpoint{Address: net.JoinHostPort(host, strconv.Itoa(int(c.Port))),
-		Transport: "parallax", Parallax: parallax{Mode: c.Method, Lanes: c.Lanes}}
-	if !c.Listens() {
-		e.Pool = connections(c.Profile)
-		e.MaxPool = e.Pool
-	}
-	native := nativeConfig{TunnelKey: key, ServerDials: c.Direction == "direct"}
-	maps, err := Forwardings(c.Ports, c.AcceptUDP)
-	if err != nil {
-		return nil, err
-	}
-	if c.Side == "iran" {
-		e.Maps = maps
-		native.Mode, native.Listeners = "server", []endpoint{e}
-	} else {
-		native.Mode, native.Paths = "client", []endpoint{e}
-		seen := make(map[string]bool)
-		for _, m := range maps {
-			if !seen[m.Target] {
-				native.Targets = append(native.Targets, m.Target)
-				seen[m.Target] = true
-			}
-		}
-	}
-	return json.MarshalIndent(native, "", "  ")
 }
 
 const controlDir = "/run/backpack/eztunnel"
@@ -275,21 +188,78 @@ func controlPath(name string) string {
 	return filepath.Join(controlDir, fmt.Sprintf("%x.sock", id[:12]))
 }
 
-func Connected(name string) bool {
+type Reading struct {
+	OK       bool      `json:"ok"`
+	Sessions int       `json:"sessions"`
+	BytesIn  uint64    `json:"bytes_from_peer"`
+	BytesOut uint64    `json:"bytes_to_peer"`
+	RTTs     []float64 `json:"rtt_ms"`
+}
+
+func (r Reading) RTT() float64 {
+	var total float64
+	var count int
+	for _, v := range r.RTTs {
+		if v > 0 && v < 3600000 {
+			total += v
+			count++
+		}
+	}
+	if count == 0 {
+		return 0
+	}
+	return total / float64(count)
+}
+func ReadStatus(name string) (Reading, error) {
+	var status Reading
 	conn, err := net.DialTimeout("unix", controlPath(name), 150*time.Millisecond)
 	if err != nil {
-		return false
+		return status, err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(200 * time.Millisecond))
+	_ = conn.SetDeadline(time.Now().Add(300 * time.Millisecond))
 	if _, err := io.WriteString(conn, "{\"cmd\":\"status\"}\n"); err != nil {
-		return false
+		return status, err
 	}
-	var status struct {
-		OK       bool `json:"ok"`
-		Sessions int  `json:"sessions"`
+	err = json.NewDecoder(io.LimitReader(conn, 64<<10)).Decode(&status)
+	if err == nil && !status.OK {
+		err = errors.New("EZTunnel control status unavailable")
 	}
-	return json.NewDecoder(io.LimitReader(conn, 64<<10)).Decode(&status) == nil && status.OK && status.Sessions > 0
+	return status, err
+}
+func Connected(name string) bool { r, e := ReadStatus(name); return e == nil && r.Sessions > 0 }
+func collectMetrics(ctx context.Context, name string, c config.EZTunnelConfig) {
+	var current Reading
+	collector := metrics.NewCollector(app.ConfigDir, name, IDFor(c.Method), c.Side, func() uint64 { return current.BytesIn }, func() uint64 { return current.BytesOut })
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	defer collector.Write()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			status, err := ReadStatus(name)
+			if err != nil {
+				metrics.ClearPeer()
+				continue
+			}
+			current = status
+			if status.Sessions > 0 {
+				peer := c.KharejHost
+				if c.Side == "kharej" {
+					peer = c.IranHost
+				}
+				metrics.ReportPeer(peer)
+				if rtt := status.RTT(); rtt > 0 {
+					metrics.ReportPeerRTT(time.Duration(rtt * float64(time.Millisecond)))
+				}
+			} else {
+				metrics.ClearPeer()
+			}
+			_ = collector.Write()
+		}
+	}
 }
 
 func Run(ctx context.Context, name string, c config.EZTunnelConfig) error {
@@ -301,6 +271,11 @@ func Run(ctx context.Context, name string, c config.EZTunnelConfig) error {
 	if err != nil {
 		return err
 	}
+	clean, err := rawFirewall(ctx, name, c)
+	if err != nil {
+		return err
+	}
+	defer clean()
 	work, err := os.MkdirTemp("", "backpack-eztunnel-")
 	if err != nil {
 		return err
@@ -317,6 +292,12 @@ func Run(ctx context.Context, name string, c config.EZTunnelConfig) error {
 	socket := controlPath(name)
 	defer os.Remove(socket)
 	cmd.Env = append(os.Environ(), "EZTUNNEL_CONTROL="+socket)
+	if _, err := os.Stat(app.ConfigPath(name)); err == nil {
+		monitorCtx, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); collectMetrics(monitorCtx, name, c) }()
+		defer func() { stop(); <-done }()
+	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 4 * time.Second
