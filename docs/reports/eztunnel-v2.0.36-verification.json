@@ -978,30 +978,17 @@
     "servers": {
       "turkey": {
         "preserved": true,
-        "originalServices": [
-          "backpack-TR-kharej.service",
-          "backpack-monitor.service",
-          "backpack-webui.service"
-        ],
         "missing": [],
         "remainingQAPaths": [],
-        "temporaryMetricsRemoved": 0
+        "temporaryMetricsRemoved": 0,
+        "originalServiceCount": 3
       },
       "finland": {
         "preserved": true,
-        "originalServices": [
-          "backpack-FL-kharej.service",
-          "backpack-monitor.service",
-          "backpack-mtproxy-0d67f4565feed66f.service",
-          "backpack-mtproxy-0e5e392d15e8793d.service",
-          "backpack-mtproxy-b2ce9873334ba49d.service",
-          "backpack-mtproxy-b42d6b65469e1c63.service",
-          "backpack-webui.service",
-          "bp-gost-direct-FL-Static.service"
-        ],
         "missing": [],
         "remainingQAPaths": [],
-        "temporaryMetricsRemoved": 0
+        "temporaryMetricsRemoved": 0,
+        "originalServiceCount": 8
       }
     }
   }
