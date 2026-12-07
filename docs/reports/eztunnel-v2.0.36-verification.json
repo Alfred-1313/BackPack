@@ -1,0 +1,1008 @@
+{
+  "version": "v2.0.36",
+  "core": "v0.13.0",
+  "add": [
+    {
+      "id": "eztunnel-tcp",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-tcp6",
+      "direction": "direct",
+      "status": "unavailable",
+      "checks": {},
+      "reason": "Turkey has no public IPv6 endpoint."
+    },
+    {
+      "id": "eztunnel-http",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-https",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-ws",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-wss",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-xhttp",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-xhttps",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-kcp",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-fec-udp",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-game",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-parallax-stream",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-parallax-packet",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-fec-raw",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-fec-raw-gaming",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-tun",
+      "direction": "direct",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-mirage",
+      "direction": "direct",
+      "status": "unavailable",
+      "checks": {},
+      "reason": "No authorized alternative source IPv4 addresses are configured for this pair."
+    },
+    {
+      "id": "eztunnel-tcp",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-tcp6",
+      "direction": "reverse",
+      "status": "unavailable",
+      "checks": {},
+      "reason": "Turkey has no public IPv6 endpoint."
+    },
+    {
+      "id": "eztunnel-http",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-https",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-ws",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-wss",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-xhttp",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-xhttps",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-kcp",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-fec-udp",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-game",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-parallax-stream",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    },
+    {
+      "id": "eztunnel-parallax-packet",
+      "direction": "reverse",
+      "status": "ok",
+      "checks": {
+        "created": true,
+        "inventoryBeforePeer": true,
+        "peerApplied": true,
+        "traffic": true,
+        "udpTraffic": true,
+        "nativeCounters": true,
+        "nativeChartSamples": true,
+        "detectedPeer": true,
+        "cardVisible": true,
+        "mtproxyAvailable": true,
+        "editOpened": true,
+        "settingsPreserved": true,
+        "editFieldsRestored": true,
+        "editSaved": true,
+        "editedTraffic": true,
+        "stayedInTunnels": true,
+        "removeCommand": true
+      },
+      "reason": null
+    }
+  ],
+  "connectionTest": {
+    "direct": [
+      {
+        "tr": "eztunnel-tcp",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-http",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-https",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-ws",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-wss",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-xhttp",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-xhttps",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-kcp",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-fec-udp",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-game",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-parallax-stream",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-parallax-packet",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-fec-raw",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-fec-raw-gaming",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-tun",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      }
+    ],
+    "reverse": [
+      {
+        "tr": "eztunnel-tcp",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-http",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-https",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-ws",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-wss",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-xhttp",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-xhttps",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-kcp",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-fec-udp",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-game",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-parallax-stream",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      },
+      {
+        "tr": "eztunnel-parallax-packet",
+        "status": "ok",
+        "ok": 60,
+        "tried": 60,
+        "total": 60
+      }
+    ]
+  },
+  "mtproxy": [
+    {
+      "id": "eztunnel-tcp",
+      "direction": "direct",
+      "fakeTLS": true,
+      "peerLoss": true,
+      "peerRecovery": true,
+      "lifecycleTraffic": true,
+      "cleaned": true
+    },
+    {
+      "id": "eztunnel-game",
+      "direction": "direct",
+      "fakeTLS": true,
+      "peerLoss": true,
+      "peerRecovery": true,
+      "lifecycleTraffic": true,
+      "cleaned": true
+    },
+    {
+      "id": "eztunnel-fec-raw",
+      "direction": "direct",
+      "fakeTLS": true,
+      "peerLoss": true,
+      "peerRecovery": true,
+      "lifecycleTraffic": true,
+      "cleaned": true
+    },
+    {
+      "id": "eztunnel-fec-raw-gaming",
+      "direction": "direct",
+      "fakeTLS": true,
+      "peerLoss": true,
+      "peerRecovery": true,
+      "lifecycleTraffic": true,
+      "cleaned": true
+    },
+    {
+      "id": "eztunnel-tun",
+      "direction": "direct",
+      "fakeTLS": true,
+      "peerLoss": true,
+      "peerRecovery": true,
+      "lifecycleTraffic": true,
+      "cleaned": true
+    },
+    {
+      "id": "eztunnel-tcp",
+      "direction": "reverse",
+      "fakeTLS": true,
+      "peerLoss": true,
+      "peerRecovery": true,
+      "lifecycleTraffic": true,
+      "cleaned": true
+    },
+    {
+      "id": "eztunnel-game",
+      "direction": "reverse",
+      "fakeTLS": true,
+      "peerLoss": true,
+      "peerRecovery": true,
+      "lifecycleTraffic": true,
+      "cleaned": true
+    }
+  ],
+  "lifecycleRetest": [
+    {
+      "id": "eztunnel-tcp",
+      "status": "ok",
+      "stopped": true,
+      "cleaned": true
+    },
+    {
+      "id": "eztunnel-tun",
+      "status": "ok",
+      "stopped": true,
+      "cleaned": true
+    }
+  ],
+  "cleanup": {
+    "clean": true,
+    "servers": {
+      "turkey": {
+        "preserved": true,
+        "originalServices": [
+          "backpack-TR-kharej.service",
+          "backpack-monitor.service",
+          "backpack-webui.service"
+        ],
+        "missing": [],
+        "remainingQAPaths": [],
+        "temporaryMetricsRemoved": 0
+      },
+      "finland": {
+        "preserved": true,
+        "originalServices": [
+          "backpack-FL-kharej.service",
+          "backpack-monitor.service",
+          "backpack-mtproxy-0d67f4565feed66f.service",
+          "backpack-mtproxy-0e5e392d15e8793d.service",
+          "backpack-mtproxy-b2ce9873334ba49d.service",
+          "backpack-mtproxy-b42d6b65469e1c63.service",
+          "backpack-webui.service",
+          "bp-gost-direct-FL-Static.service"
+        ],
+        "missing": [],
+        "remainingQAPaths": [],
+        "temporaryMetricsRemoved": 0
+      }
+    }
+  }
+}
