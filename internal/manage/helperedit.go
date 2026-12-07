@@ -126,9 +126,36 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 		if c.Method == "packet" {
 			number("lanes", "TCP lanes per connection (0 uses the default)", tune, c.Lanes, 0, 16, true)
 		}
+		add("ports", "Forwarded ports", ports, "ports", strings.Join(c.Ports, ", "), true, 0, 0)
 		add("accept_udp", "Forward UDP as well as TCP", ports, "checkbox", c.AcceptUDP, true, 0, 0)
-		if c.Side == "iran" {
-			forwards(strings.Join(c.Ports, ", "))
+		ez := c.Settings
+		if slices.Contains([]string{"kcp", "fec-udp", "game", "packet", "fec-raw", "fec-raw-gaming"}, c.Method) {
+			number("settings.mtu", "Packet MTU (0 uses the core default)", tune, ez.MTU, 0, 9000, true)
+			number("settings.window", "Packet window (0 uses the core default)", tune, ez.Window, 0, 8192, true)
+		}
+		if slices.Contains([]string{"http", "https", "ws", "wss", "xhttp", "xhttps"}, c.Method) {
+			input("settings.http_path", "HTTP path", carrier, ez.HTTPPath, true)
+		}
+		if c.Method == "xhttp" || c.Method == "xhttps" {
+			input("settings.http_host", "HTTP Host", carrier, ez.HTTPHost, true)
+			choice("settings.xhttp_mode", "XHTTP mode", carrier, ez.XHTTPMode, true, "", "auto", "stream-up", "packet-up")
+		}
+		if eztunnelcore.Transport(c.Method).Raw && c.Method != "mirage" {
+			choice("settings.raw_profile", "Raw packet profile", carrier, orDefault(ez.RawProfile, "tcp"), true, "tcp", "udp", "icmp", "icmpv6", "bip", "gre", "ipip", "raw", "dns")
+		}
+		if c.Method == "tun" {
+			input("settings.tun_iran", "Iran private TUN IPv4", carrier, ez.TunIran, true)
+			input("settings.tun_kharej", "Kharej private TUN IPv4", carrier, ez.TunKharej, true)
+			number("settings.tun_mtu", "Inner TUN MTU (0 uses 1280)", tune, ez.TunMTU, 0, 1400, true)
+		}
+		if c.Method == "game" {
+			number("settings.game_port", "GAME control / UDP port (0 uses tunnel port + 1)", carrier, int(c.Settings.GamePort), 0, 65535, true)
+			number("settings.game_copies", "Datagram copies (0 uses 3)", tune, ez.GameCopies, 0, 4, true)
+		}
+		if c.Method == "mirage" {
+			input("settings.mirage_iran", "Iran alternative source IPv4", carrier, ez.MirageIran, true)
+			input("settings.mirage_kharej", "Kharej alternative source IPv4", carrier, ez.MirageKharej, true)
+			add("settings.mirage_acknowledged", "Experimental Mirage acknowledged", carrier, "checkbox", ez.MirageAcknowledged, true, 0, 0)
 		}
 		return "eztunnel", s
 	case cfg.Paqet.Present():
@@ -411,7 +438,7 @@ func prepareHelperEdit(name, raw string, changes map[string]json.RawMessage, pee
 		}
 		if field.shared {
 			sharedValue := v
-			if table == "wattunnel" && key == "ports" {
+			if (table == "wattunnel" || table == "eztunnel") && key == "ports" {
 				sharedValue = strings.Join(v.([]string), ", ")
 			}
 			shared[key], _ = json.Marshal(sharedValue)

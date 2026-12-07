@@ -16,6 +16,23 @@ import (
 	"github.com/backpack/backpack/config"
 )
 
+type nativeConfig struct {
+	Mode        string         `json:"mode"`
+	ServerDials bool           `json:"server_dials"`
+	TunnelKey   string         `json:"tunnel_key"`
+	Targets     []string       `json:"allowed_targets"`
+	Listeners   []testEndpoint `json:"listeners"`
+	Paths       []testEndpoint `json:"paths"`
+}
+type testEndpoint struct {
+	Address  string    `json:"addr"`
+	Pool     int       `json:"connection_pool"`
+	Maps     []Forward `json:"maps"`
+	Parallax struct {
+		Lanes int `json:"lanes"`
+	} `json:"parallax"`
+}
+
 func TestParallaxConfig(t *testing.T) {
 	key, err := GenerateKey()
 	if err != nil {
@@ -62,7 +79,13 @@ func TestParallaxTraffic(t *testing.T) {
 	if binary == "" {
 		t.Skip("set BP_EZTUNNEL_TEST_BINARY to the verified EZTunnel executable")
 	}
-	for _, method := range []string{"stream", "packet"} {
+	for _, option := range Options() {
+		// GAME binds its extra UDP port on both hosts; it is covered by the
+		// two-host suite rather than two processes sharing one network namespace.
+		if option.Raw || option.Method == "game" {
+			continue
+		}
+		method := option.Method
 		for _, direction := range []string{"direct", "reverse"} {
 			t.Run(method+"/"+direction, func(t *testing.T) {
 				testTraffic(t, binary, method, direction)
@@ -72,9 +95,13 @@ func TestParallaxTraffic(t *testing.T) {
 }
 
 func testTraffic(t *testing.T, binary, method, direction string) {
+	host, family := "127.0.0.1", "4"
+	if method == "tcp6" {
+		host, family = "::1", "6"
+	}
 	listen := func() *net.TCPListener {
 		t.Helper()
-		l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		l, err := net.ListenTCP("tcp"+family, &net.TCPAddr{IP: net.ParseIP(host)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +112,7 @@ func testTraffic(t *testing.T, binary, method, direction string) {
 	port := uint16(carrier.Addr().(*net.TCPAddr).Port)
 	target := echo.Addr().String()
 	address := forward.Addr().String()
-	udp, err := net.ListenPacket("udp4", target)
+	udp, err := net.ListenPacket("udp"+family, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +146,7 @@ func testTraffic(t *testing.T, binary, method, direction string) {
 		t.Fatal(err)
 	}
 	c := config.EZTunnelConfig{Direction: direction, Method: method,
-		IranHost: "127.0.0.1", KharejHost: "127.0.0.1", Port: port,
+		IranHost: host, KharejHost: host, Port: port,
 		Token: key, Profile: "balance", Ports: []string{address + "=" + target}, AcceptUDP: true}
 	if method == "packet" {
 		c.Lanes = 3

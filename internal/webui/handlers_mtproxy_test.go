@@ -11,9 +11,34 @@ import (
 	"testing"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 )
+
+func TestEZTunnelMTProxyUsesOnlyAuthorizedTCPDestinations(t *testing.T) {
+	for _, option := range eztunnelcore.Options() {
+		tunnel := manage.Tunnel{Role: "server", Transport: "eztunnel/" + option.Method, Ports: []string{"udp:2083=2503", "tcp:2084=2504"}}
+		if !mtProxyEligible(tunnel) {
+			t.Fatal("TCP forwarding has no MTProxy action", option.ID)
+		}
+		ports := mtProxyPorts(tunnel, "127.0.0.1", "native")
+		if len(ports) != 1 || ports[0].Public != 2084 {
+			t.Fatal("UDP-only mapping offered to MTProxy")
+		}
+		if _, rule, err := planMTProxyForward(tunnel, ports, 2084, 2504, "127.0.0.1", "native", false, ""); err != nil || rule != "" {
+			t.Fatal("existing TCP mapping not reused", err)
+		}
+		if _, _, err := planMTProxyForward(tunnel, ports, 2085, 2505, "127.0.0.1", "native", false, ""); err == nil {
+			t.Fatal("accepted unshared destination")
+		}
+		tunnel.Ports = []string{"127.0.0.1:2084=2504"}
+		web := mtProxyPorts(tunnel, "127.0.0.1", "web")
+		if len(web) != 1 || web[0].Destination != 2504 {
+			t.Fatal("existing loopback mapping is unavailable for WEB")
+		}
+	}
+}
 
 func TestMTProxyUsesOnlyExistingLoopbackMappings(t *testing.T) {
 	tunnel := manage.Tunnel{Role: "server", Transport: "wss", Ports: []string{

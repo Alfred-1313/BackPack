@@ -121,6 +121,7 @@ type ShareLink struct {
 	WaterWallWorkers  int    `json:"www,omitempty"`
 
 	// Imported transports' extra peer settings.
+	EZTunnelOptions string `json:"ezs,omitempty"`
 	UDP2RawOptions  string `json:"u2r,omitempty"`
 	PaqetOptions    string `json:"pqo,omitempty"`
 	PeerHost        string `json:"ph,omitempty"`
