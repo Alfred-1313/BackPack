@@ -2,6 +2,13 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.37
+
+- Probe routed tunnels with a bounded three-echo burst, so an isolated lost
+  echo does not incorrectly mark an otherwise working GRE connection offline.
+- Tie cached tunnel health to the actual interface generation. A removed or
+  recreated link cannot inherit the previous interface's healthy reading.
+
 ## v2.0.36
 
 - Expand EZTunnel's native catalogue to 17 carriers, including 13 Reverse

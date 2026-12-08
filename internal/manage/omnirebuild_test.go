@@ -46,7 +46,7 @@ func omniRebuildFixture(t *testing.T, name, role string) string {
 		os.Remove(filepath.Join(app.ServiceDir, app.ServiceName(name)))
 	})
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\ncase \"$1\" in\nshow) echo 777;;\nis-active) echo active;;\nis-enabled) echo enabled;;\nesac\nexit 0\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\ncase \"$1\" in\nshow) case \"$*\" in *--property=LoadState,ActiveState,MainPID*) printf \"%s\\n\" LoadState=loaded ActiveState=inactive MainPID=0;; *) echo 777;; esac;;\nis-active) echo active;;\nis-enabled) echo enabled;;\nesac\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
@@ -84,7 +84,7 @@ func TestOmniTransportReplacementPreservesSettingsAndRollsBack(t *testing.T) {
 					}
 					if external {
 						os.MkdirAll(omniGREDirectory(name), 0700)
-						os.WriteFile(filepath.Join(omniGREDirectory(name), "instance.conf"), []byte(strings.Replace(original, "TYPE=gre", "TYPE=udp", 1)), 0600)
+						os.WriteFile(filepath.Join(omniGREDirectory(name), "instance.conf"), []byte(strings.Replace(strings.Replace(original, "TYPE=gre", "TYPE=udp", 1), "KEY=\n", "KEY="+strings.Repeat("a", 64)+"\n", 1)), 0600)
 					} else {
 						os.WriteFile(app.ConfigPath(name), []byte("new native config"), 0600)
 						os.WriteFile(filepath.Join(app.ServiceDir, app.ServiceName(name)), []byte("new native unit"), 0644)
@@ -100,7 +100,7 @@ func TestOmniTransportReplacementPreservesSettingsAndRollsBack(t *testing.T) {
 					}
 					body, _ := os.ReadFile(filepath.Join(omniGREDirectory(name), "instance.conf"))
 					if string(body) != original {
-						t.Fatal("old config not restored")
+						t.Fatalf("old config not restored after replacement failure: %v", err)
 					}
 					saved, e := ReadOmniGRE(name)
 					if e != nil || saved.Revision != info.Revision {
