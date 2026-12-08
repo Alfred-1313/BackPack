@@ -120,11 +120,10 @@ func tunnelPing(device, target string) int {
 	// A lone lost echo is not evidence that the carrier disconnected. Probe a
 	// short, bounded burst through the tunnel itself; never fall back to the
 	// public endpoint, which may answer after the tunnel has stopped.
-	out, err := exec.CommandContext(ctx, "ping", "-n", "-I", device,
+	out, _ := exec.CommandContext(ctx, "ping", "-n", "-I", device,
 		"-c", "3", "-i", "0.2", "-W", "1", "-w", "3", ip.String()).Output()
-	if err != nil {
-		return -1
-	}
+	// iputils can return exit 1 when a deadline expires with partial replies.
+	// An actual reply still proves this path; an exit code alone does not.
 	_, tail, found := strings.Cut(string(out), "time=")
 	if !found {
 		_, tail, found = strings.Cut(string(out), "time<")

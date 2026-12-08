@@ -37,7 +37,11 @@ On the actual Iran-Germany path, an isolated kernel GRE pair using the native
 manager's keyed GRE parameters ran for 130 seconds. Each side received all
 260 full-sized 1400-byte inner packets (1372 bytes ICMP payload plus headers),
 without fragmentation; an additional 30 MTU probes per side also passed.
-The concurrent public-IP control received 260/260 on each side. This establishes
+A second run held one authenticated TCP connection for 122.2 seconds, echoing
+15,269,888 bytes in 466 matched chunks at a bounded 1 Mbit/s application rate.
+Both endpoints computed the same SHA-256 digest; no reconnect occurred and the
+interface index stayed unchanged. The concurrent public-IP control in the
+packet test received 260/260 on each side. This establishes
 that the route could carry GRE during this bounded test, not that it never
 loses packets at other times. Both diagnostic interfaces were removed.
 
@@ -49,6 +53,9 @@ service activation timestamp were unchanged and NRestarts stayed zero.
 No public-IP fallback or unrelated traffic was blocked.
 
 The fix sends a bounded three-echo burst through the configured tunnel.
+It accepts an actual reply even if the ping deadline returns a nonzero exit
+status after partial loss, consistent with the
+[iputils exit condition](https://github.com/iputils/iputils/blob/master/ping/ping_common.c).
 An isolated lost echo no longer turns an otherwise responding tunnel offline.
 If all replies fail, the sample remains unhealthy. Cache identity includes
 the kernel interface index; removal or recreation cannot inherit old health.
@@ -59,8 +66,22 @@ The inventory request remains asynchronous and other core probes are unchanged.
 - All 12 actual browser Add forms submit their own OmniTunnel mode, normalized
   forwarded ports and no mandatory public endpoint field.
 - 50 panel JavaScript tests passed.
-- Local Linux regression checks and candidate paired verification are in
-  progress; their final measured results are recorded before release.
+- Isolated Linux web panel, Omni lifecycle/release signature, GRE edit/rollback,
+  transport replacement/rollback, MTProxy and routed removal regression checks
+  passed. The old replacement fixture was corrected to provide valid service
+  state fields and a valid key for its simulated UDP destination.
+- All 12 paired Add cases returned verified TCP payloads; all 11 Direct cases
+  also returned verified UDP payloads. Reverse Mux offers TCP only.
+- Every Add case produced a removal token; both ends were removed successfully.
+- Eleven cases also passed native interface counters and chart checks. The
+  Hysteria2 case passed TCP/UDP forwarding and removal but failed those two
+  observability checks: it has no managed TUN interface and this integration
+  does not yet expose native Hysteria traffic statistics. Do not treat this as
+  a fully passing panel test or as a new missing transport.
+- An early candidate passed a 121-second real panel soak under the same
+  controlled echo loss: zero TCP/UDP failures, Online throughout, unchanged
+  activation timestamp/interface index and zero automatic restarts. Final
+  candidate and Connection Test results are added after verification.
 
 This change does not add authentication to plaintext GRE and does not claim
 to repair an ISP's packet loss or kernel/underlay failure. The deleted original

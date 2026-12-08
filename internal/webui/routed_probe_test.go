@@ -30,6 +30,8 @@ fi
 printf '64 bytes from 10.201.16.2: icmp_seq=2 ttl=64 time=87.6 ms\n'
 printf '64 bytes from 10.201.16.2: icmp_seq=3 ttl=64 time=88.3 ms\n'
 printf '3 packets transmitted, 2 received, 33%% packet loss\n'
+# iputils may report a failed deadline despite these valid replies.
+exit 1
 `
 	if err := os.WriteFile(filepath.Join(dir, "ping"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
