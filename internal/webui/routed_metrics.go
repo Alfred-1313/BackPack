@@ -115,12 +115,15 @@ func tunnelPing(device, target string) int {
 	if err != nil || ip.Zone() != "" || !pingInterfaceName.MatchString(device) {
 		return -1
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 3500*time.Millisecond)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "ping", "-n", "-I", device, "-c", "1", "-W", "1", ip.String()).Output()
-	if err != nil {
-		return -1
-	}
+	// A lone lost echo is not evidence that the carrier disconnected. Probe a
+	// short, bounded burst through the tunnel itself; never fall back to the
+	// public endpoint, which may answer after the tunnel has stopped.
+	out, _ := exec.CommandContext(ctx, "ping", "-n", "-I", device,
+		"-c", "3", "-i", "0.2", "-W", "1", "-w", "3", ip.String()).Output()
+	// iputils can return exit 1 when a deadline expires with partial replies.
+	// An actual reply still proves this path; an exit code alone does not.
 	_, tail, found := strings.Cut(string(out), "time=")
 	if !found {
 		_, tail, found = strings.Cut(string(out), "time<")
@@ -137,7 +140,13 @@ func tunnelPing(device, target string) int {
 
 // Probes never hold up the list request, including the first probe after boot.
 func tunnelPingCached(device, target string) (int, bool) {
-	key := "tunnel-icmp\x00" + device + "\x00" + target
+	// A restarted kernel tunnel can reuse its name with a new interface index.
+	// Do not carry its predecessor's green result into the new connection.
+	index, err := os.ReadFile(filepath.Join("/sys/class/net", device, "ifindex"))
+	if err != nil {
+		return -1, true
+	}
+	key := "tunnel-icmp\x00" + device + "\x00" + strings.TrimSpace(string(index)) + "\x00" + target
 	probeMu.Lock()
 	entry := probes[key]
 	if entry == nil {

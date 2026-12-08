@@ -47,17 +47,22 @@ path they were created with.
 
 ## Configure
 
-1. Choose the carrier under **Setup Iran ? Direct** in the CLI or
-   **Add a tunnel ? Direct ? Tunnel** in the panel. Enter the IPv4 addresses
-   assigned to the two servers. Carriers with a listener accept a port on Kharej.
-   For OmniTunnel GRE, enter a key from 1 to 65535 or let OmniTunnel allocate one.
-   Select Reverse for Reverse Mux. Stripe needs a free block of 400 consecutive TCP ports starting there.
-2. On Kharej, choose the same transport and apply the setup token. The CLI
-   also accepts it through `sudo backpack omni join`. Keep the token private.
-   Hysteria2 carries the server certificate and key in its setup token.
-3. For ordinary service forwards, choose **Add TCP/UDP Forward** on Iran.
-   For **Reverse Mux**, use **Add Reverse Mux Forward** and apply the
-   resulting token with **Apply Reverse Mux Token** on Kharej.
+1. In the panel, choose **Add a tunnel**, then **Direct** and an OmniTunnel
+   carrier; choose **Reverse** for Reverse Mux. Enter a name and the forwarded
+   ports. The normal wizard discovers Iran's public address locally and learns
+   Kharej's address through the authenticated Setup exchange; neither public
+   address is required as a field. Manual endpoint commands remain available
+   in the advanced routed management screen and CLI.
+2. Select the performance preset and supported optional settings. For GRE,
+   the key and private addresses can be automatic; a key override is 1-65535
+   and the optional MTU defaults to 1400. Stripe reserves 400 consecutive TCP
+   ports starting at its listener port.
+3. Run the generated `sudo backpack link apply 'backpack://...'` command on
+   Kharej. It completes both ends and their forwards. Keep the token private.
+   Hysteria2 includes the certificate material in the private exchange;
+   Reverse Mux also configures the authenticated Chisel forwarding layer.
+4. Advanced management also exposes **Add TCP/UDP Forward** and **Add Reverse
+   Mux Forward**. Manual Reverse Mux changes produce a separate join token.
 
 **Manage → Routed tunnels** in the web panel lists and manages existing helper tunnels. Their systemd units start with `backpack-omni-` and its configurations live in
 `/etc/backpack/omnitunnel`. GRE, ICMP, FoU and VXLAN carry traffic in the clear.
@@ -103,4 +108,14 @@ production application already owns the port.
 
 </div>
 
-*Last verified against Backpack v2.0.0.*
+## Routed health in v2.0.37
+
+The card probes the configured private peer through its managed interface,
+using three echo requests in a burst bounded to three seconds. One successful
+reply verifies reachability for that sample; a completely unanswered burst is
+unhealthy. The asynchronous probe cannot block the inventory request. A cached
+answer belongs to the interface index, so a deleted/recreated link starts with
+fresh evidence. The public server answering ping is never tunnel proof.
+
+See [the v2.0.37 audit](omnitunnel-audit-v2.0.37.md) for reproduction, measured
+results and test limits.
