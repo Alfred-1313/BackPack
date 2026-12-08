@@ -65,7 +65,9 @@ The inventory request remains asynchronous and other core probes are unchanged.
 
 - All 12 actual browser Add forms submit their own OmniTunnel mode, normalized
   forwarded ports and no mandatory public endpoint field.
-- 50 panel JavaScript tests passed.
+- 50 panel JavaScript tests and 51 top-level isolated Linux tests passed.
+  One older manager-specific fixture was skipped; all modes were additionally
+  exercised through real paired panel Setup commands.
 - Isolated Linux web panel, Omni lifecycle/release signature, GRE edit/rollback,
   transport replacement/rollback, MTProxy and routed removal regression checks
   passed. The old replacement fixture was corrected to provide valid service
@@ -81,7 +83,21 @@ The inventory request remains asynchronous and other core probes are unchanged.
 - An early candidate passed a 121-second real panel soak under the same
   controlled echo loss: zero TCP/UDP failures, Online throughout, unchanged
   activation timestamp/interface index and zero automatic restarts. Final
-  candidate and Connection Test results are added after verification.
+  candidate confirmed the same result over 123 seconds, with 17 echo replies
+  actually dropped by the owned fault-injection rule. TCP/UDP verification
+  still passed throughout; no restart or interface recreation occurred.
+- Final GRE checks passed real browser Edit, settings/MTU persistence, generated
+  peer update, MTProxy Fake TLS, peer stop/offline/recovery, local Start/Stop/
+  Restart, charts/counters and generated two-sided deletion. Move On remained
+  available; a production peer transfer was not performed.
+- Connection Test completed all 11 Direct carriers and Reverse Mux: every row
+  returned 60/60 stability echoes (720/720 total).
+
+Owned QA tunnel directories, interfaces, firewall rules, forwarding archives,
+private staging files and proxy instances were removed from both test hosts.
+Current user services and concurrent user-side configuration changes were
+preserved. Neither production Iran nor Germany binary was changed by these
+diagnostic tests.
 
 This change does not add authentication to plaintext GRE and does not claim
 to repair an ISP's packet loss or kernel/underlay failure. The deleted original
