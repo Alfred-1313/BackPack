@@ -82,7 +82,7 @@ export const restartAll = () =>
   post('/api/tunnel/action', new URLSearchParams({ action: 'restartall' }));
 export const tunnelSettings = name =>
   get('/api/tunnel/settings?name=' + encodeURIComponent(name));
-export const tunnelEdit  = payload => post('/api/tunnel/edit', payload);
+export const tunnelEdit  = payload => postTunnelEdit('/api/tunnel/edit', payload);
 export const omniOptions = () => get('/api/omni');
 export const daggerOptions = () => get('/api/dagger');
 export const daggerCreate = body => post('/api/dagger', body);
@@ -155,7 +155,17 @@ export const forwardPortCheck = (body, signal) => post('/api/tunnel/forward-port
 
 /* ---- CLI: 1 Setup Iran / 2 Setup Kharej ---------------------------------- */
 export const tunnelRebuildInfo = name => get((name.startsWith('routed:') ? '/api/routed/rebuild' : '/api/tunnel/rebuild') + '?name=' + encodeURIComponent(name));
-export const tunnelRebuild = payload => post(payload.name.startsWith('routed:') ? '/api/routed/rebuild' : '/api/tunnel/rebuild', payload);
+export const tunnelRebuild = payload => postTunnelEdit(
+  payload.name.startsWith('routed:') ? '/api/routed/rebuild' : '/api/tunnel/rebuild', payload);
+async function postTunnelEdit(path, payload) {
+  const signal = AbortSignal.timeout(95000);
+  try {
+    return await post(path, payload, signal);
+  } catch (error) {
+    if (signal.aborted) throw new Error('The panel did not receive the edit result. Reopen Edit to check the saved settings before retrying.');
+    throw error;
+  }
+}
 export const tunnelCreate = payload => post('/api/tunnel/create', payload);
 export const directOptions  = () => get('/api/direct/options');
 /* What a direct tunnel on this side should start out as: a subnet nothing here

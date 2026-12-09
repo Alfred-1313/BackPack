@@ -25,6 +25,12 @@ type rebuildResponse struct {
 	Setup  *manage.SetupLinkInfo `json:"setup,omitempty"`
 }
 
+// A local restart and managed-peer update can outlast the panel's default
+// write deadline. Leave time to report which ends were updated.
+func allowTunnelEditResponse(w http.ResponseWriter) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(90 * time.Second))
+}
+
 func (s *server) handleTunnelRebuild(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodGet {
@@ -52,6 +58,7 @@ func (s *server) handleTunnelRebuild(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
+	allowTunnelEditResponse(w)
 	out, err := s.rebuildDestination(r, req, plan)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

@@ -115,6 +115,11 @@ func buildSetupPerformance() map[string]SetupPerformance {
 	for _, carrier := range []string{"gretap", "l2tpv3", "easytier"} {
 		p := performance("Interface transmit queue (packets)", 1024, 4096, 16384, 576, 1450)
 		p.OverrideLabel = "MTU (bytes)"
+		if carrier == "gretap" {
+			// The kernel supports larger links. Path capacity still depends on
+			// the underlay and the Ethernet, GRE and IP headers.
+			p.Max = 9000
+		}
 		if carrier == "easytier" {
 			p.OverrideLabel = "MTU before EasyTier encryption (bytes)"
 			p.Min += easytier.EncryptedMTUOverhead

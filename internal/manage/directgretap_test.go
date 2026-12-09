@@ -12,11 +12,16 @@ func TestGRETAPPanelCreateAndPeer(t *testing.T) {
 	if !offeredOnPanel(l3.CarrierGRETAP) || strings.Contains(strings.Join(carrierNames(), ","), l3.CarrierGRETAP) {
 		t.Fatal("GRETAP belongs in the panel's creation menu")
 	}
+	const pathMTU = 1458
+	mtu := pathMTU
+	if n, err := setupTuningValue(l3.CarrierGRETAP, SetupTuning{Value: &mtu}); n != pathMTU || err != nil {
+		t.Fatalf("GRETAP setup MTU: got %d, want %d, error %v", n, pathMTU, err)
+	}
 	n := NewDirectTunnel{
 		Side: "iran", Carrier: l3.CarrierGRETAP, Name: "gretap-panel-fixture",
 		PeerAddr: "203.0.113.44", GRELocal: "198.51.100.31",
 		LocalIP: "10.212.237.1/30", PeerIP: "10.212.237.2",
-		Preset: PresetAggressive, MTU: 1320,
+		Preset: PresetAggressive, MTU: mtu,
 	}
 	spec, err := n.spec()
 	if err != nil {
@@ -30,7 +35,7 @@ func TestGRETAPPanelCreateAndPeer(t *testing.T) {
 	if cfg.L3.Carrier != l3.CarrierGRETAP || cfg.L3.GREKey != 0 || len(cfg.L3.Ports) != 0 {
 		t.Fatalf("the unkeyed, routed GRETAP link did not round trip: %+v", cfg.L3)
 	}
-	if cfg.L3.TxQueueLen != 16384 || cfg.L3.MTU != 1320 {
+	if cfg.L3.TxQueueLen != 16384 || cfg.L3.MTU != pathMTU {
 		t.Fatal("GRETAP lost the preset or optional MTU in its config")
 	}
 	link, err := shareLinkOf(spec.Name, n.GRELocal, cfg)

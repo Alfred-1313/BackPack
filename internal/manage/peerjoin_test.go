@@ -47,6 +47,9 @@ func TestPeerSetupAuthenticatesAndUsesObservedAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if info.SetupEndpoint != invalid.Addr {
+		t.Fatalf("the panel shows %q instead of the temporary endpoint %q", info.SetupEndpoint, invalid.Addr)
+	}
 	for _, test := range []struct {
 		name   string
 		change func(*peerJoinLink)
@@ -90,6 +93,12 @@ func TestPeerSetupAuthenticatesAndUsesObservedAddress(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("temporary setup listener did not shut down")
+	}
+	if _, err := fetchPeerJoin(link); err == nil ||
+		!strings.Contains(err.Error(), info.SetupEndpoint) ||
+		!strings.Contains(err.Error(), "fresh Setup command") ||
+		strings.Contains(err.Error(), invalid.Key) {
+		t.Fatalf("expected a safe, actionable error for the closed listener, got %v", err)
 	}
 }
 

@@ -188,6 +188,7 @@ func (s *server) handleRoutedRebuild(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the replacement must keep the current tunnel name", http.StatusBadRequest)
 		return
 	}
+	allowTunnelEditResponse(w)
 	current, err := manage.ReadOmniGRE(tunnel.info.Name)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

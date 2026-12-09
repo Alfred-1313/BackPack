@@ -1228,12 +1228,13 @@ export function addView(ctx, replaceName = '') {
         } catch (e) {
           settle(0, false);
           spin?.setAttribute('hidden', '');
-          if (title) title.textContent = replacement ? 'Tunnel could not be rebuilt' : 'Nothing was created';
-          if (sub) sub.textContent = 'This server refused the settings.';
+          if (title) title.textContent = !e.status ? 'Result unavailable'
+            : replacement ? 'Tunnel edit returned an error' : 'Tunnel setup returned an error';
+          if (sub) sub.textContent = e.status ? 'This server returned an error.' : 'The panel could not confirm what was saved.';
           if (result) {
             result.innerHTML = `<div class="doneline warn"><span class="tick">!</span><div>
               <b>${esc(e.message || 'The panel could not build the tunnel')}</b>
-              <span>Go back and correct the settings, then try again.</span>
+              <span>${e.status ? 'Review the reported error before retrying.' : 'Check the tunnel’s current settings before retrying.'}</span>
             </div></div>`;
           }
           building = false;
@@ -1243,13 +1244,18 @@ export function addView(ctx, replaceName = '') {
         const { r, name } = out;
         settle(0, true);
         if (out.savedInPlace) {
+          const label = rows[0]?.querySelector('.tx6');
+          if (label) label.textContent = r.unchanged ? 'No changes to write' : 'Configuration saved';
           if (rows[1]) rows[1].hidden = true;
           spin?.setAttribute('hidden', '');
           if (title) title.textContent = r.unchanged ? 'No settings changed' : 'Settings saved on Iran';
-          if (sub) sub.textContent = r.node ? `Also saved on ${r.node}.`
-            : r.setup ? 'Run the command on Kharej to apply the shared settings there.' : '';
+          if (sub) sub.textContent = r.status === 'partial' ? 'The other server could not apply the update.'
+            : r.node ? `Also saved on ${r.node}.`
+              : r.setup ? 'Run the command on Kharej to apply the shared settings there.' : '';
           if (result) {
-            result.innerHTML = r.setup ? setupLinkHTML({ ...r.setup, update: true }) : '';
+            result.innerHTML = (r.status === 'partial' && r.peerError
+              ? `<div class="tl-note wr">${esc(r.peerError)}</div>` : '')
+              + (r.setup ? setupLinkHTML({ ...r.setup, update: true }) : '');
             if (r.setup) bindSetupLink(result);
             if (omniMTProxy() && mtMode.value) {
               await showSetupProxy(result, replaceName, mtMode.value, r.setup?.host || store.get().stats?.ipv4,
@@ -1979,7 +1985,7 @@ export function addView(ctx, replaceName = '') {
         greMTUHint.hidden = !greSelected();
         greMTUHint.textContent = routedGRE()
           ? 'Leave blank to use the preset. The Setup command shares the starting MTU with Kharej.'
-          : 'Leave blank for automatic MTU. The Setup command shares a custom value with Kharej.';
+          : 'Leave blank for automatic MTU. On a 1500-byte path, use at most 1458 with a GRE key or 1462 without one. A custom value is shared with Kharej.';
         waterWallFields.hidden = !waterWall;
         value.row.hidden = waterWall || [ezTunnelProfile,ezTunnelRawProfile].includes(profile) || [watTunnelProfile,watTunnelDatagramProfile].includes(profile);
         optional.hidden = !profile || nativeMux ||
