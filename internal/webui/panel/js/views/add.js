@@ -353,6 +353,7 @@ export function addView(ctx, replaceName = '') {
           ? (cTunnelSetup().network === 'TCP' && cTunnelSetup().mode !== 'ptcp' ? watTunnelProfile : watTunnelDatagramProfile)
           : opts.setupPerformance?.[currentSetupID()];
       const setupChoices = new Map();
+      let greMTUChanged = false;
       const restoredTune = new Map();
       let restoredPreset;
       let paqetFields;
@@ -486,9 +487,9 @@ export function addView(ctx, replaceName = '') {
         if (directToken.value) flashCopied(copyToken, await copyText(directToken.value.trim()));
       });
       const forwardUDP = el('div', { class: 'tg3 full', hidden: true },
-        el('div', { class: 'tx' }, el('b', { text: 'Forward UDP as well as TCP' }),
-          el('span', { id: 'routedUdpHelp', text: 'Off: TCP only. On: each listed port forwards both TCP and UDP. This changes the port forwards.' })),
-        el('div', { class: 'sw3', 'data-name': 'routedAcceptUdp', 'aria-label': 'Forward UDP as well as TCP',
+        el('div', { class: 'tx' }, el('b', { text: 'Carry UDP as well as TCP' }),
+          el('span', { id: 'routedUdpHelp', text: 'Off: TCP only. On: forward both TCP and UDP for each listed port.' })),
+        el('div', { class: 'sw3', 'data-name': 'routedAcceptUdp', 'aria-label': 'Carry UDP as well as TCP',
           'aria-describedby': 'routedUdpHelp' }, el('i')));
       directForward.closest('.f3').after(forwardUDP);
       const directPortValues = { native: '', routed: '', matrix: '' };
@@ -1012,7 +1013,12 @@ export function addView(ctx, replaceName = '') {
         directForward.placeholder = gost ? '443=8443' : routed ? '443, 2053=8443' : '2087';
         const udpAnchor = (reverseMatrix || reverseEasyTier ? reverseForward : directForward).closest('.f3');
         if (forwardUDP.previousElementSibling !== udpAnchor) udpAnchor.after(forwardUDP);
-        forwardUDP.hidden = !routed?.udp && !reverseMatrix && !isEasyTier;
+        forwardUDP.hidden = chosen.side !== 'server' || (direct && forwardRow.hidden) ||
+          (!greSelected() && !routed?.udp && !reverseMatrix && !isEasyTier);
+        const directUDPLimit = root.querySelector('.sw3[data-name="acceptUdp"]')?.closest('.tg3');
+        if (directUDPLimit) directUDPLimit.hidden = greSelected() || !!routed;
+        const autoMTURow = root.querySelector('[name="autoMtu"]')?.closest('.tg3');
+        if (autoMTURow && greSelected()) autoMTURow.hidden = true;
         if (direct && !routed) suggestDirect(chosen.side);
         if (pairedDirect() && !greSelected()) {
           root.querySelectorAll('[name="localIp"], [name="peerIp"]').forEach(input => {
@@ -1187,10 +1193,14 @@ export function addView(ctx, replaceName = '') {
         const spin = conn.querySelector('.spin');
         const t0 = Date.now();
 
+        spin?.removeAttribute('hidden');
+        result?.replaceChildren();
         rows.slice(2).forEach(r => r.remove());
-        ['Writing the configuration', 'Starting it here'].forEach((lb, i) => {
+        ['Checking the configuration', 'Starting it here'].forEach((lb, i) => {
           const tx = rows[i]?.querySelector('.tx6');
           if (tx) tx.textContent = lb;
+          const duration = rows[i]?.querySelector('.dur');
+          if (duration) duration.textContent = '';
           if (rows[i]) rows[i].hidden = false;
           rows[i]?.classList.remove('done', 'doing', 'failed');
         });
@@ -1229,11 +1239,12 @@ export function addView(ctx, replaceName = '') {
           settle(0, false);
           spin?.setAttribute('hidden', '');
           if (title) title.textContent = replacement ? 'Tunnel could not be rebuilt' : 'Nothing was created';
-          if (sub) sub.textContent = 'This server refused the settings.';
+          const timedOut = e.name === 'TimeoutError';
+          if (sub) sub.textContent = timedOut ? 'The panel did not receive a reply.' : 'This server refused the settings.';
           if (result) {
             result.innerHTML = `<div class="doneline warn"><span class="tick">!</span><div>
-              <b>${esc(e.message || 'The panel could not build the tunnel')}</b>
-              <span>Go back and correct the settings, then try again.</span>
+              <b>${esc(timedOut ? 'The save request timed out' : e.message || 'The panel could not build the tunnel')}</b>
+              <span>${timedOut ? 'Reopen the tunnel to check whether the settings were saved.' : 'Go back and correct the settings, then try again.'}</span>
             </div></div>`;
           }
           building = false;
@@ -1242,6 +1253,8 @@ export function addView(ctx, replaceName = '') {
 
         const { r, name } = out;
         settle(0, true);
+        const savedLabel = rows[0]?.querySelector('.tx6');
+        if (savedLabel) savedLabel.textContent = r.unchanged ? 'Checked the configuration' : 'Configuration saved';
         if (out.savedInPlace) {
           if (rows[1]) rows[1].hidden = true;
           spin?.setAttribute('hidden', '');
@@ -1861,7 +1874,7 @@ export function addView(ctx, replaceName = '') {
         mtu.input.max = 1400;
         mtu.input.placeholder = '1400';
         const omniMTUHint = el('div', { class: 'hint', hidden: true, id: 'omniMTUHint',
-          text: 'Leave blank to use 1400 bytes. The Setup command applies the same MTU on Kharej.' });
+          text: '' });
         mtu.row.append(omniMTUHint);
         const httpField = (id, label, placeholder, maxlength) => {
           const input = el('input', { id, type: 'text', placeholder, maxlength, autocomplete: 'off' });
@@ -1881,11 +1894,15 @@ export function addView(ctx, replaceName = '') {
           card.addEventListener('click', () => {
             const id = currentSetupID();
             setupChoices.set(id, preset);
-            value.input.value = '';
+            if (routedGRE()) greMTUChanged = true;
+            if (!greSelected() || routedGRE()) value.input.value = '';
             paintSetupTuning();
           });
           cards.append(card);
         }
+        value.input.addEventListener('input', () => {
+          if (greSelected()) greMTUChanged = true;
+        });
         perf.append(group);
         opt.append(optional);
         return { group, cards, summary, tunnelFields, performanceFields, optional, optionalFields,
@@ -1972,18 +1989,20 @@ export function addView(ctx, replaceName = '') {
         const hasDaggerRoute = daggerRoute();
         const showAddress = !!reverseSetup()?.backhaul && !nativeMux && !hasDaggerRoute;
         const sameKnob = !!profile && profile.label === profile.overrideLabel;
-        const valueInPerformance = sameKnob || greSelected();
+        const omniGRE = id === 'omni-gre';
+        const nativeGRE = greSelected();
+        const valueInPerformance = sameKnob || nativeGRE;
         group.hidden = !profile;
         const waterWall = waterWallSelected();
         performanceFields.hidden = !valueInPerformance;
-        greMTUHint.hidden = !greSelected();
+        greMTUHint.hidden = !nativeGRE;
         greMTUHint.textContent = routedGRE()
-          ? 'Leave blank to use the preset. The Setup command shares the starting MTU with Kharej.'
-          : 'Leave blank for automatic MTU. The Setup command shares a custom value with Kharej.';
+          ? 'Blank uses the preset. Automatic measures the path and can lower the MTU. A number fixes the MTU on both ends.'
+          : 'Blank derives the MTU from the outgoing interface and measures the path. A number fixes the MTU on both ends.';
         waterWallFields.hidden = !waterWall;
         value.row.hidden = waterWall || [ezTunnelProfile,ezTunnelRawProfile].includes(profile) || [watTunnelProfile,watTunnelDatagramProfile].includes(profile);
         optional.hidden = !profile || nativeMux ||
-          (valueInPerformance && !profile.restart && !profile.mtu && !(showAddress && !hasDaggerRoute));
+          (valueInPerformance && !profile.restart && (!profile.mtu || omniGRE) && !(showAddress && !hasDaggerRoute));
         optional.style.display = '';
         mux.group.hidden = !nativeMux;
         httpPath.row.hidden = !hasDaggerRoute;
@@ -2015,16 +2034,21 @@ export function addView(ctx, replaceName = '') {
           const selected = key === preset;
           card.classList.toggle('on', selected);
           card.setAttribute('aria-pressed', String(selected));
-          card.querySelector('.rp-line').textContent = routedGRE() ? {
-            balance: 'Conservative starting MTU', turbo: 'Automatic starting MTU', aggressive: 'Larger starting MTU',
-          }[key] : PRESET_ART[key].line;
-          const mtuDefault = profile.values[key];
+          card.querySelector('.rp-line').textContent = routedGRE()
+            ? (key === 'turbo' ? 'Automatic MTU' : 'Fixed MTU')
+            : nativeGRE || omniGRE ? profile.label : PRESET_ART[key].line;
+          const setting = profile.values[key];
           card.querySelector('small').textContent = routedGRE()
-            ? (mtuDefault ? `${mtuDefault} bytes` : 'Based on the outgoing interface') : PRESET_ART[key].fits;
-          card.querySelector('.rp-load').hidden = routedGRE();
+            ? (setting ? `${setting} bytes` : 'Uses the route and measures the path')
+            : nativeGRE || omniGRE ? String(setting) : PRESET_ART[key].fits;
+          card.querySelector('.rp-load').hidden = nativeGRE || omniGRE;
         }
+        const presetDetails = [[profile.label, displayedValue]];
+        if (nativeGRE && !routedGRE()) presetDetails.push(['MTU (bytes)', 'Automatic']);
+        if (omniGRE) presetDetails.push(['MTU (bytes)', profile.defaultMtu]);
         summary.innerHTML = `<div class="rp-sets-h"><b>What ${preset[0].toUpperCase() + preset.slice(1)} sets</b></div>
-          <div class="rp-sets-g"><div><span>${esc(profile.label)}</span><b>${esc(displayedValue)}</b></div></div>`;
+          <div class="rp-sets-g">${presetDetails.map(([label, setting]) =>
+            `<div><span>${esc(label)}</span><b>${esc(String(setting))}</b></div>`).join('')}</div>`;
         const valueFields = valueInPerformance ? performanceFields : optionalFields;
         if (value.row.parentElement !== valueFields) valueFields.prepend(value.row);
         value.title.textContent = profile.overrideLabel;
@@ -2034,13 +2058,15 @@ export function addView(ctx, replaceName = '') {
         delay.row.hidden = !profile.restart;
         delay.input.placeholder = id?.startsWith('gost-direct') || id === 'omni-hysteria' ? '3' : '2';
         mtu.row.hidden = !profile.mtu;
-        const mtuParent = directSetup()?.paqet ? performanceFields : optionalFields;
+        const mtuParent = omniGRE || directSetup()?.paqet ? performanceFields : optionalFields;
+        if (omniGRE) performanceFields.hidden = false;
         if (mtu.row.parentElement !== mtuParent) mtuParent.append(mtu.row);
         mtu.input.max = profile.mtuMax ?? 1400;
-        omniMTUHint.hidden = id !== 'omni-gre';
+        omniMTUHint.hidden = !omniGRE;
+        if (omniGRE) omniMTUHint.textContent = `Blank uses ${profile.defaultMtu} bytes. The Setup command shares the fixed MTU with Kharej.`;
         if (omniMTUHint.hidden) mtu.input.removeAttribute('aria-describedby');
         else mtu.input.setAttribute('aria-describedby', omniMTUHint.id);
-        mtu.input.placeholder = directSetup()?.paqet ? '1350' : '1400';
+        mtu.input.placeholder = omniGRE ? String(profile.defaultMtu) : directSetup()?.paqet ? '1350' : '1400';
       }
 
       function setupTuningPayload() {
@@ -3227,6 +3253,13 @@ export function addView(ctx, replaceName = '') {
           }, api.directPeerSetup);
         }
         if (automaticDirect()) {
+          if (greSelected()) {
+            payload.acceptUdp = !!payload.routedAcceptUdp;
+            if (greMTUChanged) {
+              const mtu = tuning.value ?? (routedGRE() ? setupProfile().values[tuning.preset] : 0);
+              payload.autoMtu = mtu === 0;
+            }
+          }
           if (chosen.carrier === 'l2tpv3') {
             payload.localIp = vortexLocal.value.trim();
             payload.peerIp = vortexPeer.value.trim();

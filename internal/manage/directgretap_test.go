@@ -16,7 +16,7 @@ func TestGRETAPPanelCreateAndPeer(t *testing.T) {
 		Side: "iran", Carrier: l3.CarrierGRETAP, Name: "gretap-panel-fixture",
 		PeerAddr: "203.0.113.44", GRELocal: "198.51.100.31",
 		LocalIP: "10.212.237.1/30", PeerIP: "10.212.237.2",
-		Preset: PresetAggressive, MTU: 1320,
+		Preset: PresetAggressive, MTU: 1600,
 	}
 	spec, err := n.spec()
 	if err != nil {
@@ -30,7 +30,7 @@ func TestGRETAPPanelCreateAndPeer(t *testing.T) {
 	if cfg.L3.Carrier != l3.CarrierGRETAP || cfg.L3.GREKey != 0 || len(cfg.L3.Ports) != 0 {
 		t.Fatalf("the unkeyed, routed GRETAP link did not round trip: %+v", cfg.L3)
 	}
-	if cfg.L3.TxQueueLen != 16384 || cfg.L3.MTU != 1320 {
+	if cfg.L3.TxQueueLen != 16384 || cfg.L3.MTU != 1600 {
 		t.Fatal("GRETAP lost the preset or optional MTU in its config")
 	}
 	link, err := shareLinkOf(spec.Name, n.GRELocal, cfg)
@@ -57,6 +57,11 @@ func TestGRETAPPanelCreateAndPeer(t *testing.T) {
 	if len(settings.Carriers) != 1 || settings.Carriers[0]["value"] != l3.CarrierGRETAP {
 		t.Fatalf("GRETAP can only be edited as GRETAP: %v", settings.Carriers)
 	}
+	n.MTU = 9001
+	if _, err := n.spec(); err == nil || !strings.Contains(err.Error(), "9000") {
+		t.Fatalf("expected the panel to reject an MTU outside the interface range, got %v", err)
+	}
+	n.MTU = 1600
 	n.PeerAddr = "2001:db8::1"
 	if _, err := n.spec(); err == nil || !strings.Contains(err.Error(), "IPv4") {
 		t.Fatalf("expected GRETAP to reject an IPv6 underlay, got %v", err)

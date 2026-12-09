@@ -290,7 +290,7 @@ func fetchPeerJoin(raw string) (peerJoinResult, error) {
 	defer tr.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	var body io.Reader
+	var body []byte
 	var private string
 	if link.Matrix {
 		key, pub, err := matrix.GenerateKey()
@@ -298,19 +298,44 @@ func fetchPeerJoin(raw string) (peerJoinResult, error) {
 			return peerJoinResult{}, err
 		}
 		private = key
-		encoded, _ := json.Marshal(pub)
-		body = bytes.NewReader(encoded)
+		body, _ = json.Marshal(pub)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+addr.String()+"/join", body)
-	if err != nil {
-		return peerJoinResult{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+link.Key)
-	res, err := tr.RoundTrip(req)
 	origin := "Iran"
 	if link.Matrix {
 		origin = "the Matrix controller"
 	}
+
+	// The server keeps the result for this authenticated peer after applying
+	// it. Replay the same credential and Matrix key if the reply is lost.
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+addr.String()+"/join", bytes.NewReader(body))
+		if err != nil {
+			return peerJoinResult{}, err
+		}
+		req.Header.Set("Authorization", "Bearer "+link.Key)
+		out, err := readPeerJoinReply(tr, req, origin)
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			if attempt == 0 && ctx.Err() == nil {
+				continue
+			}
+			return peerJoinResult{}, fmt.Errorf("Setup connection to %s (%s) closed before a complete reply. Use the current command and check that its TCP port is reachable", origin, addr)
+		}
+		if err != nil {
+			return peerJoinResult{}, err
+		}
+		out.setupHost = addr.Addr().String()
+		if link.Matrix {
+			if out.Driver != matrix.ID || out.Matrix == nil {
+				return peerJoinResult{}, errors.New("invalid Matrix Setup response")
+			}
+			out.Matrix.PrivateKey = private
+		}
+		return out, nil
+	}
+}
+
+func readPeerJoinReply(tr *http.Transport, req *http.Request, origin string) (peerJoinResult, error) {
+	res, err := tr.RoundTrip(req)
 	if err != nil {
 		return peerJoinResult{}, fmt.Errorf("could not reach %s for Setup: %w", origin, err)
 	}
@@ -321,13 +346,6 @@ func fetchPeerJoin(raw string) (peerJoinResult, error) {
 	}
 	var out peerJoinResult
 	err = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&out)
-	out.setupHost = addr.Addr().String()
-	if err == nil && link.Matrix {
-		if out.Driver != matrix.ID || out.Matrix == nil {
-			return peerJoinResult{}, errors.New("invalid Matrix Setup response")
-		}
-		out.Matrix.PrivateKey = private
-	}
 	return out, err
 }
 
@@ -419,6 +437,12 @@ func StartDirectPeerSetup(ctx context.Context, form NewDirectTunnel) (SetupLinkI
 	spec, err := preview.specFor(existing)
 	if err != nil {
 		return SetupLinkInfo{}, err
+	}
+	// The panel's single MTU control selects either a fixed size or the
+	// route-derived size with probing. Keep explicit API and older link values.
+	if l3.KernelCarrier(spec.Carrier) && form.AutoMTU == nil {
+		auto := spec.MTU == 0
+		form.AutoMTU = &auto
 	}
 	form.Name = spec.Name
 	ctx = describePeerSetup(ctx, "l3/"+form.Carrier, form.Ports, form.Preset)

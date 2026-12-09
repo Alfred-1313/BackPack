@@ -530,6 +530,11 @@ func (n NewDirectTunnel) greSpecFor(side directSide, carrier, existing string) (
 		BandwidthMbps:  n.BandwidthMbps,
 	}
 	findL3Preset(strings.ToLower(strings.TrimSpace(n.Preset))).apply(&spec)
+	if l3.KernelCarrier(carrier) && n.MTU != 0 {
+		if _, err := setupTuningValue(carrier, SetupTuning{Preset: spec.Preset, Value: &n.MTU}); err != nil {
+			return l3Spec{}, err
+		}
+	}
 	if spec.MTU == 0 && (carrier == l3.CarrierGRE || carrier == l3.CarrierIP6GRE) {
 		spec.MTU = setupPerformance[carrier].Values[spec.Preset]
 	}

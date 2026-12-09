@@ -1058,9 +1058,13 @@ func editedL3(name string, cfg config.Config, e DirectEdit) (config.L3Config, er
 	if e.Preset != nil && *e.Preset != cfg.L3.Preset && !strings.EqualFold(strings.TrimSpace(l.Carrier), l3.CarrierPck) {
 		spec := directSpecFrom(name, l)
 		findL3Preset(strings.ToLower(strings.TrimSpace(*e.Preset))).apply(&spec)
-		if e.MTU == nil && (l.Carrier == l3.CarrierGRE || l.Carrier == l3.CarrierIP6GRE) &&
+		if e.MTU == nil && spec.Preset != cfg.L3.Preset && (l.Carrier == l3.CarrierGRE || l.Carrier == l3.CarrierIP6GRE) &&
 			(l.MTU == 0 || l.MTU == setupPerformance[l.Carrier].Values[cfg.L3.Preset]) {
 			spec.MTU = setupPerformance[l.Carrier].Values[spec.Preset]
+			if e.AutoMTU == nil && spec.MTU != l.MTU {
+				auto := spec.MTU == 0
+				l.AutoMTU = &auto
+			}
 		}
 		l.Preset, l.MTU = spec.Preset, spec.MTU
 		l.TxQueueLen, l.SockBuf, l.Qdisc = spec.TxQueueLen, spec.SockBuf, spec.Qdisc
@@ -1147,6 +1151,10 @@ func applyDirectEdit(l config.L3Config, e DirectEdit) (config.L3Config, error) {
 	if e.MTU != nil && !pck {
 		if *e.MTU != 0 && (*e.MTU < 576 || *e.MTU > 9000) {
 			return l, fmt.Errorf("mtu %d is outside the workable range 576..9000", *e.MTU)
+		}
+		if l3.KernelCarrier(l.Carrier) && e.AutoMTU == nil && l.MTU != *e.MTU {
+			auto := *e.MTU == 0
+			l.AutoMTU = &auto
 		}
 		l.MTU = *e.MTU
 	}
