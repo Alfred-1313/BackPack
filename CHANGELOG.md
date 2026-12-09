@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.39
+
+- Show **Carry UDP as well as TCP** next to forwarded ports in Add and Edit
+  for transports with switchable TCP/UDP forwarding. Restore the saved setting
+  when editing and check UDP port conflicts only when the configuration uses UDP.
+
 ## v2.0.38
 
 - Give GRE, GRETAP and OmniTunnel GRE one MTU field in Performance. New fixed
