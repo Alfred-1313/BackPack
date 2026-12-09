@@ -2,8 +2,11 @@ package manage
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,6 +93,51 @@ func TestPeerSetupAuthenticatesAndUsesObservedAddress(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("temporary setup listener did not shut down")
+	}
+}
+
+func TestPeerSetupRetriesAnIncompleteReplyOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		reply   func(http.ResponseWriter)
+		recover bool
+	}{
+		{"closed", func(w http.ResponseWriter) { panic(http.ErrAbortHandler) }, true},
+		{"truncated", func(w http.ResponseWriter) { _, _ = w.Write([]byte("{")) }, true},
+		{"closed twice", func(w http.ResponseWriter) { panic(http.ErrAbortHandler) }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/join" || r.Header.Get("Authorization") != "Bearer "+key {
+					http.Error(w, "invalid Setup request", http.StatusBadRequest)
+					return
+				}
+				if calls.Add(1) == 1 || !tc.recover {
+					tc.reply(w)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(peerJoinResult{Name: "qa-peer"})
+			}))
+			defer server.Close()
+			pin := sha256.Sum256(server.Certificate().Raw)
+			data, err := json.Marshal(peerJoinLink{Addr: server.Listener.Addr().String(), Key: key,
+				Pin: base64.RawURLEncoding.EncodeToString(pin[:])})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := fetchPeerJoin(peerJoinScheme + base64.RawURLEncoding.EncodeToString(data))
+			if calls.Load() != 2 {
+				t.Fatalf("got %d attempts, want two", calls.Load())
+			}
+			if tc.recover && (err != nil || out.Name != "qa-peer") {
+				t.Fatalf("lost response did not recover: %+v, %v", out, err)
+			}
+			if !tc.recover && (err == nil || !strings.Contains(err.Error(), "closed before a complete reply")) {
+				t.Fatalf("expected a useful error after the second failure, got %v", err)
+			}
+		})
 	}
 }
 

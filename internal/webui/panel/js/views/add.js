@@ -1193,10 +1193,14 @@ export function addView(ctx, replaceName = '') {
         const spin = conn.querySelector('.spin');
         const t0 = Date.now();
 
+        spin?.removeAttribute('hidden');
+        result?.replaceChildren();
         rows.slice(2).forEach(r => r.remove());
-        ['Writing the configuration', 'Starting it here'].forEach((lb, i) => {
+        ['Checking the configuration', 'Starting it here'].forEach((lb, i) => {
           const tx = rows[i]?.querySelector('.tx6');
           if (tx) tx.textContent = lb;
+          const duration = rows[i]?.querySelector('.dur');
+          if (duration) duration.textContent = '';
           if (rows[i]) rows[i].hidden = false;
           rows[i]?.classList.remove('done', 'doing', 'failed');
         });
@@ -1235,11 +1239,12 @@ export function addView(ctx, replaceName = '') {
           settle(0, false);
           spin?.setAttribute('hidden', '');
           if (title) title.textContent = replacement ? 'Tunnel could not be rebuilt' : 'Nothing was created';
-          if (sub) sub.textContent = 'This server refused the settings.';
+          const timedOut = e.name === 'TimeoutError';
+          if (sub) sub.textContent = timedOut ? 'The panel did not receive a reply.' : 'This server refused the settings.';
           if (result) {
             result.innerHTML = `<div class="doneline warn"><span class="tick">!</span><div>
-              <b>${esc(e.message || 'The panel could not build the tunnel')}</b>
-              <span>Go back and correct the settings, then try again.</span>
+              <b>${esc(timedOut ? 'The save request timed out' : e.message || 'The panel could not build the tunnel')}</b>
+              <span>${timedOut ? 'Reopen the tunnel to check whether the settings were saved.' : 'Go back and correct the settings, then try again.'}</span>
             </div></div>`;
           }
           building = false;
@@ -1248,6 +1253,8 @@ export function addView(ctx, replaceName = '') {
 
         const { r, name } = out;
         settle(0, true);
+        const savedLabel = rows[0]?.querySelector('.tx6');
+        if (savedLabel) savedLabel.textContent = r.unchanged ? 'Checked the configuration' : 'Configuration saved';
         if (out.savedInPlace) {
           if (rows[1]) rows[1].hidden = true;
           spin?.setAttribute('hidden', '');

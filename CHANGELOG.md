@@ -9,6 +9,11 @@ All notable changes to Backpack are documented here.
   measure the tunnel path.
 - Show the actual GRETAP and OmniTunnel GRE queue presets. Put the TCP/UDP
   forwarding switch beside the mapped ports for all three GRE transports.
+- Accept GRETAP's interface MTU range when changing from GRE. Preserve an
+  explicit way to enable probing on older links from the same MTU field.
+- Show a settled panel status after saving or preparing a replacement. Retry
+  an interrupted Setup reply once over the same authenticated connection flow
+  and explain persistent connection closures.
 
 ## v2.0.37
 

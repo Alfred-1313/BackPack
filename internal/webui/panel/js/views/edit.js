@@ -669,9 +669,11 @@ function directMarkup(set) {
       sw('acceptUdp', 'Carry UDP as well as TCP', 'Off: TCP only. On: forward both TCP and UDP for each listed port.') : '') +
     `<div class="f"><label>Performance preset</label><div class="sel" data-name="preset">Turbo` +
     `<span class="sp"></span><svg class="x" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div></div>` +
-    `<div class="two">${field('mtu', 'MTU (bytes)', kernelGRE
-      ? '0 starts from the outgoing interface and measures the path. A number fixes the MTU.'
-      : gre ? '0 derives the MTU from the underlay interface.' : undefined)}<div></div></div>` +
+    `<div class="two">${kernelGRE
+      ? '<div class="f"><label for="gre-edit-mtu">MTU (bytes)</label>' +
+        '<input id="gre-edit-mtu" name="mtu" type="number" min="0" max="9000" placeholder="Automatic" aria-describedby="gre-edit-mtu-help">' +
+        '<div class="hint" id="gre-edit-mtu-help">Leave blank to measure the path. Enter 0 to use the interface MTU without probing, or enter a fixed MTU.</div></div>'
+      : field('mtu', 'MTU (bytes)', gre ? '0 derives the MTU from the underlay interface.' : undefined)}<div></div></div>` +
     (kernelGRE ? '' : sw('autoMtu', 'Auto MTU', 'Measure the path and correct the MTU once up.')) +
     (gre || set.carrier === 'easytier' ? '' : sw('fec', 'Error correction (FEC)', 'Spare packets repair loss. Both ends must match.')) +
     (set.carrier === 'spoof' ? sw('stealth', 'Stealth', 'Padding and header cosmetics. Both ends must match.') : '') +
@@ -726,6 +728,7 @@ function readDirect(root) {
             : n.value;
     if (typeof v === 'number' && Number.isNaN(v)) return;
     out[n.name] = v;
+    if (n.id === 'gre-edit-mtu') out.autoMtu = n.value === '';
   });
   const original = directBaseline.get(root);
   return original ? Object.fromEntries(Object.entries(out)
@@ -779,6 +782,8 @@ export async function editView(ctx) {
           carriers: settings.carriers || dopts.carriers || [],
           pckModes: dopts.pckModes || [], pckBlocks: dopts.pckBlocks || [] });
         fill(root, settings);
+        const greMTU = root.querySelector('#gre-edit-mtu');
+        if (greMTU && settings.mtu === 0 && settings.autoMtu) greMTU.value = '';
         syncControls(root);
         if (settings.pck) wirePck(root, settings, dopts.presets || []);
       } else {
@@ -867,6 +872,8 @@ export async function editView(ctx) {
         const payload = direct ? { name, direct: readDirect(root) } : { ...read(root), name };
         save.disabled = true;
         try {
+          const greMTU = root.querySelector('#gre-edit-mtu');
+          if (greMTU && !greMTU.reportValidity()) return;
           if (await edits.validate()) return;
           const r = await api.tunnelEdit(payload);
           if (r.status === 'partial') {
