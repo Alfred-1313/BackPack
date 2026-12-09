@@ -508,12 +508,18 @@ func TestKnownCarriersValidate(t *testing.T) {
 			Carrier: name,
 			LocalIP: "10.10.0.1/30", PeerIP: "10.10.0.2",
 		}
-		// A kernel GRE link names the other server alone, of its own family.
+		// Portless links name the other server without a transport port.
+		if PortlessLinkCarrier(name) {
+			cfg.Addr = "192.0.2.4"
+		}
 		switch name {
-		case CarrierGRE:
-			cfg.Addr = "1.2.3.4"
 		case CarrierIP6GRE:
 			cfg.Addr = "2001:db8::4"
+		case CarrierL2TPv3:
+			cfg.L2TPTunnelID, cfg.L2TPPeerTunnelID = 101, 102
+			cfg.L2TPSessionID, cfg.L2TPPeerSessionID = 201, 202
+		case CarrierEasyTier:
+			cfg.EasyTierNetwork = "test-network"
 		}
 		if err := cfg.Validate(); err != nil {
 			t.Fatalf("carrier %q was refused by validation: %v", name, err)
