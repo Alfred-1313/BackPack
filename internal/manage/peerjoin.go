@@ -140,6 +140,7 @@ func startPeerJoinProtocol(parent context.Context, host, name, kind string, matr
 		info.Install = app.SourceInstallVortexL2Command(raw)
 	}
 	expires, _ := ctx.Deadline()
+	info.SetupEndpoint = addr.String()
 	var entry *pendingPeerEntry
 	// Invitations and handshakes for an existing tunnel do not replace its card.
 	if !fileExists(app.ConfigPath(name)) && !canStageRebuild(parent, name) {
@@ -312,7 +313,7 @@ func fetchPeerJoin(raw string) (peerJoinResult, error) {
 		origin = "the Matrix controller"
 	}
 	if err != nil {
-		return peerJoinResult{}, fmt.Errorf("could not reach %s for Setup: %w", origin, err)
+		return peerJoinResult{}, peerSetupContactError(origin, addr, err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -321,6 +322,9 @@ func fetchPeerJoin(raw string) (peerJoinResult, error) {
 	}
 	var out peerJoinResult
 	err = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&out)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return peerJoinResult{}, peerSetupContactError(origin, addr, err)
+	}
 	out.setupHost = addr.Addr().String()
 	if err == nil && link.Matrix {
 		if out.Driver != matrix.ID || out.Matrix == nil {
@@ -329,6 +333,13 @@ func fetchPeerJoin(raw string) (peerJoinResult, error) {
 		out.Matrix.PrivateKey = private
 	}
 	return out, err
+}
+
+func peerSetupContactError(origin string, addr netip.AddrPort, err error) error {
+	return fmt.Errorf("could not complete Setup with %s on TCP %s: %w. "+
+		"Generate a fresh Setup command on the initiating server and run it promptly. "+
+		"If it still fails, check whether the other server can reach that temporary TCP port",
+		origin, addr, err)
 }
 
 // StartDirectPeerSetup defers the two-address configurations until Kharej

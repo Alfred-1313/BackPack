@@ -2,6 +2,15 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.38
+
+- Accept GRETAP interface MTUs above 1450 in panel Setup and Edit, with
+  underlay sizing guidance and the existing automatic setting.
+- Give tunnel edits time to return the saved or pending result. Show the
+  remaining peer step and surface partial managed-server updates.
+- Show the temporary TCP endpoint for peer Setup and explain how to recover
+  when the connection closes or the command expires.
+
 ## v2.0.37
 
 - Probe routed tunnels with a bounded three-echo burst, so an isolated lost

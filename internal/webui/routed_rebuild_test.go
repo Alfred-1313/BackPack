@@ -9,11 +9,35 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/omni"
 )
+
+func TestTunnelEditCanRespondAfterPanelWriteTimeout(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		allowTunnelEditResponse(w)
+		time.Sleep(150 * time.Millisecond)
+		writeJSON(w, rebuildResponse{Saved: true})
+	}))
+	server.Config.WriteTimeout = 50 * time.Millisecond
+	server.Start()
+	defer server.Close()
+
+	client := server.Client()
+	client.Timeout = 5 * time.Second
+	res, err := client.Post(server.URL, "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var result rebuildResponse
+	if err := json.NewDecoder(res.Body).Decode(&result); err != nil || !result.Saved {
+		t.Fatalf("the edit result did not reach the browser: %+v, %v", result, err)
+	}
+}
 
 func TestOmniGRERebuildAPIUsesTheWizardPayload(t *testing.T) {
 	if os.Getenv("BACKPACK_ISOLATED_VM") != "1" {

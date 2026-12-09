@@ -265,6 +265,7 @@ func (s *server) handleTunnelEdit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing name", http.StatusBadRequest)
 		return
 	}
+	allowTunnelEditResponse(w)
 	if req.Helper != nil {
 		edit, err := manage.EditHelperTunnel(req.Name, *req.Helper)
 		if err != nil {
