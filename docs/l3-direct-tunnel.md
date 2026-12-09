@@ -394,6 +394,15 @@ other carriers, exactly as described [above](#several-kharej-servers-behind-one-
   `encaplimit none`). With **Auto MTU** on, the engine then sends
   don't-fragment pings of decreasing size across the link and lowers the
   interface when the path carries less; it never raises it past that figure.
+  In the panel, GRE Performance uses 1280 bytes for Balance, Automatic
+  for Turbo and 1450 bytes for Aggressive. A manual MTU overrides the
+  preset and stays fixed. GRETAP Performance sets the transmit queue
+  (1024, 4096 or 16384 packets) and derives MTU separately unless one is
+  entered. The Setup command carries the choice to Kharej. Existing MTU and
+  probing settings are kept when that setting is left alone during an edit.
+- **Forwarded ports:** **Carry UDP as well as TCP** adds UDP to the listed
+  mappings. The switch leaves traffic routed directly through the interface
+  alone.
 - **Up or not:** a GRE link has no handshake, so the engine pings the other
   end's tunnel address every few seconds. An answer is what the panel, the
   health check and the watchdog read as connected; fifteen seconds without one

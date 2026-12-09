@@ -32,6 +32,7 @@ type SetupPerformance struct {
 	Restart       bool           `json:"restart,omitempty"`
 	MTU           bool           `json:"mtu,omitempty"`
 	MTUMax        int            `json:"mtuMax,omitempty"`
+	DefaultMTU    int            `json:"defaultMtu,omitempty"`
 }
 
 func performance(label string, balance, turbo, aggressive, minValue, maxValue int) SetupPerformance {
@@ -89,7 +90,7 @@ func buildSetupPerformance() map[string]SetupPerformance {
 		p.Restart = mode["value"] != "gre" && mode["value"] != "fou" && mode["value"] != "vxlan"
 		switch mode["value"] {
 		case "gre":
-			p.MTU, p.MTUMax = true, omni.GREMaxMTU
+			p.MTU, p.MTUMax, p.DefaultMTU = true, omni.GREMaxMTU, omni.GREDefaultMTU
 		case "mux", "ws":
 			p = performance("Parallel connections", 8, 16, 32, 1, 64)
 			p.Restart = true
@@ -112,7 +113,11 @@ func buildSetupPerformance() map[string]SetupPerformance {
 	gre := performance("Starting MTU (bytes)", 1280, 0, 1450, 576, 9000)
 	gre.OverrideLabel = "MTU (bytes)"
 	m["gre"], m["ip6gre"] = gre, gre
-	for _, carrier := range []string{"gretap", "l2tpv3", "easytier"} {
+	tap := performance("Interface transmit queue (packets)",
+		findL3Preset(PresetBalance).TxQueueLen, findL3Preset(PresetTurbo).TxQueueLen, findL3Preset(PresetAggressive).TxQueueLen, 576, 9000)
+	tap.OverrideLabel = "MTU (bytes)"
+	m["gretap"] = tap
+	for _, carrier := range []string{"l2tpv3", "easytier"} {
 		p := performance("Interface transmit queue (packets)", 1024, 4096, 16384, 576, 1450)
 		p.OverrideLabel = "MTU (bytes)"
 		if carrier == "easytier" {

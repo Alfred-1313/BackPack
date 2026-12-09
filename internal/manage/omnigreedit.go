@@ -133,7 +133,7 @@ func SaveOmniGRE(ctx context.Context, name, revision string, form RoutedPeerForm
 		return SetupLinkInfo{}, err
 	}
 	if options.MTU == 0 {
-		options.MTU = 1400
+		options.MTU = omni.GREDefaultMTU
 	}
 	if err := checkOmniGREPair(name, a, b); err != nil {
 		return SetupLinkInfo{}, err

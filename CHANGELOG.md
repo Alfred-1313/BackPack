@@ -2,6 +2,14 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.38
+
+- Give GRE, GRETAP and OmniTunnel GRE one MTU field in Performance. New fixed
+  sizes stay fixed. Automatic BackPack setups use the outgoing interface and
+  measure the tunnel path.
+- Show the actual GRETAP and OmniTunnel GRE queue presets. Put the TCP/UDP
+  forwarding switch beside the mapped ports for all three GRE transports.
+
 ## v2.0.37
 
 - Probe routed tunnels with a bounded three-echo burst, so an isolated lost

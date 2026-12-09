@@ -322,7 +322,8 @@ func (p RebuildPlan) EditGRE(form NewDirectTunnel, host string) (bool, *SetupLin
 	if err != nil {
 		return true, nil, err
 	}
-	if c.Carrier == l3.CarrierGRE || c.Carrier == l3.CarrierIP6GRE {
+	samePreset := preset == orDefault(c.Preset, PresetTurbo)
+	if (c.Carrier == l3.CarrierGRE || c.Carrier == l3.CarrierIP6GRE) && !(samePreset && c.MTU == 0 && mtu == 0 && form.AutoMTU == nil) {
 		mtu = value
 	}
 	change := DirectEdit{Preset: &preset, MTU: &mtu, AutoMTU: form.AutoMTU,
@@ -334,7 +335,7 @@ func (p RebuildPlan) EditGRE(form NewDirectTunnel, host string) (bool, *SetupLin
 	if err := writeHelperEdit(p.name, string(raw), body); err != nil {
 		return true, nil, err
 	}
-	if preset == orDefault(c.Preset, PresetTurbo) && mtu == c.MTU && (form.AutoMTU == nil || *form.AutoMTU == c.AutoMTUEnabled()) {
+	if samePreset && mtu == c.MTU && (form.AutoMTU == nil || *form.AutoMTU == c.AutoMTUEnabled()) {
 		return true, nil, nil
 	}
 	info, err := SetupLinkFor(p.name, host)

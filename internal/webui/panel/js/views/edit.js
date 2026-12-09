@@ -654,6 +654,7 @@ function directMarkup(set) {
   if (set.pck) return pckMarkup(set);
   const ports = !!set.holdsPorts;
   const gre = !!set.kernel;
+  const kernelGRE = ['gre', 'ip6gre', 'gretap'].includes(set.carrier);
   const kernelName = set.carrier === 'gretap' ? 'GRETAP' : 'GRE';
   const l2tp = set.carrier === 'l2tpv3';
   return `<div class="pane" data-tab="Direct">` +
@@ -664,12 +665,14 @@ function directMarkup(set) {
       : gre ? `<div class="hint warn">${kernelName} is not encrypted. GRE key ${esc(String(set.greKey || 0))}, ` +
       `the same on both servers.</div>`
       : `<div class="hint">Both ends must match — change the other server too.</div>`) + `</div>` +
-    (ports ? field('ports', 'Forwarded ports', 'Comma separated. Blank leaves a plain TUN tunnel.') +
-      sw('acceptUdp', 'Also forward UDP', 'Off: TCP only. On: TCP and UDP.') : '') +
+    (ports ? field('ports', 'Forwarded ports', 'Comma separated. Blank leaves a plain routed tunnel.') +
+      sw('acceptUdp', 'Carry UDP as well as TCP', 'Off: TCP only. On: forward both TCP and UDP for each listed port.') : '') +
     `<div class="f"><label>Performance preset</label><div class="sel" data-name="preset">Turbo` +
     `<span class="sp"></span><svg class="x" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div></div>` +
-    `<div class="two">${field('mtu', 'MTU', gre ? '0 derives the MTU from the underlay interface.' : undefined)}<div></div></div>` +
-    sw('autoMtu', 'Auto MTU', 'Measure the path and correct the MTU once up.') +
+    `<div class="two">${field('mtu', 'MTU (bytes)', kernelGRE
+      ? '0 starts from the outgoing interface and measures the path. A number fixes the MTU.'
+      : gre ? '0 derives the MTU from the underlay interface.' : undefined)}<div></div></div>` +
+    (kernelGRE ? '' : sw('autoMtu', 'Auto MTU', 'Measure the path and correct the MTU once up.')) +
     (gre || set.carrier === 'easytier' ? '' : sw('fec', 'Error correction (FEC)', 'Spare packets repair loss. Both ends must match.')) +
     (set.carrier === 'spoof' ? sw('stealth', 'Stealth', 'Padding and header cosmetics. Both ends must match.') : '') +
     (ports ? `<div class="two">${field('maxConnections', 'Max connections', '0 is no limit.')}` +

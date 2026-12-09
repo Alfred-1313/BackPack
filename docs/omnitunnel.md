@@ -55,8 +55,11 @@ path they were created with.
    in the advanced routed management screen and CLI.
 2. Select the performance preset and supported optional settings. For GRE,
    the key and private addresses can be automatic; a key override is 1-65535
-   and the optional MTU defaults to 1400. Stripe reserves 400 consecutive TCP
-   ports starting at its listener port.
+   and Performance sets the transmit queue to 256, 1000 or 4096 packets.
+   GRE uses a fixed 1400-byte MTU by default. Set a different MTU in
+   Performance to use it on both ends. **Carry UDP as well as TCP** beside
+   the forwarded ports enables both protocols on those mappings. Stripe
+   reserves 400 consecutive TCP ports starting at its listener port.
 3. Run the generated `sudo backpack link apply 'backpack://...'` command on
    Kharej. It completes both ends and their forwards. Keep the token private.
    Hysteria2 includes the certificate material in the private exchange;

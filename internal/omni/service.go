@@ -15,7 +15,10 @@ import (
 	"github.com/backpack/backpack/internal/app"
 )
 
-const GREMaxMTU = 9000
+const (
+	GREDefaultMTU = 1400
+	GREMaxMTU     = 9000
+)
 
 type SetupOptions struct {
 	Connections    int `json:"connections,omitempty"`

@@ -420,6 +420,12 @@ func StartDirectPeerSetup(ctx context.Context, form NewDirectTunnel) (SetupLinkI
 	if err != nil {
 		return SetupLinkInfo{}, err
 	}
+	// The panel's single MTU control selects either a fixed size or the
+	// route-derived size with probing. Keep explicit API and older link values.
+	if l3.KernelCarrier(spec.Carrier) && form.AutoMTU == nil {
+		auto := spec.MTU == 0
+		form.AutoMTU = &auto
+	}
 	form.Name = spec.Name
 	ctx = describePeerSetup(ctx, "l3/"+form.Carrier, form.Ports, form.Preset)
 	setup := func(_ context.Context, host, peer string) (peerJoinResult, error) {

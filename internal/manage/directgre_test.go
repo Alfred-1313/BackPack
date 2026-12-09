@@ -539,7 +539,43 @@ func TestGREPerformanceChangesThePresetMTUInEditSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := decode(t, body).L3; got.Preset != PresetTurbo || got.MTU != 0 {
-		t.Fatalf("Turbo did not restore automatic MTU: %s %d", got.Preset, got.MTU)
+	automatic := decode(t, body).L3
+	if automatic.Preset != PresetTurbo || automatic.MTU != 0 || !automatic.AutoMTUEnabled() {
+		t.Fatalf("Turbo did not restore automatic MTU: %+v", automatic)
+	}
+	preset = PresetAggressive
+	body, err = editedDirectBody(before.Name, body, DirectEdit{Preset: &preset})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fixed := decode(t, body).L3; fixed.MTU != 1450 || fixed.AutoMTUEnabled() {
+		t.Fatalf("Aggressive did not fix the MTU: %+v", fixed)
+	}
+}
+
+func TestNativeGREMTUEditPreservesUnchangedLegacySettings(t *testing.T) {
+	for _, carrier := range []string{l3.CarrierGRE, l3.CarrierIP6GRE, l3.CarrierGRETAP} {
+		t.Run(carrier, func(t *testing.T) {
+			spec := greIranSpec()
+			spec.Carrier, spec.Preset, spec.MTU = carrier, PresetAggressive, 1400
+			if carrier == l3.CarrierIP6GRE {
+				spec.Addr = "2001:db8::9"
+			}
+			legacy := decode(t, spec.Render()).L3
+			unchanged, err := applyDirectEdit(legacy, DirectEdit{MTU: &legacy.MTU})
+			if err != nil || !unchanged.AutoMTUEnabled() {
+				t.Fatalf("unchanged MTU lost its legacy probing setting: %+v, %v", unchanged, err)
+			}
+			fixedMTU := 1320
+			fixed, err := applyDirectEdit(legacy, DirectEdit{MTU: &fixedMTU})
+			if err != nil || fixed.AutoMTUEnabled() || fixed.MTU != fixedMTU {
+				t.Fatalf("manual edit did not fix the MTU: %+v, %v", fixed, err)
+			}
+			derivedMTU := 0
+			automatic, err := applyDirectEdit(fixed, DirectEdit{MTU: &derivedMTU})
+			if err != nil || !automatic.AutoMTUEnabled() || automatic.MTU != 0 {
+				t.Fatalf("clearing the MTU did not bring back probing: %+v, %v", automatic, err)
+			}
+		})
 	}
 }
