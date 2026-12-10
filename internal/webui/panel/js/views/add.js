@@ -489,7 +489,8 @@ export function addView(ctx, replaceName = '') {
       const forwardUDP = tuningSwitch('Carry UDP as well as TCP',
         'Off forwards TCP. On adds UDP for the same ports.');
       forwardUDP.row.hidden = true;
-      directForward.closest('.f3').after(forwardUDP.row);
+      const forwardUDPGroup = el('div', { class: 'grp3', hidden: true },
+        el('div', { class: 'gl3', text: 'Port forwarding' }), forwardUDP.row);
       const acceptForwardUDP = () => !forwardUDP.row.hidden && forwardUDP.checked();
       forwardUDP.row.querySelector('button').addEventListener('click', scheduleForwardCheck);
       const directPortValues = { native: '', routed: '', matrix: '' };
@@ -1075,8 +1076,8 @@ export function addView(ctx, replaceName = '') {
           : direct ? !!chosen.carrier && !isWaterWall
             : !!chosen.transport && !isManaged(chosen.transport) && !['udp', 'udp-padder'].includes(chosen.transport);
         const udpAnchor = (direct ? directForward : reverseForward).closest('.f3');
-        if (forwardUDP.row.previousElementSibling !== udpAnchor) udpAnchor.after(forwardUDP.row);
         forwardUDP.row.hidden = chosen.side !== 'server' || !canToggleUDP || udpAnchor.hidden;
+        forwardUDPGroup.hidden = forwardUDP.row.hidden;
         if (canToggleUDP) udpAnchor.querySelector('label').textContent = 'Forwarded ports';
         // The token and the far end's address are the panel's business now.
         root.querySelectorAll('.tokgone, .addrgone').forEach(n => { n.hidden = true; });
@@ -2391,6 +2392,7 @@ export function addView(ctx, replaceName = '') {
           if (head === 'Performance') perf.append(g);
           if (head === 'Optional') opt.append(g);
         });
+        opt.prepend(forwardUDPGroup);
         const directPerformance = perf.querySelector('[data-mode="dir"]');
         const directLimits = directPerformance?.querySelector(':scope > .fgrid');
         if (directLimits) {
