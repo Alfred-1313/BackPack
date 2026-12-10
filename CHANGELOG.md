@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.40
+
+- Move **Carry UDP as well as TCP** into Optional in the Add and Edit tunnel
+  wizard for every transport with switchable UDP forwarding.
+
 ## v2.0.39
 
 - Show **Carry UDP as well as TCP** next to forwarded ports in Add and Edit
