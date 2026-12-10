@@ -70,6 +70,32 @@ func (s *server) handleTunnelLink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not build the link: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	if info.CanMoveKharej {
+		who, ok := s.identify(r)
+		info.CanMoveKharej = ok && who.Scope >= ScopeAdmin
+	}
+	writeJSON(w, info)
+}
+
+func (s *server) handleKharejSetupCommand(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+		Host string `json:"host"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		http.Error(w, "invalid tunnel Setup request", http.StatusBadRequest)
+		return
+	}
+	info, err := manage.PrepareKharejSetup(s.ctx, req.Name, req.Host)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	writeJSON(w, info)
 }
 

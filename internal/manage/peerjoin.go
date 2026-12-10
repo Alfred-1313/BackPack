@@ -45,6 +45,7 @@ type peerJoinLink struct {
 type peerJoinResult struct {
 	Link, Driver, Token, Mode, Name string
 	MuxToken                        string
+	Confirmation                    string `json:",omitempty"`
 	OmniOptions                     omni.SetupOptions
 	Matrix                          *config.MatrixConfig `json:",omitempty"`
 	setupHost                       string
@@ -480,6 +481,9 @@ func applyPeerJoin(raw string, options LinkApplyOptions) (LinkApplied, error) {
 }
 
 func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkApplied, error) {
+	if result.Driver == kharejPeerDriver {
+		return applyKharejPeer(result, options)
+	}
 	if result.Link != "" {
 		link, err := DecodeShareLink(result.Link)
 		if err != nil {

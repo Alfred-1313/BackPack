@@ -2,6 +2,15 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.41
+
+- Use authenticated Setup to switch the existing Kharej for built-in reverse,
+  keyed GRE, L2TPv3, WaterWall, PCK, XDI and SNI tunnels, plus native Backhaul,
+  C-Tunnel, WatTunnel and EZTunnel.
+  Keep the new destination if the tunnel is waiting for its peer, and report that
+  state separately from a verified connection.
+- Label the backup migration action **Move On Iran**.
+
 ## v2.0.40
 
 - Move **Carry UDP as well as TCP** into Optional in the Add and Edit tunnel

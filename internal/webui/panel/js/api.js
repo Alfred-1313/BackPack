@@ -348,6 +348,7 @@ export const proxyTest = () => post('/api/manage/proxy', new URLSearchParams({ a
 /* The link that builds a tunnel's other end, and the commands that use it. */
 export const tunnelLink = (name, host = '') =>
   get('/api/tunnel/link?name=' + encodeURIComponent(name) + (host ? '&host=' + encodeURIComponent(host) : ''));
+export const kharejSetupCommand = (name, host = '') => post('/api/tunnel/link/setup', { name, host });
 export const matrixStatus = name => get('/api/matrix?name=' + encodeURIComponent(name));
 export const matrixSuggestSubnet = previous => get('/api/matrix?suggest=subnet&previous=' + encodeURIComponent(previous));
 export const matrixCreate = form => post('/api/matrix', { action: 'create', form });

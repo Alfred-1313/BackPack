@@ -620,6 +620,18 @@ func fillConfig(info *TunnelInfo, t manage.Tunnel) {
 	if err != nil {
 		return
 	}
+	if cfg.KharejSetupPeer != "" && info.State != "stopped" && !info.QuotaHit {
+		peer := cardPeerIP(cfg.KharejSetupPeer)
+		if peer != "" {
+			locate(info, peer)
+			if !manage.KharejSetupConnected(cfg, t.Name) {
+				info.State, info.StateDetail = "offline", "Waiting for the new Kharej"
+				info.Ping = -1
+			} else {
+				info.State = "online"
+			}
+		}
+	}
 	switch {
 	case cfg.CTunnel.Present():
 		profile := cfg.CTunnel.Profile

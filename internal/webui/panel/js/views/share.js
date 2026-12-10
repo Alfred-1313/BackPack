@@ -32,10 +32,18 @@ export function shareView(ctx) {
       }
 
       const routed = name.startsWith('routed:');
+      let loading = false;
       const draw = async host => {
+        if (loading) return;
+        loading = true;
+        body.innerHTML = '<div class="sh-wait" role="status">Preparing Setup link…</div>';
         try {
-          const info = await api.tunnelLink(name, host);
-          if (routed || info.pending) {
+          let info = await api.tunnelLink(name, host);
+          if (info.canMoveKharej) {
+            const setup = await api.kharejSetupCommand(name, host);
+            info = { ...info, ...setup, needsAddress: false };
+          }
+          if (routed || (info.pending && !info.setupMayMoveKharej)) {
             body.innerHTML = setupLinkHTML({ ...info, detectedHost: store.get().stats?.ipv4 });
             return;
           }
@@ -44,11 +52,16 @@ export function shareView(ctx) {
               <input id="shHost" value="${esc(info.host || '')}" placeholder="this server's IP or domain" spellcheck="false">
               <button type="button" id="shRedo">Rebuild</button></div>`;
         } catch (e) {
-          body.innerHTML = `<div class="sh-wait">${esc(e.message)}</div>`;
+          body.innerHTML = `<div class="sh-wait">${esc(e.message)}</div>
+            <button type="button" class="bt" data-setup-retry="${esc(host || '')}">Try again</button>`;
+        } finally {
+          loading = false;
         }
       };
       body.addEventListener('click', ev => {
         if (ev.target.closest('#shRedo')) draw(body.querySelector('#shHost')?.value.trim());
+        const retry = ev.target.closest('[data-setup-retry]');
+        if (retry) draw(retry.dataset.setupRetry);
       });
       body.addEventListener('submit', async ev => {
         const form = ev.target;

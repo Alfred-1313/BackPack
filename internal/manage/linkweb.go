@@ -31,8 +31,10 @@ type SetupLinkInfo struct {
 	Apply   string `json:"apply,omitempty"`
 	Install string `json:"install,omitempty"`
 	// MovePeerApply is the explicit, root-only command for replacing an existing peer.
-	MovePeerApply string `json:"movePeerApply,omitempty"`
-	PrepareMove   bool   `json:"prepareMove,omitempty"`
+	MovePeerApply      string `json:"movePeerApply,omitempty"`
+	PrepareMove        bool   `json:"prepareMove,omitempty"`
+	CanMoveKharej      bool   `json:"canMoveKharej,omitempty"`
+	SetupMayMoveKharej bool   `json:"setupMayMoveKharej,omitempty"`
 	// Where is the menu path on the other server that takes the link.
 	Where string `json:"where"`
 	// Host is the address of this server the link names; empty when none was
@@ -59,19 +61,25 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		if cfg.CTunnel.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open C-Tunnel Setup on Iran")
 		}
-		return importedSetupLink(ctunnelShare(name, cfg.CTunnel))
+		info, err := importedSetupLink(ctunnelShare(name, cfg.CTunnel))
+		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		return info, err
 	}
 	if cfgErr == nil && cfg.WatTunnel.Present() {
 		if cfg.WatTunnel.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open WatTunnel Setup on Iran")
 		}
-		return importedSetupLink(wattunnelShare(name, cfg.WatTunnel))
+		info, err := importedSetupLink(wattunnelShare(name, cfg.WatTunnel))
+		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		return info, err
 	}
 	if cfgErr == nil && cfg.EZTunnel.Present() {
 		if cfg.EZTunnel.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open EZTunnel Setup on Iran")
 		}
-		return importedSetupLink(eztunnelShare(name, cfg.EZTunnel))
+		info, err := importedSetupLink(eztunnelShare(name, cfg.EZTunnel))
+		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		return info, err
 	}
 	if cfg.UDP2Raw.Present() && cfg.UDP2Raw.Side == "iran" {
 		return udp2rawSetupLink(name, cfg.UDP2Raw)
@@ -104,6 +112,7 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		}
 		link := backhaulShare(name, c)
 		info, err := importedSetupLink(link)
+		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
 		if err == nil && supportsPeerMove(link) {
 			info.MovePeerApply = movePeerCommand(info.Link, link.Host, reverseMoveHost(requestedHost))
 		}
@@ -153,6 +162,7 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		return info, nil
 	}
 	if info.For == "kharej" {
+		info.CanMoveKharej = cfgErr == nil && kharejSwitchTable(cfg) != ""
 		args := "'" + raw + "'"
 		if gre && l.Host == "" {
 			args = "--host " + greHostPlaceholder + " " + args
