@@ -52,7 +52,7 @@ func matchesGREMove(old config.L3Config, n NewDirectTunnel) bool {
 
 // applyGREPeer reuses a listener for its current endpoint or migrates the named
 // listener identified by the link. A key and endpoint can also match an alias.
-func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied, error) {
+func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer, prepareKharejMove bool) (LinkApplied, error) {
 	var out LinkApplied
 	n.Name = strings.TrimSpace(n.Name)
 	if n.Name != "" && !validName(n.Name) {
@@ -96,6 +96,9 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 		if carrier == l3.CarrierL2TPv3 {
 			sameEndpoint = sameEndpoint && matchesGREMove(cfg.L3, n)
 		}
+		if prepareKharejMove && (!sameEndpoint || !matchesGREMove(cfg.L3, n)) {
+			return out, fmt.Errorf("cannot prepare %q: it belongs to a different tunnel", n.Name)
+		}
 		if movePeer && !matchesGREMove(cfg.L3, n) {
 			return out, fmt.Errorf("cannot move %q: the carrier, paired key or session IDs, and private tunnel addresses must match", n.Name)
 		}
@@ -135,7 +138,8 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer bool) (LinkApplied,
 	}
 	old := cfg.L3
 	moving := !sameGREEndpoint(old.Addr, n.PeerAddr)
-	if old.Mode != "listen" || old.Carrier != carrier || movePeer && !matchesGREMove(old, n) || moving && !movePeer {
+	if old.Mode != "listen" || old.Carrier != carrier ||
+		(movePeer || prepareKharejMove) && !matchesGREMove(old, n) || moving && !movePeer {
 		return out, fmt.Errorf("existing tunnel %q is not the matching routed listener", existing)
 	}
 	if n.Name != "" && n.Name != existing && (n.LocalIP != "" && hostOf(n.LocalIP) != hostOf(old.LocalIP) || n.PeerIP != "" && hostOf(n.PeerIP) != hostOf(old.PeerIP)) {
@@ -203,7 +207,7 @@ func verifyMovedGREPeer(name, carrier, endpoint string) error {
 	defer cancel()
 	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, endpoint)
 	if err != nil {
-		return fmt.Errorf("resolve the new Iran peer %s: %w", endpoint, err)
+		return fmt.Errorf("resolve the new peer %s: %w", endpoint, err)
 	}
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
@@ -222,5 +226,5 @@ func verifyMovedGREPeer(name, carrier, endpoint string) error {
 		case <-tick.C:
 		}
 	}
-	return fmt.Errorf("new Iran peer %s did not answer across the routed tunnel", endpoint)
+	return fmt.Errorf("new peer %s did not answer across the routed tunnel", endpoint)
 }

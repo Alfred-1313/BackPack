@@ -39,4 +39,7 @@ type PaqetOptions struct {
 	StreamBuf    int   `toml:"streambuf" json:"streambuf,omitempty"`
 	DataShards   int   `toml:"dshard" json:"dshard,omitempty"`
 	ParityShards int   `toml:"pshard" json:"pshard,omitempty"`
+
+	// Setup reserves a private loopback forward to verify a new peer.
+	ProbePort uint16 `toml:"probe_port,omitempty" json:"probePort,omitempty"`
 }

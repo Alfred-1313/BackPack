@@ -70,6 +70,47 @@ func (s *server) handleTunnelLink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not build the link: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	if info.CanMoveKharej {
+		who, ok := s.identify(r)
+		info.CanMoveKharej = ok && who.Scope >= ScopeAdmin
+	}
+	writeJSON(w, info)
+}
+
+func (s *server) handleKharejSetupCommand(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+		Host string `json:"host"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		http.Error(w, "invalid tunnel Setup request", http.StatusBadRequest)
+		return
+	}
+	var info manage.SetupLinkInfo
+	var err error
+	if strings.HasPrefix(req.Name, "routed:") {
+		tunnel, ok := configuredRoutedTunnel(req.Name)
+		if !ok || !tunnel.info.CanRoutedSetup {
+			http.Error(w, "Setup link is unavailable for this end of the tunnel", http.StatusNotFound)
+			return
+		}
+		driver, mode := "gost", tunnel.info.Transport
+		if tunnel.unit == omni.ServiceName(tunnel.info.Name) {
+			driver, mode = "omni", strings.TrimPrefix(mode, "omni-")
+		}
+		info, err = manage.PrepareRoutedKharejSetup(s.ctx, tunnel.info.Name, driver, mode)
+	} else {
+		info, err = manage.PrepareKharejSetup(s.ctx, req.Name, req.Host)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	writeJSON(w, info)
 }
 

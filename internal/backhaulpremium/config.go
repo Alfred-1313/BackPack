@@ -15,6 +15,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/peerprobe"
 )
 
 const Prefix = "backhaul-"
@@ -296,7 +297,12 @@ func Build(name string, c config.BackhaulConfig, iface string) ([]byte, error) {
 		}
 	}
 	if server {
-		mappings := map[string]any{"mapping": append([]string{}, c.Ports...)}
+		ports := append([]string{}, c.Ports...)
+		if c.SetupProbePort != 0 && !IsTUN(c.Mode) {
+			endpoint := peerprobe.Endpoint(c.SetupProbePort)
+			ports = append(ports, endpoint+"="+endpoint)
+		}
+		mappings := map[string]any{"mapping": ports}
 		if IsTUN(c.Mode) {
 			mappings["forwarder"] = "backhaul"
 		}

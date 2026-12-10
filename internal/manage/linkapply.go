@@ -56,6 +56,9 @@ type LinkApplied struct {
 	Updated bool
 	// Moved is set after the new Iran peer has been verified.
 	Moved bool
+	// MovedKharej is set after Iran verifies its new Kharej peer.
+	MovedKharej   bool
+	WaitingKharej bool // Iran saved the new peer, and awaits the live connection.
 	// Existing means the same configuration was already installed.
 	Existing bool
 }
@@ -345,7 +348,7 @@ func applyDirectLink(link ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 		form.ServerAddr = host
 	}
 	if n := form.ToNewDirectTunnel(); n.isGREPeer() || n.Carrier == l3.CarrierL2TPv3 {
-		done, err := applyGREPeer(n, true, o.MovePeer)
+		done, err := applyGREPeer(n, true, o.MovePeer, false)
 		done.Peer = n.PeerAddr
 		return done, err
 	} else if n.Carrier == l3.CarrierWaterWall {

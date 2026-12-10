@@ -25,6 +25,7 @@ func (s *server) handleMatrix(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Action string
 			Name   string
+			Node   string
 			Form   manage.MatrixForm
 			Edit   manage.MatrixEdit
 		}
@@ -39,6 +40,8 @@ func (s *server) handleMatrix(w http.ResponseWriter, r *http.Request) {
 			out, err = manage.StartMatrixSetup(ctx, s.ctx, request.Form)
 		case "invite":
 			out, err = manage.StartMatrixInvite(s.ctx, request.Name)
+		case "setup":
+			out, err = manage.PrepareMatrixKharej(s.ctx, request.Name, request.Node)
 		case "edit":
 			err = manage.EditMatrix(request.Edit)
 			out = map[string]bool{"saved": err == nil}

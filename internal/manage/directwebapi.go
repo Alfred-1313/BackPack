@@ -292,7 +292,7 @@ func SuggestDirectDefaults(side string) map[string]any {
 // the tunnel, not by creating it again.
 func CreateDirectTunnel(n NewDirectTunnel) (service string, active bool, err error) {
 	if n.isGREPeer() {
-		out, err := applyGREPeer(n, false, false)
+		out, err := applyGREPeer(n, false, false, false)
 		return out.Service, out.Active, err
 	}
 	return createDirectTunnel(n)
@@ -351,7 +351,7 @@ func createDirectTunnel(n NewDirectTunnel) (service string, active bool, err err
 // why a managed node has one verb rather than create and edit.
 func ApplyDirectTunnel(n NewDirectTunnel) (service string, active bool, created bool, err error) {
 	if n.isGREPeer() {
-		out, err := applyGREPeer(n, false, false)
+		out, err := applyGREPeer(n, false, false, false)
 		return out.Service, out.Active, err == nil && !out.Updated, err
 	}
 	name, body, err := directBody(n)

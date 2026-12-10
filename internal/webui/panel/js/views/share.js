@@ -32,10 +32,18 @@ export function shareView(ctx) {
       }
 
       const routed = name.startsWith('routed:');
+      let loading = false;
       const draw = async host => {
+        if (loading) return;
+        loading = true;
+        body.innerHTML = '<div class="sh-wait" role="status">Preparing Setup link…</div>';
         try {
-          const info = await api.tunnelLink(name, host);
-          if (routed || info.pending) {
+          let info = await api.tunnelLink(name, host);
+          if (info.canMoveKharej) {
+            const setup = await api.kharejSetupCommand(name, host);
+            info = { ...info, ...setup, needsAddress: false };
+          }
+          if (routed || (info.pending && !info.setupMayMoveKharej)) {
             body.innerHTML = setupLinkHTML({ ...info, detectedHost: store.get().stats?.ipv4 });
             return;
           }
@@ -44,11 +52,16 @@ export function shareView(ctx) {
               <input id="shHost" value="${esc(info.host || '')}" placeholder="this server's IP or domain" spellcheck="false">
               <button type="button" id="shRedo">Rebuild</button></div>`;
         } catch (e) {
-          body.innerHTML = `<div class="sh-wait">${esc(e.message)}</div>`;
+          body.innerHTML = `<div class="sh-wait">${esc(e.message)}</div>
+            <button type="button" class="bt" data-setup-retry="${esc(host || '')}">Try again</button>`;
+        } finally {
+          loading = false;
         }
       };
       body.addEventListener('click', ev => {
         if (ev.target.closest('#shRedo')) draw(body.querySelector('#shHost')?.value.trim());
+        const retry = ev.target.closest('[data-setup-retry]');
+        if (retry) draw(retry.dataset.setupRetry);
       });
       body.addEventListener('submit', async ev => {
         const form = ev.target;
@@ -83,6 +96,7 @@ async function bindMatrix(body, name) {
       <div class="sl-h"><b>${main ? 'Main' : 'Node'} · ${esc(state.IP)}</b><small>${esc(state.Subnet)}</small></div>
       ${state.Peers.map(peer => `<div class="sh-host">
         <span>${esc(peer.Name)} · ${esc(peer.IP)} · ${peer.Online ? 'Online' : 'Offline'}</span>
+        ${state.CanMoveKharej ? `<button type="button" data-matrix-setup="${esc(peer.Name)}">Setup</button>` : ''}
         ${main ? `<button type="button" data-matrix-remove="${esc(peer.Name)}">Remove</button>` : ''}
       </div>`).join('')}
       ${main ? '<div class="sh-host"><button type="button" data-matrix-invite>Invite a node</button></div>'
@@ -97,12 +111,14 @@ async function bindMatrix(body, name) {
     </div>`;
   }
   body.addEventListener('click', async event => {
-    const control = event.target.closest('[data-matrix-invite], [data-matrix-remove]');
+    const control = event.target.closest('[data-matrix-invite], [data-matrix-remove], [data-matrix-setup]');
     if (!control || control.disabled) return;
     control.disabled = true;
     try {
       if (control.hasAttribute('data-matrix-invite')) {
         body.querySelector('[data-matrix-link]').innerHTML = setupLinkHTML(await api.matrixInvite(name));
+      } else if (control.hasAttribute('data-matrix-setup')) {
+        body.querySelector('[data-matrix-link]').innerHTML = setupLinkHTML(await api.matrixSetup(name, control.dataset.matrixSetup));
       } else if (window.confirm('Remove this Matrix node?')) {
         await api.matrixEdit({ name, removePeer: control.dataset.matrixRemove });
         await refresh();

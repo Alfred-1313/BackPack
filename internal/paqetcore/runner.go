@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/peerprobe"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
 	"github.com/backpack/backpack/internal/utils/network"
 )
@@ -167,7 +168,7 @@ func Validate(c config.PaqetConfig) error {
 	if c.Side == "iran" && len(f) == 0 {
 		return errors.New("enter at least one Paqet forwarded port")
 	}
-	return nil
+	return validatePeerProbe(c, f)
 }
 
 // Build follows the publisher's server/client YAML, including PA flags,
@@ -225,7 +226,12 @@ func Build(c config.PaqetConfig, path *network.PckPath) ([]byte, error) {
 		body["listen"] = map[string]any{"addr": ":" + strconv.Itoa(int(c.Port))}
 	} else {
 		body["server"] = map[string]any{"addr": net.JoinHostPort(c.KharejHost, strconv.Itoa(int(c.Port)))}
-		body["forward"], _ = Forwards(c)
+		forwards, _ := Forwards(c)
+		if c.Options.ProbePort != 0 {
+			endpoint := peerprobe.Endpoint(c.Options.ProbePort)
+			forwards = append(forwards, Forward{Listen: endpoint, Target: endpoint, Protocol: "tcp"})
+		}
+		body["forward"] = forwards
 	}
 	return json.MarshalIndent(body, "", "  ")
 }
@@ -300,6 +306,13 @@ func Run(ctx context.Context, name string, c config.PaqetConfig) error {
 		return err
 	}
 	defer clean()
+	if c.Side == "kharej" {
+		stopProbe, err := peerprobe.Serve(c.Options.ProbePort, c.Key)
+		if err != nil {
+			return err
+		}
+		defer stopProbe()
+	}
 	fmt.Printf("Paqet %s: %s on %s; KCP %s, MTU %d, %d connections\n", name, c.Side, path.Iface, c.Mode, c.MTU, c.Connections)
 	cmd := exec.CommandContext(ctx, filepath.Join(dir, helpers[0].name), "run", "-c", cfg)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr

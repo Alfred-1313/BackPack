@@ -760,7 +760,9 @@ func ReportLink(done manage.LinkApplied) Result {
 
 	say("\n  %s\n%s", paint("1", "Backpack · setup link"), rule)
 	verb := "created"
-	if done.Moved {
+	if done.MovedKharej {
+		verb = "moved to the new Kharej server"
+	} else if done.Moved {
 		verb = "moved to the new Iran server"
 	} else if done.Updated {
 		verb = "updated to match the Iran side"
@@ -792,6 +794,14 @@ func ReportLink(done manage.LinkApplied) Result {
 	if !done.Active {
 		say("  %s The service %s did not start — see: journalctl -u %s -n 30\n%s", paint("31;1", "✗"), done.Service, done.Service, rule)
 		return Result{Out: b.String(), Code: CodeUnhealthy}
+	}
+	if done.WaitingKharej {
+		say("  %s Iran saved the new Kharej. Waiting for the tunnel to connect.\n%s", paint("31;1", "!"), rule)
+		return Result{Out: b.String(), Code: CodeUnhealthy}
+	}
+	if done.MovedKharej {
+		say("  %s Iran confirmed the connection to this Kharej server.\n%s", ok, rule)
+		return Result{Out: b.String()}
 	}
 	if done.Moved {
 		say("  %s Verified the connection to the new Iran server.\n%s", ok, rule)

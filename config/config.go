@@ -633,12 +633,15 @@ type ClientConfig struct {
 
 // Config represents the complete configuration, including both server and client settings.
 type Config struct {
-	Pahlavi   PahlaviConfig   `toml:"pahlavi"`
-	Paqet     PaqetConfig     `toml:"paqet"`
-	CTunnel   CTunnelConfig   `toml:"ctunnel"`
-	WatTunnel WatTunnelConfig `toml:"wattunnel"`
-	EZTunnel  EZTunnelConfig  `toml:"eztunnel"`
-	UDP2Raw   UDP2RawConfig   `toml:"udp2raw"`
+	// KharejSetupPeer records the new endpoint after an authenticated Setup.
+	KharejSetupNode string          `toml:"kharej_setup_node,omitempty"`
+	KharejSetupPeer string          `toml:"kharej_setup_peer,omitempty"`
+	Pahlavi         PahlaviConfig   `toml:"pahlavi"`
+	Paqet           PaqetConfig     `toml:"paqet"`
+	CTunnel         CTunnelConfig   `toml:"ctunnel"`
+	WatTunnel       WatTunnelConfig `toml:"wattunnel"`
+	EZTunnel        EZTunnelConfig  `toml:"eztunnel"`
+	UDP2Raw         UDP2RawConfig   `toml:"udp2raw"`
 	// Server is the reverse tunnel's Iran end: it listens for the client and
 	// exposes the forwarded ports. Present only in a configuration that asks for
 	// one; the three engines are mutually exclusive.

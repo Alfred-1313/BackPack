@@ -49,14 +49,15 @@ export function setupLinkHTML(info) {
   }
   return `<div class="sl">
     <div class="sl-steps">
-      <span class="sl-side here"><b>This server</b><small>${info.kind === 'direct' ? 'direct' : 'reverse'} · ${info.pending ? 'waiting for peer' : 'built'}</small></span>
+      <span class="sl-side here"><b>This server</b><small>${info.kind === 'direct' ? 'direct' : 'reverse'} · ${info.pending && !info.setupMayMoveKharej ? 'waiting for peer' : 'built'}</small></span>
       <span class="sl-wire"><i></i></span>
       <span class="sl-side there"><b>${info.matrix ? 'New node' : kharej ? 'Kharej' : 'Iran'}</b><small>${info.update ? 'apply the update below' : 'build it with the ' + (kharej ? 'line' : 'link') + ' below'}</small></span>
     </div>
     ${kharej ? `
       <div class="sl-h"><b>On ${terminal}, as root</b><small>Backpack already installed</small></div>
       ${line(TERM, info.apply, 'the command')}
-      ${info.movePeerApply ? `<details class="ct-more" ${info.preparedMove ? 'open' : ''}><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>Move On</summary>
+      ${info.setupMayMoveKharej ? '<div class="tl-note">This Setup replaces the existing Kharej. Iran keeps the new destination while the tunnel reconnects.</div>' : ''}
+      ${info.movePeerApply ? `<details class="ct-more" ${info.preparedMove ? 'open' : ''}><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>Move On Iran</summary>
         <p>Run the transfer command on Kharej after you restore the tunnel on the new Iran server. Kharej switches the matching tunnel and rolls back if the new peer fails to answer.${info.movePeerApply.includes("IRAN_SERVER_IP ") ? " Replace IRAN_SERVER_IP with the new server's IP." : ""}</p>
         ${info.prepareMove ? `<form class="sh-host" data-routed-move>
           <label for="routedMoveHost">New Iran IPv4</label>
