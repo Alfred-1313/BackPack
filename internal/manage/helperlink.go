@@ -44,7 +44,7 @@ func backhaulShare(name string, c config.BackhaulConfig) ShareLink {
 		LocalIP: c.IranTunnel, PeerIP: c.KharejTunnel, HealthPort: uint32(c.HealthPort), Profile: c.IPXProfile,
 		Preset: c.Preset, TunnelLanes: c.Lanes, PacketQueue: c.PacketQueue, MTU: c.MTU,
 		HelperHost: c.HTTPHost, HelperPath: c.HTTPPath,
-		HelperSNI: c.TLSSNI, Edge: c.Edge,
+		HelperSNI: c.TLSSNI, Edge: c.Edge, SetupProbePort: uint32(c.SetupProbePort),
 	}
 	if c.Mux != nil {
 		link.Hosts = c.Mux.Backups
@@ -64,7 +64,7 @@ func daggerShare(name string, c config.DaggerConfig) ShareLink {
 		Host: c.IranIP, Port: linkPort(c.Port), Tok: c.License, PeerHost: c.KharejIP, IranIPv6: c.IranIPv6,
 		HelperHost: c.HTTPHost, HelperPath: c.HTTPPath, Profile: c.TUNProfile, TUNPort: uint32(c.TUNPort),
 		LocalIP: c.IranTunnelIP, PeerIP: c.KharejTunnelIP,
-		TunnelLanes: c.ConnectionPool, TunnelHeartbeat: c.HeartbeatSeconds,
+		TunnelLanes: c.ConnectionPool, TunnelHeartbeat: c.HeartbeatSeconds, SetupProbePort: uint32(c.SetupProbePort),
 		MTU: c.QuantumMTU, DaggerCipher: c.QuantumCipher, DaggerUpload: c.UploadMode, DaggerFree: c.Free,
 	}
 }
@@ -95,7 +95,7 @@ func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 			return LinkApplied{}, fmt.Errorf("the setup link has an invalid tunnel port")
 		}
 	}
-	if l.TUNPort > 65535 || l.HealthPort > 65535 || l.PortEnd < 0 || l.PortEnd > 65535 {
+	if l.TUNPort > 65535 || l.HealthPort > 65535 || l.SetupProbePort > 65535 || l.PortEnd < 0 || l.PortEnd > 65535 {
 		return LinkApplied{}, fmt.Errorf("the setup link has an invalid helper port")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
@@ -128,7 +128,7 @@ func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 	if mode, ok := strings.CutPrefix(l.Tr, "dagger-"); ok {
 		return applyDaggerPeer(ctx, l.Name, config.DaggerConfig{
 			Role: "client", Flavor: mode, Free: l.DaggerFree, IranIP: l.Host, IranIPv6: l.IranIPv6, KharejIP: l.PeerHost,
-			Port: uint16(port), License: l.Tok, HTTPHost: l.HelperHost, HTTPPath: l.HelperPath,
+			Port: uint16(port), License: l.Tok, HTTPHost: l.HelperHost, HTTPPath: l.HelperPath, SetupProbePort: uint16(l.SetupProbePort),
 			TUNProfile: l.Profile, TUNPort: uint16(l.TUNPort), IranTunnelIP: l.LocalIP, KharejTunnelIP: l.PeerIP,
 			ConnectionPool: l.TunnelLanes, HeartbeatSeconds: l.TunnelHeartbeat,
 			QuantumMTU: l.MTU, QuantumCipher: l.DaggerCipher, UploadMode: l.DaggerUpload,
@@ -139,7 +139,7 @@ func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 	c := config.BackhaulConfig{
 		Native: native, Role: "client", Mode: mode, IranHost: l.Host, KharejIP: l.PeerHost,
 		Port: uint16(port), Token: l.Tok, IranTunnel: l.LocalIP, KharejTunnel: l.PeerIP,
-		HealthPort: uint16(l.HealthPort), IPXProfile: l.Profile,
+		HealthPort: uint16(l.HealthPort), SetupProbePort: uint16(l.SetupProbePort), IPXProfile: l.Profile,
 		Preset: l.Preset, Lanes: l.TunnelLanes, PacketQueue: l.PacketQueue, MTU: l.MTU,
 		HTTPHost: l.HelperHost, HTTPPath: l.HelperPath,
 		TLSSNI: l.HelperSNI, Edge: l.Edge,

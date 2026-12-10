@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/peerprobe"
 )
 
 const (
@@ -203,6 +204,13 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 	} else {
 		cmd.Env = append(env, "DC_CHANNEL=release", "DC_VERSION="+CoreVersion,
 			"DC_SERVER_PUBLIC_IP="+c.IranIP)
+	}
+	if c.Role == "client" && c.Free && c.SetupProbePort != 0 && c.Flavor != "tun" {
+		stopProbe, err := peerprobe.Serve(c.SetupProbePort, c.License)
+		if err != nil {
+			return err
+		}
+		defer stopProbe()
 	}
 	rd, wr := io.Pipe()
 	defer rd.Close()

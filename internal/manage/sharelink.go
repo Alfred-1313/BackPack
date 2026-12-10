@@ -131,6 +131,7 @@ type ShareLink struct {
 	DaggerFree      bool   `json:"dfr,omitempty"`
 	TUNPort         uint32 `json:"tp,omitempty"`
 	HealthPort      uint32 `json:"bh,omitempty"`
+	SetupProbePort  uint32 `json:"spp,omitempty"`
 	TunnelLanes     int    `json:"bl,omitempty"`
 	PacketQueue     int    `json:"bq,omitempty"`
 	TunnelHeartbeat int    `json:"bhi,omitempty"`

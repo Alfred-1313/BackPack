@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/peerprobe"
 )
 
 const CoreVersion = "v5.0.0"
@@ -236,6 +237,10 @@ func Build(name string, c config.DaggerConfig) ([]byte, error) {
 		maps, err := parseMaps(c.Ports, bindIP)
 		if err != nil {
 			return nil, err
+		}
+		if c.Free && c.SetupProbePort != 0 && c.Flavor != "tun" {
+			endpoint := peerprobe.Endpoint(c.SetupProbePort)
+			maps = append(maps, portMap{"tcp", endpoint, endpoint})
 		}
 		entry["addr"], entry["maps"] = listen, maps
 		doc["listeners"] = []map[string]any{entry}

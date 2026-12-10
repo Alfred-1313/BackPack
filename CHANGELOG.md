@@ -9,6 +9,9 @@ All notable changes to Backpack are documented here.
   C-Tunnel, WatTunnel and EZTunnel.
   Keep the new destination if the tunnel is waiting for its peer, and report that
   state separately from a verified connection.
+- Extend Kharej Setup to external cores, including OmniTunnel, standalone GOST,
+  Matrix nodes, EasyTier, PenguTunnel, Paqet, udp2raw and Pahlavi. Verify the new
+  path with carrier-specific health data or an authenticated loopback forward.
 - Label the backup migration action **Move On Iran**.
 
 ## v2.0.40

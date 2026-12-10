@@ -24,6 +24,7 @@ import (
 	"github.com/backpack/backpack/internal/nativebackhaul"
 	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/paqetcore"
+	"github.com/backpack/backpack/internal/peerprobe"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/udp2rawcore"
@@ -271,6 +272,13 @@ func kharejSwitchConfig(raw []byte, cfg config.Config, peer string) (string, err
 			return "", err
 		}
 		table["token"] = key
+		if !cfg.Backhaul.Native && !backhaulpremium.IsTUN(cfg.Backhaul.Mode) {
+			port, err := peerprobe.NewPort()
+			if err != nil {
+				return "", err
+			}
+			table["setup_probe_port"] = port
+		}
 		if cfg.Backhaul.Mode == "tun-ipx" {
 			next := cfg.Backhaul
 			next.Token, next.KharejIP = key, peer
@@ -297,6 +305,13 @@ func kharejSwitchConfig(raw []byte, cfg config.Config, peer string) (string, err
 				return "", err
 			}
 			table["license"] = next.License
+		}
+		if next.Free && next.Flavor != "tun" {
+			port, err := peerprobe.NewPort()
+			if err != nil {
+				return "", err
+			}
+			table["setup_probe_port"] = port
 		}
 		if next.Flavor == "tun" {
 			next.KharejIP = peer
@@ -326,8 +341,20 @@ func changeHelperKharej(table map[string]any, cfg config.Config, tableName, peer
 		next := cfg.Paqet
 		next.KharejHost = peer
 		next.Key, err = ctunnelSecret()
+		if err != nil {
+			return err
+		}
+		next.Options.ProbePort, err = peerprobe.NewPort()
 		if err == nil {
 			err = paqetcore.Validate(next)
+		}
+		if err == nil {
+			options, _ := table["options"].(map[string]any)
+			if options == nil {
+				options = make(map[string]any)
+				table["options"] = options
+			}
+			options["probe_port"] = next.Options.ProbePort
 		}
 		key, keyField = next.Key, "key"
 	case "pengu":
@@ -449,8 +476,12 @@ func kharejConnected(parent context.Context, cfg config.Config, name string) boo
 		return IsActive(app.ServiceName(name)) && pahlavi.PeerConnected(parent, cfg.Pahlavi)
 	case cfg.Dagger.Present() && cfg.Dagger.Flavor == "tun":
 		return switchedRoutedPeer(parent, name, cfg.Dagger.IranTunnelIP, cfg.Dagger.KharejTunnelIP)
+	case cfg.Dagger.Free && cfg.Dagger.SetupProbePort != 0:
+		return IsActive(app.ServiceName(name)) && peerprobe.Verify(parent, cfg.Dagger.SetupProbePort, cfg.Dagger.License)
 	case cfg.Backhaul.Present() && !cfg.Backhaul.Native && backhaulpremium.IsTUN(cfg.Backhaul.Mode):
 		return switchedRoutedPeer(parent, name, cfg.Backhaul.IranTunnel, cfg.Backhaul.KharejTunnel)
+	case cfg.Backhaul.SetupProbePort != 0:
+		return IsActive(app.ServiceName(name)) && peerprobe.Verify(parent, cfg.Backhaul.SetupProbePort, cfg.Backhaul.Token)
 	case cfg.Matrix.Present():
 		if !IsActive(app.ServiceName(name)) {
 			return false
@@ -461,6 +492,8 @@ func kharejConnected(parent context.Context, cfg config.Config, name string) boo
 			}
 		}
 		return false
+	case cfg.Paqet.Present():
+		return IsActive(app.ServiceName(name)) && peerprobe.Verify(parent, cfg.Paqet.Options.ProbePort, cfg.Paqet.Key)
 	case cfg.Pengu.Present():
 		reading, err := pengutunnel.ReadHealth(parent, cfg.Pengu.HealthPort, cfg.Pengu.Mode)
 		return err == nil && IsActive(app.ServiceName(name)) && reading.Connected()

@@ -14,20 +14,26 @@ func TestDaggerFreeBuildUsesAnIndependentTunnelKey(t *testing.T) {
 	}
 	cfg := config.DaggerConfig{
 		Role: "server", Flavor: "xhttp", Free: true, IranIP: "192.0.2.3", Port: 28755,
-		HTTPPath: "/exchange", License: key,
+		HTTPPath: "/exchange", License: key, SetupProbePort: 54594, Ports: "45001=443",
 	}
 	body, err := Build("test-dagger-free", cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var doc struct {
-		PSK   string `json:"psk"`
-		Tuner struct {
+		Listeners []struct{ Maps []portMap }
+		PSK       string `json:"psk"`
+		Tuner     struct {
 			Mode string `json:"mode"`
 		} `json:"tuner"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil || doc.PSK != key || doc.Tuner.Mode != "off" {
 		t.Fatal("Free configuration lost its shared key or started host tuning")
+	}
+	if len(doc.Listeners) != 1 || len(doc.Listeners[0].Maps) != 2 ||
+		doc.Listeners[0].Maps[0].Bind != "0.0.0.0:45001" ||
+		doc.Listeners[0].Maps[1] != (portMap{"tcp", "127.0.0.1:54594", "127.0.0.1:54594"}) {
+		t.Fatal("Setup's loopback health forward replaced or exposed a user forward")
 	}
 }
 

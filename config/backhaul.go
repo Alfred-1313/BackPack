@@ -22,6 +22,8 @@ type BackhaulConfig struct {
 	IranTunnel string `toml:"iran_tunnel,omitempty"`
 	// KharejTunnel is the IPv4/CIDR address inside the tunnel on Kharej.
 	KharejTunnel string `toml:"kharej_tunnel,omitempty"`
+	// SetupProbePort is the private TCP health forward for a replaced Premium peer.
+	SetupProbePort uint16 `toml:"setup_probe_port,omitempty"`
 	// HealthPort is the Backhaul TUN health-check port shared by the endpoints.
 	HealthPort uint16 `toml:"health_port,omitempty"`
 	// IPXProfile selects the IPX outer protocol.

@@ -173,3 +173,34 @@ func TestKharejMatrixSetupSelectsOneNode(t *testing.T) {
 		t.Fatal("Setup must refuse a request to replace a node that is absent")
 	}
 }
+
+func TestKharejSetupCarriesTheStreamHealthPort(t *testing.T) {
+	for _, raw := range []string{
+		"[dagger]\nrole='server'\nflavor='tcp'\nfree=true\niran_ip='192.0.2.1'\nport=45001\nlicense='previous key'\nports='443=8443'\n",
+		"[backhaul]\nrole='server'\nmode='tcp'\niran_host='192.0.2.1'\nport=45001\ntoken='previous key'\nports=['443=8443']\n",
+	} {
+		var old, next config.Config
+		if _, err := toml.Decode(raw, &old); err != nil {
+			t.Fatal(err)
+		}
+		updated, err := kharejSwitchConfig([]byte(raw), old, "192.0.2.3")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := toml.Decode(updated, &next); err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := shareLinkOf("kharej-test", "192.0.2.1", next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		link, err := DecodeShareLink(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if link.SetupProbePort == 0 || link.HealthPort != 0 || link.Tok == "previous key" ||
+			link.Port != "45001" || next.KharejSetupPeer != "192.0.2.3" {
+			t.Fatal("the compact Setup link must preserve the separate private probe port and new key")
+		}
+	}
+}

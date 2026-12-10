@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/peerprobe"
 )
 
 const Version = "v2.0.3"
@@ -273,6 +274,13 @@ func Run(ctx context.Context, name string, c config.BackhaulConfig) error {
 	_, writeErr := file.Write(body)
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return err
+	}
+	if c.Role == "client" && !IsTUN(c.Mode) && c.SetupProbePort != 0 {
+		stopProbe, err := peerprobe.Serve(c.SetupProbePort, c.Token)
+		if err != nil {
+			return err
+		}
+		defer stopProbe()
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

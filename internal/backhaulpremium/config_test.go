@@ -75,9 +75,18 @@ func TestBackhaulRendersTheNativeListenerAndDialer(t *testing.T) {
 
 func TestBackhaulAcceptsThePrivateConnectionTestForward(t *testing.T) {
 	c := config.BackhaulConfig{Role: "server", Mode: "xtcpmux", IranHost: "192.0.2.1", Port: 8443,
-		Token: "test-token", Ports: []string{"127.0.0.1:22345=127.0.0.1:22346"}}
-	if _, err := Build("test", c, ""); err != nil {
+		Token: "test-token", Ports: []string{"127.0.0.1:22345=127.0.0.1:22346"}, SetupProbePort: 54594}
+	rendered, err := Build("test", c, "")
+	if err != nil {
 		t.Fatal(err)
+	}
+	var doc struct{ Ports struct{ Mapping []string } }
+	if _, err := toml.Decode(string(rendered), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Ports.Mapping) != 2 || doc.Ports.Mapping[0] != c.Ports[0] ||
+		doc.Ports.Mapping[1] != "127.0.0.1:54594=127.0.0.1:54594" {
+		t.Fatal("the health probe must stay private and leave the existing forward in place")
 	}
 	c.Role = "client"
 	if _, err := Build("test", c, ""); err == nil {

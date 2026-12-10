@@ -18,6 +18,8 @@ type DaggerConfig struct {
 	Port uint16 `toml:"port"`
 	// License holds the issued PSK on licensed builds or the shared key on Free.
 	License string `toml:"license"`
+	// SetupProbePort is the private TCP health forward for a replaced Free peer.
+	SetupProbePort uint16 `toml:"setup_probe_port,omitempty"`
 	// ConnectionPool applies to the dialing side of stream transports.
 	ConnectionPool int `toml:"connection_pool,omitempty"`
 	// HeartbeatSeconds applies to both ends of a TUN tunnel.
