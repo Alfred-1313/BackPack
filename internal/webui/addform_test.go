@@ -92,6 +92,7 @@ func jsonTags(prefix string, v any) map[string]string {
 var chosenInJS = map[string]bool{
 	"role": true, "transport": true, "side": true, "carrier": true,
 	"preset": true, "name": true, "setupFamily": true,
+	"acceptUdp": true, "tune.acceptUDP": true,
 }
 
 // These controls are created by the view and written directly to its payload.

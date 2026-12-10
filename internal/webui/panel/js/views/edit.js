@@ -151,6 +151,7 @@ function bindHelperEditor(root, settings, name, tunnel, close) {
     healthPort: fields.get('health_port')?.input,
     syncPort: fields.get('sync_port')?.input,
     iranPort: fields.get('iran_port')?.input,
+    acceptUDP: fields.get('accept_udp')?.input,
   }, () => ({
     transport: tunnel?.transport || settings.transport,
     direction: tunnel?.direction,
@@ -229,7 +230,7 @@ function editFieldCheck(root, name, fields, options) {
   const check = tunnelFieldCheck(root, readFields);
   for (const event of ['input', 'change']) {
     root.addEventListener(event, ev => {
-      if (Object.values(fields).includes(ev.target) || ['transport','carrier','tune.acceptUDP','acceptUDP','accept_udp','mode'].includes(ev.target.name)) {
+      if (Object.values(fields).includes(ev.target) || ['transport','carrier','tune.acceptUDP','acceptUdp','mode'].includes(ev.target.name)) {
         check.schedule();
       }
     });
@@ -373,7 +374,7 @@ function shapeForTransport(root, settings, tunnel) {
   // Which half of the tunnel this is decides the rest.
   show(byName('serverAddr'), !server);
   show(byName('ports'), server);
-  show(byName('tune.acceptUDP'), server && t !== 'gost');
+  show(byName('tune.acceptUDP'), server && !['udp', 'udp-padder', 'naive', 'xhttp', 'reality', 'gost', 'anytls'].includes(t));
   show('.sel[data-name="__family"], .sel[data-name="transport"]', t !== 'gost');
   show(byName('tune.channelSize'), server);
   show(byName('tune.connectionPool'), !server);
@@ -466,11 +467,14 @@ async function wireControls(root, given) {
     input.checked = sw.classList.contains('on');
     sw.after(input);
     sw.setAttribute('role', 'switch');
+    const label = sw.closest('.tg')?.querySelector('b')?.textContent;
+    if (label) sw.setAttribute('aria-label', label);
     sw.tabIndex = 0;
     const flip = () => {
       sw.classList.toggle('on');
       input.checked = sw.classList.contains('on');
       sw.setAttribute('aria-checked', String(input.checked));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
     };
     sw.addEventListener('click', flip);
     sw.addEventListener('keydown', ev => {
@@ -634,7 +638,7 @@ function pckMarkup(set) {
     `<div class="hint">PCK has no TUN device, so it can't become a routing carrier — add a new tunnel on both servers.</div></div>` +
     ((set.pckNotes || []).length ? `<div class="hint pcknote">${esc(set.pckNotes.join(' · '))}</div>` : '') +
     (ports ? field('ports', 'Forwarded ports', 'Comma separated. PCK carries ports only, so at least one is needed.') +
-      sw('acceptUdp', 'Also forward UDP', 'Off: TCP only. On: TCP and UDP.') : '') +
+      sw('acceptUdp', 'Carry UDP as well as TCP', 'Off: TCP only. On: TCP and UDP.') : '') +
     `<div class="f"><label>Performance preset</label><div class="sel" data-name="preset">Turbo<span class="sp"></span>${chev}</div>` +
     `<div class="tdesc" id="pckEffective">${set.pckEffective ? 'Runs with ' + esc(set.pckEffective) : ''}</div></div>` +
     `<div class="drawer"><button class="dhh" data-fn="dr" data-args="this">PCK fine-tune<span class="note">optional</span>` +
@@ -666,7 +670,8 @@ function directMarkup(set) {
       `the same on both servers.</div>`
       : `<div class="hint">Both ends must match — change the other server too.</div>`) + `</div>` +
     (ports ? field('ports', 'Forwarded ports', 'Comma separated. Blank leaves a plain routed tunnel.') +
-      sw('acceptUdp', 'Carry UDP as well as TCP', 'Off: TCP only. On: forward both TCP and UDP for each listed port.') : '') +
+      (set.carrier === 'waterwall-packet' ? '' :
+        sw('acceptUdp', 'Carry UDP as well as TCP', 'Off: TCP only. On: forward both TCP and UDP for each listed port.')) : '') +
     `<div class="f"><label>Performance preset</label><div class="sel" data-name="preset">Turbo` +
     `<span class="sp"></span><svg class="x" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div></div>` +
     `<div class="two">${kernelGRE
@@ -816,6 +821,7 @@ export async function editView(ctx) {
         syncControls(root);
         paintDescriptions(root, wireControls.opts);
         root.addEventListener('change', ev => {
+          if (ev.target.name === 'transport') shapeForTransport(root, { ...settings, transport: ev.target.value }, t);
           if (ev.target.name === 'transport' || ev.target.name === 'preset') paintDescriptions(root, wireControls.opts);
         });
       }
@@ -866,7 +872,7 @@ export async function editView(ctx) {
           : root.querySelector('[name="transport"]')?.value || settings.transport,
         direction: direct ? 'direct' : 'reverse',
         localForward: direct ? settings.holdsPorts : tunnelIsIranEnd(t, settings),
-        udp: root.querySelector('input[name="tune.acceptUDP"], input[name="acceptUdp"]')?.checked,
+        udp: root.querySelector('input[name="tune.acceptUDP"]:not([data-off]), input[name="acceptUdp"]')?.checked,
       }));
       save?.addEventListener('click', async () => {
         const payload = direct ? { name, direct: readDirect(root) } : { ...read(root), name };

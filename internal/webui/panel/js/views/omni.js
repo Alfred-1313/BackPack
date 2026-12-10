@@ -14,6 +14,9 @@ const actions = [
 ];
 const labels = {transport:'Transport',name:'Tunnel name',local:'Iran IPv4',peer:'Kharej IPv4',token:'Setup token',
   protocol:'Protocol',mapping:'Public port or public:target',port:'Public port',host:'Target host on Kharej',target:'Target port'};
+const forwardProtocols = [
+  {label:'TCP',value:'tcp'}, {label:'UDP',value:'udp'}, {label:'TCP and UDP',value:'both'},
+];
 
 export function omniView(ctx) {
   return openScreen('omni', { bind: async root => {
@@ -29,7 +32,7 @@ export function omniView(ctx) {
       fields.replaceChildren(); result.textContent = ''; copy.hidden = true; token = ''; submit.textContent = title;
       for (const key of keys) {
         const label = document.createElement('label'); label.textContent = labels[key];
-        const opts = key === 'transport' ? transports : key === 'protocol' ? [{label:'TCP',value:'tcp'},{label:'UDP',value:'udp'}] : null;
+        const opts = key === 'transport' ? transports : key === 'protocol' ? forwardProtocols : null;
         const input = document.createElement(opts ? 'select' : key === 'token' ? 'textarea' : 'input');
         if (opts) for (const o of opts) input.add(new Option(o.label,o.value));
         input.name = key; input.required = true; input.autocomplete = 'off';

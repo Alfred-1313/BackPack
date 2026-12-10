@@ -117,7 +117,7 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 			number("port_end", "Last Spray UDP port", tune, int(wattunnelcore.PortEnd(c)), int(c.Port), min(65535, int(c.Port)+127), true)
 		}
 		add("ports", "Forwarded ports", ports, "ports", strings.Join(c.Ports, ", "), true, 0, 0)
-		add("accept_udp", "Forward UDP as well as TCP", ports, "checkbox", c.AcceptUDP, true, 0, 0)
+		add("accept_udp", "Carry UDP as well as TCP", ports, "checkbox", c.AcceptUDP, true, 0, 0)
 		return "wattunnel", s
 	case cfg.EZTunnel.Present():
 		c := cfg.EZTunnel
@@ -127,7 +127,7 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 			number("lanes", "TCP lanes per connection (0 uses the default)", tune, c.Lanes, 0, 16, true)
 		}
 		add("ports", "Forwarded ports", ports, "ports", strings.Join(c.Ports, ", "), true, 0, 0)
-		add("accept_udp", "Forward UDP as well as TCP", ports, "checkbox", c.AcceptUDP, true, 0, 0)
+		add("accept_udp", "Carry UDP as well as TCP", ports, "checkbox", c.AcceptUDP, true, 0, 0)
 		ez := c.Settings
 		if slices.Contains([]string{"kcp", "fec-udp", "game", "packet", "fec-raw", "fec-raw-gaming"}, c.Method) {
 			number("settings.mtu", "Packet MTU (0 uses the core default)", tune, ez.MTU, 0, 9000, true)
@@ -189,7 +189,7 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 		c := cfg.Matrix
 		s.Family, s.Transport = "Matrix", "Tinc"
 		forwards(strings.Join(c.Ports, ", "))
-		add("accept_udp", "Forward UDP as well as TCP", ports, "checkbox", c.AcceptUDP, false, 0, 0)
+		add("accept_udp", "Carry UDP as well as TCP", ports, "checkbox", c.AcceptUDP, false, 0, 0)
 		number("mtu", "MTU (bytes)", tune, c.MTU, 0, 1500, false)
 		number("txqueuelen", "Transmit queue length", tune, c.TxQueueLen, 0, 65536, false)
 		return "matrix", s
@@ -292,7 +292,7 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 				input("key_file", "TLS private key path", carrier, c.KeyFile, false)
 			}
 			if c.Role == "server" && c.Mode == "tcp" {
-				add("accept_udp", "Carry UDP over TCP", ports, "checkbox", c.AcceptUDP, false, 0, 0)
+				add("accept_udp", "Carry UDP as well as TCP", ports, "checkbox", c.AcceptUDP, false, 0, 0)
 			}
 		}
 		if strings.HasPrefix(c.Mode, "dagger-") {
