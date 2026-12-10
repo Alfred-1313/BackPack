@@ -14,12 +14,19 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/ctunnelcore"
+	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/enginectl"
 	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
+	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/nativebackhaul"
+	"github.com/backpack/backpack/internal/pahlavi"
+	"github.com/backpack/backpack/internal/paqetcore"
+	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/tunnel/l3"
+	"github.com/backpack/backpack/internal/udp2rawcore"
 	"github.com/backpack/backpack/internal/wattunnelcore"
 )
 
@@ -27,23 +34,32 @@ const kharejPeerDriver = "backpack-kharej"
 
 func kharejSwitchTable(cfg config.Config) string {
 	switch {
-	case cfg.L3.Mode == "dial":
+	case cfg.L3.Mode == "dial" || cfg.L3.Carrier == l3.CarrierEasyTier && cfg.L3.EasyTierReverse && cfg.L3.Mode == "listen":
 		switch cfg.L3.Carrier {
-		case l3.CarrierGRE, l3.CarrierIP6GRE, l3.CarrierGRETAP:
-			if cfg.L3.GREKey != 0 {
-				return "l3"
-			}
-		case l3.CarrierL2TPv3, l3.CarrierWaterWall:
+		case l3.CarrierGRE, l3.CarrierIP6GRE, l3.CarrierGRETAP, l3.CarrierL2TPv3, l3.CarrierWaterWall:
 			return "l3"
-		case "pck", "xdi", "sni":
+		case "pck", "xdi", "sni", l3.CarrierEasyTier:
 			if cfg.L3.Token != "" {
 				return "l3"
 			}
 		}
 	case cfg.Server.BindAddr != "" && cfg.Server.Token != "":
 		return "server"
-	case cfg.Backhaul.Native && cfg.Backhaul.Role == "server" && nativebackhaul.Validate(cfg.Backhaul) == nil:
-		return "backhaul"
+	case cfg.Backhaul.Role == "server":
+		if cfg.Backhaul.Native && nativebackhaul.Validate(cfg.Backhaul) == nil ||
+			!cfg.Backhaul.Native && backhaulpremium.Validate(cfg.Backhaul) == nil {
+			return "backhaul"
+		}
+	case cfg.Pahlavi.Role == "server" && pahlavi.Validate(cfg.Pahlavi) == nil:
+		return "pahlavi"
+	case cfg.Paqet.Side == "iran" && paqetcore.Validate(cfg.Paqet) == nil:
+		return "paqet"
+	case cfg.Dagger.Role == "server" && (cfg.Dagger.Free || cfg.Dagger.Flavor == "tun"):
+		return "dagger"
+	case cfg.Pengu.Side == "iran" && pengutunnel.Validate(cfg.Pengu) == nil:
+		return "pengu"
+	case cfg.UDP2Raw.Side == "iran" && udp2rawcore.Validate(cfg.UDP2Raw) == nil:
+		return "udp2raw"
 	case cfg.CTunnel.Side == "iran" && ctunnelcore.Validate(cfg.CTunnel) == nil:
 		return "ctunnel"
 	case cfg.WatTunnel.Side == "iran" && wattunnelcore.Validate(cfg.WatTunnel) == nil:
@@ -77,8 +93,32 @@ func PrepareKharejSetup(ctx context.Context, name, requestedHost string) (SetupL
 	dialHost := host
 	switch {
 	case table == "backhaul":
+		kind, host = backhaulShare(name, cfg.Backhaul).Kind, cfg.Backhaul.IranHost
+		dialHost = orDefault(dialHost, host)
+	case table == "pahlavi":
+		kind, host = "reverse", cfg.Pahlavi.IranHost
+	case table == "paqet":
+		host = cfg.Paqet.IranHost
+	case table == "dagger":
+		kind, host = daggerShare(name, cfg.Dagger).Kind, cfg.Dagger.IranIP
+		if cfg.Dagger.Flavor == "dc6" {
+			host = cfg.Dagger.IranIPv6
+		}
+	case table == "pengu":
+		kind, host = cfg.Pengu.Direction, cfg.Pengu.IranHost
+		if _, err := netip.ParseAddr(host); err != nil {
+			host, err = setupPublicAddress(cfg.Pengu.Family)
+			if err != nil {
+				return SetupLinkInfo{}, err
+			}
+		}
+	case table == "udp2raw":
+		host = cfg.UDP2Raw.IranHost
+	case table == "l3" && cfg.L3.Carrier == l3.CarrierEasyTier && cfg.L3.EasyTierReverse:
 		kind = "reverse"
-		dialHost = orDefault(host, cfg.Backhaul.IranHost)
+		if host == "" && strings.HasPrefix(cfg.L3.Addr, "[::]") {
+			host, err = setupPublicAddress("ipv6")
+		}
 	case table == "ctunnel":
 		kind, host = cfg.CTunnel.Direction, cfg.CTunnel.IranHost
 	case table == "wattunnel":
@@ -116,6 +156,9 @@ func PrepareKharejSetup(ctx context.Context, name, requestedHost string) (SetupL
 		if sameGREEndpoint(host, peer) {
 			return peerJoinResult{}, errors.New("run this command on Kharej")
 		}
+		if _, err := netip.ParseAddr(peer); err != nil || (net.ParseIP(peer).To4() != nil) != (ip.Unmap().Is4()) {
+			return peerJoinResult{}, errors.New("run Setup from a Kharej address in the same IP family")
+		}
 		updated, err := kharejSwitchConfig(raw, cfg, peer)
 		if err != nil {
 			return peerJoinResult{}, err
@@ -124,7 +167,7 @@ func PrepareKharejSetup(ctx context.Context, name, requestedHost string) (SetupL
 		if _, err := toml.Decode(updated, &next); err != nil {
 			return peerJoinResult{}, err
 		}
-		if table == "backhaul" {
+		if table == "backhaul" && next.Backhaul.Mode != "tun-ipx" {
 			next.Backhaul.IranHost = dialHost
 		}
 		setup, err := shareLinkOf(name, dialHost, next)
@@ -147,6 +190,7 @@ func PrepareKharejSetup(ctx context.Context, name, requestedHost string) (SetupL
 	}
 	stage.Link = FindSetupLink(stage.Apply)
 	stage.GRE, stage.Host, stage.SetupMayMoveKharej = portless, host, true
+	stage.Pengu = cfg.Pengu.Present()
 	if cfg.L3.Carrier == l3.CarrierL2TPv3 {
 		stage.Install = app.SourceInstallVortexL2Command(stage.Link)
 	}
@@ -174,6 +218,10 @@ func kharejSwitchConfig(raw []byte, cfg config.Config, peer string) (string, err
 				return "", errors.New("the new Kharej must use the tunnel's IP family")
 			}
 			table["addr"] = peer
+			if l3.KernelCarrier(cfg.L3.Carrier) && cfg.L3.Carrier != l3.CarrierL2TPv3 && cfg.L3.GREKey == 0 {
+				// Upgrade unkeyed imports as part of their first replacement.
+				table["gre_key"] = freeGREKey()
+			}
 		} else {
 			oldHost, port, err := net.SplitHostPort(cfg.L3.Addr)
 			if err != nil || !validPort(port) {
@@ -182,7 +230,16 @@ func kharejSwitchConfig(raw []byte, cfg config.Config, peer string) (string, err
 			if oldIP := net.ParseIP(oldHost); oldIP != nil && (oldIP.To4() != nil) != address.Unmap().Is4() {
 				return "", errors.New("the new Kharej must use the tunnel's IP family")
 			}
-			table["addr"] = net.JoinHostPort(peer, port)
+			if cfg.L3.Carrier != l3.CarrierEasyTier || !cfg.L3.EasyTierReverse {
+				table["addr"] = net.JoinHostPort(peer, port)
+			}
+			if cfg.L3.Carrier == l3.CarrierEasyTier {
+				key, err := ctunnelSecret()
+				if err != nil {
+					return "", err
+				}
+				table["token"] = key
+			}
 		}
 	} else if tableName == "server" {
 		// A reverse client can reconnect with its old credential indefinitely.
@@ -214,6 +271,37 @@ func kharejSwitchConfig(raw []byte, cfg config.Config, peer string) (string, err
 			return "", err
 		}
 		table["token"] = key
+		if cfg.Backhaul.Mode == "tun-ipx" {
+			next := cfg.Backhaul
+			next.Token, next.KharejIP = key, peer
+			if err := backhaulpremium.Validate(next); err != nil {
+				return "", err
+			}
+			table["kharej_ip"] = peer
+		}
+	} else if tableName == "pahlavi" {
+		if !address.Unmap().Is4() {
+			return "", errors.New("Pahlavi requires a Kharej IPv4 address")
+		}
+		key, err := ctunnelSecret()
+		if err != nil {
+			return "", err
+		}
+		table["token"], table["kharej_host"] = key, peer
+	} else if tableName == "dagger" {
+		next := cfg.Dagger
+		if next.Free {
+			var err error
+			next.License, err = daggerconnect.NewFreeKey()
+			if err != nil {
+				return "", err
+			}
+			table["license"] = next.License
+		}
+		if next.Flavor == "tun" {
+			next.KharejIP = peer
+			table["kharej_ip"] = peer
+		}
 	} else if err := changeHelperKharej(table, cfg, tableName, peer); err != nil {
 		return "", err
 	}
@@ -231,8 +319,33 @@ func kharejSwitchConfig(raw []byte, cfg config.Config, peer string) (string, err
 
 func changeHelperKharej(table map[string]any, cfg config.Config, tableName, peer string) error {
 	var key string
+	keyField := "token"
 	var err error
 	switch tableName {
+	case "paqet":
+		next := cfg.Paqet
+		next.KharejHost = peer
+		next.Key, err = ctunnelSecret()
+		if err == nil {
+			err = paqetcore.Validate(next)
+		}
+		key, keyField = next.Key, "key"
+	case "pengu":
+		next := cfg.Pengu
+		next.KharejHost = peer
+		next.Key, err = backhaulToken()
+		if err == nil {
+			err = pengutunnel.Validate(next)
+		}
+		key, keyField = next.Key, "key"
+	case "udp2raw":
+		next := cfg.UDP2Raw
+		next.KharejHost = peer
+		next.Token, err = ctunnelSecret()
+		if err == nil {
+			err = udp2rawcore.Validate(next)
+		}
+		key = next.Token
 	case "ctunnel":
 		next := cfg.CTunnel
 		next.KharejHost = peer
@@ -263,7 +376,7 @@ func changeHelperKharej(table map[string]any, cfg config.Config, tableName, peer
 	if err != nil {
 		return err
 	}
-	table["kharej_host"], table["token"] = peer, key
+	table["kharej_host"], table[keyField] = peer, key
 	return nil
 }
 
@@ -272,6 +385,10 @@ func switchKharej(ctx context.Context, name string, raw []byte, updated string, 
 	apply := func() error {
 		rebuildMu.Lock()
 		defer rebuildMu.Unlock()
+		if next.Matrix.Present() {
+			matrixMu.Lock()
+			defer matrixMu.Unlock()
+		}
 		body, err := os.ReadFile(app.ConfigPath(name))
 		if err != nil || !bytes.Equal(body, raw) {
 			return errors.New("the tunnel changed. Reopen Setup link in the Iran panel")
@@ -299,20 +416,26 @@ func switchKharej(ctx context.Context, name string, raw []byte, updated string, 
 	if err := apply(); err != nil {
 		return peerJoinResult{}, err
 	}
+	return waitForKharej(ctx, name, func(probe context.Context) bool {
+		return kharejConnected(probe, next, name)
+	}), nil
+}
+
+func waitForKharej(ctx context.Context, name string, connected func(context.Context) bool) peerJoinResult {
 	verifyCtx, stop := context.WithTimeout(ctx, 22*time.Second)
 	defer stop()
 	tick := time.NewTicker(300 * time.Millisecond)
 	defer tick.Stop()
 	for verifyCtx.Err() == nil {
-		if kharejConnected(verifyCtx, next, name) {
-			return peerJoinResult{Name: name, Mode: "connected"}, nil
+		if connected(verifyCtx) {
+			return peerJoinResult{Name: name, Mode: "connected"}
 		}
 		select {
 		case <-verifyCtx.Done():
 		case <-tick.C:
 		}
 	}
-	return peerJoinResult{Name: name, Mode: "waiting"}, nil
+	return peerJoinResult{Name: name, Mode: "waiting"}
 }
 
 // KharejSetupConnected checks the new peer without trusting a previous snapshot.
@@ -322,6 +445,27 @@ func KharejSetupConnected(cfg config.Config, name string) bool {
 
 func kharejConnected(parent context.Context, cfg config.Config, name string) bool {
 	switch {
+	case cfg.Pahlavi.Present():
+		return IsActive(app.ServiceName(name)) && pahlavi.PeerConnected(parent, cfg.Pahlavi)
+	case cfg.Dagger.Present() && cfg.Dagger.Flavor == "tun":
+		return switchedRoutedPeer(parent, name, cfg.Dagger.IranTunnelIP, cfg.Dagger.KharejTunnelIP)
+	case cfg.Backhaul.Present() && !cfg.Backhaul.Native && backhaulpremium.IsTUN(cfg.Backhaul.Mode):
+		return switchedRoutedPeer(parent, name, cfg.Backhaul.IranTunnel, cfg.Backhaul.KharejTunnel)
+	case cfg.Matrix.Present():
+		if !IsActive(app.ServiceName(name)) {
+			return false
+		}
+		for _, peer := range cfg.Matrix.Peers {
+			if peer.Name == cfg.KharejSetupNode && peer.Address == cfg.KharejSetupPeer && matrix.Online(name, peer.Name) {
+				return true
+			}
+		}
+		return false
+	case cfg.Pengu.Present():
+		reading, err := pengutunnel.ReadHealth(parent, cfg.Pengu.HealthPort, cfg.Pengu.Mode)
+		return err == nil && IsActive(app.ServiceName(name)) && reading.Connected()
+	case cfg.L3.Carrier == l3.CarrierEasyTier:
+		return switchedRoutedPeer(parent, name, cfg.L3.LocalIP, cfg.L3.PeerIP)
 	case cfg.CTunnel.Present():
 		return IsActive(app.ServiceName(name)) && ctunnelcore.Connected(name)
 	case cfg.WatTunnel.Present():
@@ -339,6 +483,10 @@ func kharejConnected(parent context.Context, cfg config.Config, name string) boo
 func verifiedKharej(status enginectl.Status, next config.Config, peer string) bool {
 	if !status.Connected {
 		return false
+	}
+	if next.UDP2Raw.Present() {
+		return status.Role == "iran" && status.Transport == udp2rawcore.Prefix+next.UDP2Raw.Method &&
+			sameGREEndpoint(status.Peer, peer)
 	}
 	if next.Server.BindAddr != "" {
 		// On managed helpers the socket only sees loopback. A fresh service
@@ -367,19 +515,56 @@ func applyKharejPeer(result peerJoinResult, options LinkApplyOptions) (LinkAppli
 	if options != (LinkApplyOptions{}) {
 		return LinkApplied{}, errors.New("run the Setup command on Kharej as shown")
 	}
-	setup, err := DecodeShareLink(result.Token)
-	if err != nil || setup.From != "iran" {
-		return LinkApplied{}, errors.New("Iran returned invalid Kharej tunnel settings")
-	}
-	confirm, err := decodePeerJoin(result.Confirmation)
-	host, _, addrErr := net.SplitHostPort(confirm.Addr)
-	if err != nil || addrErr != nil || confirm.Matrix || !sameGREEndpoint(host, result.setupHost) {
-		return LinkApplied{}, errors.New("Iran returned an invalid Kharej confirmation")
+	if err := validateKharejConfirmation(result.Confirmation, result.setupHost); err != nil {
+		return LinkApplied{}, err
 	}
 	var done LinkApplied
+	var expected string
+	var err error
+	if strings.HasPrefix(result.Token, routedLinkScheme) {
+		done, expected, err = applyRoutedKharej(result.Token, result.setupHost)
+	} else {
+		done, expected, err = stageKharejTunnel(result.Token, result.setupHost)
+	}
+	if err != nil {
+		return done, err
+	}
+	return confirmKharej(done, result.Confirmation, expected)
+}
+
+func validateKharejConfirmation(raw, iran string) error {
+	confirm, err := decodePeerJoin(raw)
+	host, _, splitErr := net.SplitHostPort(confirm.Addr)
+	if err != nil || splitErr != nil || confirm.Matrix || !sameGREEndpoint(host, iran) {
+		return errors.New("Iran returned an invalid Kharej confirmation")
+	}
+	return nil
+}
+
+func confirmKharej(done LinkApplied, raw, expected string) (LinkApplied, error) {
+	if !done.Active {
+		return done, fmt.Errorf("the new Kharej service did not start. Check journalctl -u %s", done.Service)
+	}
+	finish, err := fetchPeerJoin(raw)
+	if err != nil {
+		return done, fmt.Errorf("the Kharej service started, but Iran did not confirm Setup: %w", err)
+	}
+	if finish.Name != expected || finish.Mode != "connected" && finish.Mode != "waiting" {
+		return done, errors.New("Iran returned an invalid Setup result")
+	}
+	done.MovedKharej, done.WaitingKharej = true, finish.Mode == "waiting"
+	return done, nil
+}
+
+func stageKharejTunnel(raw, host string) (LinkApplied, string, error) {
+	var done LinkApplied
+	setup, err := DecodeShareLink(raw)
+	if err != nil || setup.From != "iran" {
+		return done, "", errors.New("Iran returned invalid Kharej tunnel settings")
+	}
 	if l3.PortlessLinkCarrier(setup.Tr) {
-		if !sameGREEndpoint(setup.Host, result.setupHost) {
-			return done, errors.New("the tunnel and confirmation name different Iran addresses")
+		if !sameGREEndpoint(setup.Host, host) {
+			return done, "", errors.New("the tunnel and confirmation name different Iran addresses")
 		}
 		if setup.Tr == l3.CarrierWaterWall {
 			done, err = applyWaterWallPeer(MirrorForPeer(setup).ToNewDirectTunnel())
@@ -387,22 +572,8 @@ func applyKharejPeer(result peerJoinResult, options LinkApplyOptions) (LinkAppli
 			done, err = applyGREPeer(MirrorForPeer(setup).ToNewDirectTunnel(), false, false, true)
 		}
 	} else {
-		done, err = ApplySetupLink(result.Token, options)
+		done, err = ApplySetupLink(raw, LinkApplyOptions{})
 	}
-	if err != nil {
-		return done, err
-	}
-	if !done.Active {
-		return done, fmt.Errorf("the new Kharej service did not start. Check journalctl -u %s", done.Service)
-	}
-	finish, err := fetchPeerJoin(result.Confirmation)
-	if err != nil {
-		return done, fmt.Errorf("the Kharej service started, but Iran did not confirm Setup: %w", err)
-	}
-	if finish.Name != setup.Name || finish.Mode != "connected" && finish.Mode != "waiting" {
-		return done, errors.New("Iran returned an invalid Setup result")
-	}
-	done.MovedKharej, done.WaitingKharej = true, finish.Mode == "waiting"
 	done.Peer = setup.Host
-	return done, nil
+	return done, setup.Name, err
 }

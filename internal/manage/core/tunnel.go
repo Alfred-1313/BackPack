@@ -13,6 +13,7 @@ import (
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/metrics"
+	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/quota"
 	"github.com/backpack/backpack/internal/tunnel/l3"
@@ -319,6 +320,11 @@ func Delete(name string) error {
 		}
 	}
 	if cfgErr == nil {
+		if cfg.Pahlavi.Role == "server" && cfg.Pahlavi.KharejHost != "" {
+			if err := pahlavi.CleanupPeerFirewall(name); err != nil {
+				return err
+			}
+		}
 		if err := daggerconnect.CleanupTUN(name, cfg.Dagger); err != nil {
 			return err
 		}

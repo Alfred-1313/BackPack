@@ -353,6 +353,7 @@ export const matrixStatus = name => get('/api/matrix?name=' + encodeURIComponent
 export const matrixSuggestSubnet = previous => get('/api/matrix?suggest=subnet&previous=' + encodeURIComponent(previous));
 export const matrixCreate = form => post('/api/matrix', { action: 'create', form });
 export const matrixInvite = name => post('/api/matrix', { action: 'invite', name });
+export const matrixSetup = (name, node) => post('/api/matrix', { action: 'setup', name, node });
 export const matrixEdit = edit => post('/api/matrix', { action: 'edit', edit });
 
 /* ---- A tunnel's traffic limit: bytes in all, 0 for none ------------------ */

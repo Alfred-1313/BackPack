@@ -189,6 +189,11 @@ func Run(ctx context.Context, name string, c config.PahlaviConfig) error {
 	if err := EnsureRuntime(ctx); err != nil {
 		return err
 	}
+	release, err := RestrictPeer(ctx, name, c)
+	if err != nil {
+		return err
+	}
+	defer release()
 	cmd := exec.CommandContext(ctx, "python3", "-u", filepath.Join(dir, "Pahlavi.py"))
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = append(os.Environ(), fmt.Sprintf("PAHLAVI_POOL=%d", c.Pool), "PYTHONDONTWRITEBYTECODE=1")

@@ -45,6 +45,7 @@ type MatrixStatus struct {
 	Peers                       []MatrixPeerStatus
 	Ports                       []string
 	AcceptUDP                   bool
+	CanMoveKharej               bool
 }
 
 type MatrixEdit struct {
@@ -289,7 +290,9 @@ func ReadMatrixStatus(name string) (MatrixStatus, error) {
 		role = matrix.Main
 	}
 	out := MatrixStatus{Role: role, Subnet: c.Subnet, IP: c.Local.IP, Direction: c.Direction, Ports: c.Ports,
-		AcceptUDP: c.AcceptUDP, Peers: make([]MatrixPeerStatus, len(c.Peers))}
+		AcceptUDP: c.AcceptUDP, Peers: make([]MatrixPeerStatus, len(c.Peers)),
+		CanMoveKharej: c.Direction == matrix.Reverse && c.Local.Name == matrix.Main ||
+			c.Direction == matrix.Direct && c.Local.Name != matrix.Main}
 	for i, peer := range c.Peers {
 		out.Peers[i] = MatrixPeerStatus{Name: peer.Name, IP: peer.IP, Address: peer.Address, Online: matrix.Online(name, peer.Name)}
 	}

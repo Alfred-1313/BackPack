@@ -125,6 +125,8 @@ func Run(configPath string, ctx context.Context) {
 		return
 	}
 	if cfg.UDP2Raw.Present() {
+		metrics.ClearPeer()
+		serveEngineControl(ctx, &engineControl{name: tunnelNameFromPath(configPath), role: cfg.UDP2Raw.Side, transport: udp2rawcore.Prefix + cfg.UDP2Raw.Method})
 		if err := udp2rawcore.Run(ctx, tunnelNameFromPath(configPath), cfg.UDP2Raw); err != nil {
 			logger.Errorf("udp2raw stopped: %v", err)
 		}

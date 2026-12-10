@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/manage"
+	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/omni"
 )
 
@@ -281,6 +283,18 @@ func appendRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(..
 		}
 		if reading, ok := gost[info.Name]; ok && gostdirect.ModeVersion(info.Transport) != 0 {
 			fillGostMetrics(&info, reading)
+		}
+		if info.Role == "iran" && (info.State == "running" || info.State == "checking-peer") &&
+			core.FileExists(filepath.Join(routedMetricsDir(info), "kharej-setup")) {
+			if info.Transport == "omni-hysteria" {
+				if hysteriaPeerCached(info.Name, info.PeerIP, started[t.unit]) {
+					info.State, info.StateDetail = "online", "The new Kharej answered the authenticated Hysteria handshake."
+				} else {
+					info.State, info.StateDetail = "offline", "Waiting for the new Kharej"
+				}
+			} else {
+				info.State, info.StateDetail = "offline", "Waiting for the new Kharej"
+			}
 		}
 		if info.PeerIP != "" {
 			locate(&info, info.PeerIP)

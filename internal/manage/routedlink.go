@@ -130,6 +130,7 @@ func RoutedSetupLinkFor(name, driver, mode string) (SetupLinkInfo, error) {
 	if _, err := decodeRoutedLink(info.Link); err != nil {
 		return info, err
 	}
+	info.CanMoveKharej = true
 	info.Apply = "sudo backpack link apply '" + info.Link + "'"
 	info.Install = InstallCommand(info.Link)
 	if driver == "gost" {

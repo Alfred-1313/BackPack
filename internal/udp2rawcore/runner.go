@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/metrics"
 )
 
 const Prefix = "udp2raw-"
@@ -177,6 +178,7 @@ type redactedLog struct {
 	out     io.Writer
 	pending []byte
 	secret  []byte
+	line    func([]byte)
 }
 
 func (l *redactedLog) Write(p []byte) (int, error) {
@@ -184,6 +186,11 @@ func (l *redactedLog) Write(p []byte) (int, error) {
 	i := bytes.LastIndexByte(l.pending, '\n')
 	if i < 0 {
 		return len(p), nil
+	}
+	if l.line != nil {
+		for line := range bytes.SplitSeq(l.pending[:i], []byte{'\n'}) {
+			l.line(line)
+		}
 	}
 	if _, err := l.out.Write(bytes.ReplaceAll(l.pending[:i+1], l.secret, []byte("[redacted]"))); err != nil {
 		return 0, err
@@ -216,6 +223,17 @@ func Run(ctx context.Context, name string, c config.UDP2RawConfig) (runErr error
 	}
 	defer func() { runErr = errors.Join(runErr, cleanup()) }()
 	output := &redactedLog{out: os.Stdout, secret: []byte(c.Token)}
+	if c.Side == "iran" {
+		output.line = func(line []byte) {
+			switch {
+			case bytes.HasSuffix(line, []byte("to client_handshake2 to client_ready")):
+				metrics.ReportPeer(c.KharejHost)
+			case bytes.Contains(line, []byte("state back to client_idle")):
+				metrics.ClearPeer()
+			}
+		}
+		defer metrics.ClearPeer()
+	}
 	cmd := exec.CommandContext(ctx, filepath.Join(versionDir(tag), engine), "--conf-file", file)
 	cmd.Stdout, cmd.Stderr = output, output
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }

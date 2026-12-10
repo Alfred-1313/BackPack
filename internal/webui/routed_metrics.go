@@ -172,6 +172,35 @@ func tunnelPingCached(device, target string) (int, bool) {
 	return value, ready
 }
 
+func hysteriaPeerCached(name, peer string, started time.Time) bool {
+	key := "omni-hysteria\x00" + name + "\x00" + peer + "\x00" + started.Format(time.RFC3339Nano)
+	probeMu.Lock()
+	defer probeMu.Unlock()
+	entry := probes[key]
+	if entry == nil {
+		entry = &probeEntry{val: -1}
+		probes[key] = entry
+	}
+	if !entry.busy && time.Since(entry.at) > probeFresh {
+		select {
+		case tunnelProbes <- struct{}{}:
+			entry.busy = true
+			go func() {
+				defer func() { <-tunnelProbes }()
+				value := -1
+				if manage.RoutedKharejConnected(context.Background(), "omni", "hysteria", name) {
+					value = 0
+				}
+				probeMu.Lock()
+				entry.val, entry.at, entry.busy = value, time.Now(), false
+				probeMu.Unlock()
+			}()
+		default:
+		}
+	}
+	return entry.val == 0
+}
+
 func fillRoutedMetrics(info *TunnelInfo, values map[string]string) {
 	if info.Interface == "" {
 		return

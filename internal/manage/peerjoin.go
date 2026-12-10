@@ -143,7 +143,8 @@ func startPeerJoinProtocol(parent context.Context, host, name, kind string, matr
 	expires, _ := ctx.Deadline()
 	var entry *pendingPeerEntry
 	// Invitations and handshakes for an existing tunnel do not replace its card.
-	if !fileExists(app.ConfigPath(name)) && !canStageRebuild(parent, name) {
+	existing, _ := parent.Value(existingPeerSetupKey{}).(bool)
+	if !existing && !fileExists(app.ConfigPath(name)) && !canStageRebuild(parent, name) {
 		entry, err = rememberPeerSetup(parent, info, expires)
 		if err != nil {
 			stop()
@@ -507,12 +508,20 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 		if result.Matrix == nil {
 			return done, errors.New("missing Matrix node settings")
 		}
+		if result.Confirmation != "" {
+			if err := validateKharejConfirmation(result.Confirmation, result.setupHost); err != nil {
+				return done, err
+			}
+		}
 		done.Kind = orDefault(result.Matrix.Direction, matrix.Direct)
 		if options.Name != "" {
 			done.Name = options.Name
 		}
 		done.Service, done.Active, err = installMatrix(ctx, done.Name, *result.Matrix)
 		done.External = false
+		if err == nil && result.Confirmation != "" {
+			return confirmKharej(done, result.Confirmation, result.Name)
+		}
 		if err == nil && len(result.Matrix.Peers) > 0 {
 			peer := result.Matrix.Peers[0]
 			done.Peer = peer.Address

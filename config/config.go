@@ -634,6 +634,7 @@ type ClientConfig struct {
 // Config represents the complete configuration, including both server and client settings.
 type Config struct {
 	// KharejSetupPeer records the new endpoint after an authenticated Setup.
+	KharejSetupNode string          `toml:"kharej_setup_node,omitempty"`
 	KharejSetupPeer string          `toml:"kharej_setup_peer,omitempty"`
 	Pahlavi         PahlaviConfig   `toml:"pahlavi"`
 	Paqet           PaqetConfig     `toml:"paqet"`

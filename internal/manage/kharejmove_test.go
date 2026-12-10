@@ -129,3 +129,47 @@ func TestKharejSwitchValidatesHelperSettings(t *testing.T) {
 		}
 	}
 }
+
+// An imported tunnel can predate keyed GRE. Setup must configure the same
+// private link on Kharej and must leave the old unkeyed traffic behind.
+func TestKharejSwitchUpgradesUnkeyedGRE(t *testing.T) {
+	const raw = "[l3]\nmode='dial'\ncarrier='gre'\naddr='192.0.2.1'\nlocal_ip='10.10.0.1/30'\npeer_ip='10.10.0.2'\n"
+	var old, next config.Config
+	if _, err := toml.Decode(raw, &old); err != nil {
+		t.Fatal(err)
+	}
+	out, err := kharejSwitchConfig([]byte(raw), old, "192.0.2.2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := toml.Decode(out, &next); err != nil {
+		t.Fatal(err)
+	}
+	setup, err := shareLinkOf("kharej-test", "192.0.2.3", next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := DecodeShareLink(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.L3.GREKey == 0 || link.GREKey != next.L3.GREKey ||
+		link.LocalIP != old.L3.LocalIP || link.PeerIP != old.L3.PeerIP {
+		t.Fatal("Setup must send the new key and keep the existing private link addresses")
+	}
+}
+
+func TestKharejMatrixSetupSelectsOneNode(t *testing.T) {
+	first := config.MatrixHost{Name: "node-a", Address: "192.0.2.2", IP: "10.0.0.2"}
+	second := config.MatrixHost{Name: "node-b", Address: first.Address, IP: "10.0.0.3"}
+	peers := []config.MatrixHost{first, second}
+	if _, _, err := findMatrixKharej(peers, ""); err == nil {
+		t.Fatal("selecting a node is required when more than one is present")
+	}
+	if p, i, err := findMatrixKharej(peers, second.Name); err != nil || i != 1 || p != second {
+		t.Fatal("an address shared by two nodes must not determine which node is replaced")
+	}
+	if _, _, err := findMatrixKharej(peers, "missing"); err == nil {
+		t.Fatal("Setup must refuse a request to replace a node that is absent")
+	}
+}
