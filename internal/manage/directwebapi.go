@@ -549,7 +549,7 @@ func (n NewDirectTunnel) specFor(existing string) (l3Spec, error) {
 	// Two tunnels here on one block put two interfaces on one subnet, and the
 	// second one never carries anything.
 	if strings.TrimSpace(n.LocalIP) != "" {
-		if other := l3BlockOwner(local); other != "" {
+		if other := l3BlockOwner(local); other != "" && other != existing {
 			return l3Spec{}, fmt.Errorf("tunnel %s on this server already uses %sx, the block given for "+
 				"this one: pick a free block on the %s server and set up both ends again",
 				other, l3Block(local), map[directSide]string{sideIran: "kharej", sideKharej: "Iran"}[side])

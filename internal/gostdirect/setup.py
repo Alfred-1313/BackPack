@@ -59,6 +59,35 @@ def v2_config(join, host, endpoint, target, ingress, password, cert, key, tempor
     return {"ServeNodes": [f"tcp://{bind}:{ingress}/{destination}"],
             "ChainNodes": [f"relay+tls://{credentials}@{host}:{endpoint}?{options}"]}
 
+def relay_config(name, endpoint, target, password, cert, key):
+    service = {"name": name, "addr": "0.0.0.0:"+str(endpoint),
+        "listener": {"type": "tls", "tls": {"certFile": str(cert), "keyFile": str(key)}},
+        "handler": {"type": "relay", "auth": {"username": "backpack", "password": password}, "metadata": {"bind": False}},
+        "forwarder": {"nodes": [{"name": "target", "addr": "127.0.0.1:"+str(target)}]}}
+    return {"services": [service]}
+
+def same_relay(directory, unit, binary, form, endpoint, target, version):
+    files = [unit, directory/"cert.pem", directory/"key.pem", directory/"gost.json"]
+    if directory.is_symlink() or any(p.is_symlink() or not p.is_file() for p in files):
+        return False
+    if any(p.stat().st_size > 65536 for p in files):
+        return False
+    try:
+        if (directory/"cert.pem").read_text() != form["certificate"] or (directory/"key.pem").read_text() != form["key"]:
+            return False
+        command = "ExecStart="+str(binary)+" -C "+str(directory/"gost.json")
+        if command not in unit.read_text().splitlines():
+            return False
+        if version == 2:
+            expected = v2_config(True, form["peer"], endpoint, target, 0, form["password"],
+                                 directory/"cert.pem", directory/"key.pem", False)
+        else:
+            expected = relay_config(form["name"], endpoint, target, form["password"],
+                                    directory/"cert.pem", directory/"key.pem")
+        return json.loads((directory/"gost.json").read_text()) == expected
+    except (OSError, KeyError, ValueError):
+        return False
+
 def install(form):
     origin = form.get("peer", "") if form["action"] == "join" else ""
     temporary = form.get("_test", False)
@@ -91,12 +120,16 @@ def install(form):
     unit = Path("/etc/systemd/system") / ("bp-gost-direct-"+name+".service")
     if temporary:
         directory, unit = test_paths(name)
-    # Detect a saved instance before checking its already-occupied port. Never
-    # overwrite an existing directory, dangling link or orphaned service unit.
-    if os.path.lexists(directory) or os.path.lexists(unit):
-        raise NameConflict(name)
     helper, release = helpers[version]
     binary = Path("/usr/local/lib/backpack/helpers") / helper / (release+"-"+arch) / "gost"
+    # A retried, authenticated join can reuse precisely the same relay.
+    # A same-name directory with any different identity remains a conflict.
+    if os.path.lexists(directory) or os.path.lexists(unit):
+        if join and same_relay(directory, unit, binary, form, endpoint, target, version):
+            run("systemctl", "start", unit.name)
+            wait_ready(unit.name, endpoint)
+            return {"token": "", "unit": unit.name}
+        raise NameConflict(name)
     if not os.access(binary, os.X_OK):
         raise ValueError(f"install the pinned GOST {release} helper with BP_HELPERS={helper}")
     listen_port = endpoint if join else ingress
@@ -125,11 +158,7 @@ def install(form):
             pub = run("openssl","x509","-in",cert,"-pubkey","-noout").stdout
             if pub != run("openssl","pkey","-in",key,"-pubout").stdout:
                 raise ValueError("relay certificate and key do not match")
-            service = {"name":name, "addr":"0.0.0.0:"+str(endpoint),
-                "listener":{"type":"tls","tls":{"certFile":str(cert),"keyFile":str(key)}},
-                "handler":{"type":"relay","auth":{"username":"backpack","password":password},"metadata":{"bind":False}},
-                "forwarder":{"nodes":[{"name":"target","addr":"127.0.0.1:"+str(target)}]}}
-            config = {"services":[service]}
+            config = relay_config(name, endpoint, target, password, cert, key)
         else:
             password = form.get("secret") or secrets.token_urlsafe(36)
             if not re.fullmatch(r"[A-Za-z0-9_-]{32,96}", password):

@@ -5,9 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/BurntSushi/toml"
+	"github.com/backpack/backpack/config"
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/enginectl"
@@ -355,6 +359,40 @@ func applyDirectLink(link ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 		done, err := applyWaterWallPeer(n)
 		done.Peer = n.PeerAddr
 		return done, err
+	}
+	if current, err := LoadTunnelConfig(form.Name); err == nil &&
+		current.L3.Enabled() && current.L3.Token == form.Token &&
+		current.L3.Carrier == form.Carrier && current.L3.LocalIP == form.LocalIP &&
+		hostOnly(current.L3.PeerIP) == hostOnly(form.PeerIP) {
+		n := form.ToNewDirectTunnel()
+		if ip := net.ParseIP(link.Host); ip != nil && ip.To4() == nil {
+			n.SetupFamily = "ipv6"
+		}
+		spec, err := n.specFor(form.Name)
+		if err != nil {
+			return LinkApplied{}, err
+		}
+		// Interface allocation and local resource limits belong to this end.
+		spec.Iface, spec.MaxConnections, spec.BandwidthMbps = current.L3.Iface, current.L3.MaxConnections, current.L3.BandwidthMbps
+		_, body, err := directBodyFromSpec(spec)
+		if err != nil {
+			return LinkApplied{}, err
+		}
+		var expected config.Config
+		if _, err := toml.Decode(body, &expected); err != nil {
+			return LinkApplied{}, err
+		}
+		if !reflect.DeepEqual(current.L3, expected.L3) {
+			return LinkApplied{}, errors.New("this tunnel's settings changed. Reopen Setup on Iran before applying it again")
+		}
+		service := app.ServiceName(form.Name)
+		if !IsActive(service) {
+			if err := StartService(service); err != nil {
+				return LinkApplied{}, err
+			}
+		}
+		return LinkApplied{Name: form.Name, Service: service, Kind: "direct", Transport: link.Tr,
+			Peer: link.Host, Active: IsActive(service), Existing: true}, nil
 	}
 	form.Name = freeName(form.Name)
 	n := form.ToNewDirectTunnel()

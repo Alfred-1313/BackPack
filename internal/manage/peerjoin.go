@@ -493,6 +493,8 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 		var done LinkApplied
 		if importedLink(link.Tr) {
 			done, err = applyImportedLink(link, options)
+		} else if link.Kind == "reverse" {
+			done, err = ApplySetupLink(result.Link, options)
 		} else {
 			done, err = applyDirectLink(link, options)
 		}
@@ -517,7 +519,11 @@ func applyPeerJoinResult(result peerJoinResult, options LinkApplyOptions) (LinkA
 		if options.Name != "" {
 			done.Name = options.Name
 		}
-		done.Service, done.Active, err = installMatrix(ctx, done.Name, *result.Matrix)
+		if result.Confirmation != "" {
+			done.Service, done.Active, err = installMatrixKharejSetup(ctx, done.Name, *result.Matrix)
+		} else {
+			done.Service, done.Active, err = installMatrix(ctx, done.Name, *result.Matrix)
+		}
 		done.External = false
 		if err == nil && result.Confirmation != "" {
 			return confirmKharej(done, result.Confirmation, result.Name)

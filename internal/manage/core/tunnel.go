@@ -320,6 +320,11 @@ func Delete(name string) error {
 		}
 	}
 	if cfgErr == nil {
+		if cfg.Dagger.Role == "server" && !cfg.Dagger.Free && cfg.Dagger.Flavor != "tun" && cfg.Dagger.KharejIP != "" {
+			if err := daggerconnect.CleanupPeerGuard(name); err != nil {
+				return err
+			}
+		}
 		if cfg.Pahlavi.Role == "server" && cfg.Pahlavi.KharejHost != "" {
 			if err := pahlavi.CleanupPeerFirewall(name); err != nil {
 				return err

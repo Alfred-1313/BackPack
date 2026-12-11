@@ -10,7 +10,7 @@ type DaggerConfig struct {
 	Free bool `toml:"free,omitempty" json:",omitempty"`
 	// IranIP is the Iran endpoint's public IPv4.
 	IranIP string `toml:"iran_ip"`
-	// KharejIP is the other endpoint's IPv4 for the TUN carrier.
+	// KharejIP is the authenticated Kharej endpoint. DC6 uses IPv6.
 	KharejIP string `toml:"kharej_ip"`
 	// IranIPv6 is the Iran endpoint's IPv6 for DC6.
 	IranIPv6 string `toml:"iran_ipv6"`
@@ -18,8 +18,10 @@ type DaggerConfig struct {
 	Port uint16 `toml:"port"`
 	// License holds the issued PSK on licensed builds or the shared key on Free.
 	License string `toml:"license"`
-	// SetupProbePort is the private TCP health forward for a replaced Free peer.
+	// SetupProbePort is the private TCP health forward for a replacement peer.
 	SetupProbePort uint16 `toml:"setup_probe_port,omitempty"`
+	// SetupProbeKey authenticates the private health forward independently of the license PSK.
+	SetupProbeKey string `toml:"setup_probe_key,omitempty"`
 	// ConnectionPool applies to the dialing side of stream transports.
 	ConnectionPool int `toml:"connection_pool,omitempty"`
 	// HeartbeatSeconds applies to both ends of a TUN tunnel.

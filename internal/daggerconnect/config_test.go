@@ -2,6 +2,7 @@ package daggerconnect
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/backpack/backpack/config"
@@ -14,7 +15,7 @@ func TestDaggerFreeBuildUsesAnIndependentTunnelKey(t *testing.T) {
 	}
 	cfg := config.DaggerConfig{
 		Role: "server", Flavor: "xhttp", Free: true, IranIP: "192.0.2.3", Port: 28755,
-		HTTPPath: "/exchange", License: key, SetupProbePort: 54594, Ports: "45001=443",
+		HTTPPath: "/exchange", License: key, SetupProbePort: 54594, SetupProbeKey: strings.Repeat("a", 64), Ports: "45001=443",
 	}
 	body, err := Build("test-dagger-free", cfg)
 	if err != nil {

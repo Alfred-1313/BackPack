@@ -333,6 +333,11 @@ func run(ctx context.Context, args []string, input io.Reader, stdout, stderr io.
 	if err != nil {
 		return err
 	}
+	if len(op.args) == 2 && op.args[0] == "enable" {
+		if err := prepareVXLANPeer(ctx, op.args[1]); err != nil {
+			return err
+		}
+	}
 	if op.args[0] == "add-manual" {
 		if options.Connections > 0 {
 			op.args[4] = strconv.Itoa(options.Connections)
@@ -371,6 +376,9 @@ func run(ctx context.Context, args []string, input io.Reader, stdout, stderr io.
 		return err
 	}
 	if op.args[0] == "remove" {
+		if err := removePeerGuard(ctx, op.args[1]); err != nil {
+			return err
+		}
 		if verifyRemoval {
 			if err := verifyInstanceRemoved(ctx, op.args[1]); err != nil {
 				return err

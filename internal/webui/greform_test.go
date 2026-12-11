@@ -161,14 +161,15 @@ func TestTheConnectionTestRowFitsFiveDigitSpeeds(t *testing.T) {
 	}
 }
 
-func TestTheGRECardSaysGREInsteadOfADashForItsPort(t *testing.T) {
+func TestThePortlessCardUsesItsInterfaceInsteadOfAnInventedPort(t *testing.T) {
 	loadPanel()
 	js, err := fs.ReadFile(panelRoot, "js/views/dashboard.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`\(ip6\)\?gre`).Match(js) || !strings.Contains(string(js), `'GRE'`) {
-		t.Error("a kernel-GRE card has no tunnel port and must say GRE, not \"port —\"")
+	if !strings.Contains(string(js), "const endpointValue = port || t.interface;") ||
+		!strings.Contains(string(js), "port ? 'Tunnel port' : 'Tunnel interface'") {
+		t.Error("a portless tunnel must show its actual interface, and a port-based tunnel its tunnel port")
 	}
 }
 

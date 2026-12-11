@@ -446,7 +446,9 @@ func prepareHelperEdit(name, raw string, changes map[string]json.RawMessage, pee
 	}
 	if rawPreset, changed := changes["preset"]; changed {
 		var preset string
-		_ = json.Unmarshal(rawPreset, &preset)
+		if err := json.Unmarshal(rawPreset, &preset); err != nil {
+			return "", before, after, nil, fmt.Errorf("invalid performance preset: %w", err)
+		}
 		applyHelperPreset(table, settings, preset, changes)
 	}
 	var encoded bytes.Buffer

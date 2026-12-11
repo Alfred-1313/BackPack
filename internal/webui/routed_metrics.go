@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/gostdirect"
 	"github.com/backpack/backpack/internal/manage"
@@ -189,6 +191,42 @@ func hysteriaPeerCached(name, peer string, started time.Time) bool {
 				defer func() { <-tunnelProbes }()
 				value := -1
 				if manage.RoutedKharejConnected(context.Background(), "omni", "hysteria", name) {
+					value = 0
+				}
+				probeMu.Lock()
+				entry.val, entry.at, entry.busy = value, time.Now(), false
+				probeMu.Unlock()
+			}()
+		default:
+		}
+	}
+	return entry.val == 0
+}
+
+// Each edited destination gets a fresh probe. The list returns immediately
+// while the bounded probe pool verifies the new data path.
+func kharejPeerOnlineCached(name string, cfg config.Config) bool {
+	body, err := json.Marshal(cfg)
+	if err != nil {
+		return false
+	}
+	digest := sha256.Sum256(body)
+	key := fmt.Sprintf("kharej-setup\x00%s\x00%x", name, digest)
+	probeMu.Lock()
+	defer probeMu.Unlock()
+	entry := probes[key]
+	if entry == nil {
+		entry = &probeEntry{val: -1}
+		probes[key] = entry
+	}
+	if !entry.busy && time.Since(entry.at) > probeFresh {
+		select {
+		case tunnelProbes <- struct{}{}:
+			entry.busy = true
+			go func() {
+				defer func() { <-tunnelProbes }()
+				value := -1
+				if manage.KharejSetupConnected(cfg, name) {
 					value = 0
 				}
 				probeMu.Lock()

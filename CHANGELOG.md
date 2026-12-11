@@ -12,6 +12,15 @@ All notable changes to Backpack are documented here.
 - Extend Kharej Setup to external cores, including OmniTunnel, standalone GOST,
   Matrix nodes, EasyTier, PenguTunnel, Paqet, udp2raw and Pahlavi. Verify the new
   path with carrier-specific health data or an authenticated loopback forward.
+- Preserve the licensed DaggerConnect PSK while restricting its listener and raw
+  lanes to the new authenticated peer. Rotate the private health identity and
+  OmniTunnel Reverse Mux login. Include IP Spoofing in Kharej replacement.
+- Reuse a matching Setup on the same host, preserve scheduling and link options,
+  and keep tunnel-list requests responsive while verifying the new path.
+- Renew OmniTunnel Hysteria TLS material for the selected Kharej address,
+  preventing certificate-name failures after moving its endpoint.
+- Revoke learned VXLAN peers with an instance-scoped ingress filter, retained
+  across service restarts and removed with the tunnel.
 - Label the backup migration action **Move On Iran**.
 
 ## v2.0.40

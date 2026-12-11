@@ -1,14 +1,17 @@
 package manage
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/enginectl"
 	"github.com/backpack/backpack/internal/eztunnelcore"
+	"github.com/backpack/backpack/internal/matrix"
 )
 
 func TestKharejSwitchRetainsRoutedSettings(t *testing.T) {
@@ -67,6 +70,34 @@ func TestKharejSwitchRotatesReverseCredentials(t *testing.T) {
 		next.Server.Gost.Username != "user" || next.Server.Gost.Listen != ":443" ||
 		next.Server.BindAddr != cfg.Server.BindAddr || strings.Join(next.Server.Ports, "") != "443=8443" {
 		t.Fatal("reverse credential rotation changed other settings")
+	}
+}
+
+func TestKharejSwitchDoesNotActivateEmptyHelperTables(t *testing.T) {
+	old := config.Config{Server: config.ServerConfig{BindAddr: ":45001", Transport: config.TCP,
+		Token: strings.Repeat("a", 64), Ports: []string{"443=8443"}}}
+	var raw bytes.Buffer
+	if err := toml.NewEncoder(&raw).Encode(old); err != nil {
+		t.Fatal(err)
+	}
+	body, err := kharejSwitchConfig(raw.Bytes(), old, "192.0.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var next config.Config
+	if _, err := toml.Decode(body, &next); err != nil {
+		t.Fatal(err)
+	}
+	if next.Server.HasManagedHelper() || next.Server.Token == old.Server.Token {
+		t.Fatal("an unused helper table became active while replacing a TCP peer")
+	}
+	rawLink, err := shareLinkOf("tcp-qa", "192.0.2.1", next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := DecodeShareLink(rawLink)
+	if err != nil || link.Tr != "tcp" {
+		t.Fatal("a TCP Setup changed to a managed HTTPS helper")
 	}
 }
 
@@ -174,6 +205,39 @@ func TestKharejMatrixSetupSelectsOneNode(t *testing.T) {
 	}
 }
 
+func TestKharejMatrixRepeatCanOnlyReplaceItsMatchingNode(t *testing.T) {
+	for _, direction := range []string{matrix.Direct, matrix.Reverse} {
+		local := "node_1"
+		if direction == matrix.Direct {
+			local = matrix.Main
+		}
+		old := config.MatrixConfig{Direction: direction, Subnet: "10.230.41.0/24",
+			Local: config.MatrixHost{Name: local, Address: "192.0.2.3", IP: "10.230.41.2", Port: 45001, Key: "previous"},
+			Peers: []config.MatrixHost{{Name: "iran", Address: "192.0.2.1", Key: "iran-key"}}}
+		next := old
+		next.Local.Key = "new-key"
+		next.PrivateKey = "new-private"
+		if !sameMatrixKharejIdentity(old, next) {
+			t.Fatal("the same node must accept its new authenticated key")
+		}
+		changed := next
+		changed.Local.Name = "unrelated"
+		if sameMatrixKharejIdentity(old, changed) {
+			t.Fatal("a different node was accepted")
+		}
+		changed = next
+		changed.Peers = []config.MatrixHost{{Name: "iran", Address: "192.0.2.8", Key: "other-key"}}
+		if sameMatrixKharejIdentity(old, changed) {
+			t.Fatal("a different Iran identity was accepted")
+		}
+		changed = old
+		changed.Ports = []string{"443"}
+		if sameMatrixKharejIdentity(changed, next) {
+			t.Fatal("a local forwarding configuration would be overwritten")
+		}
+	}
+}
+
 func TestKharejSetupCarriesTheStreamHealthPort(t *testing.T) {
 	for _, raw := range []string{
 		"[dagger]\nrole='server'\nflavor='tcp'\nfree=true\niran_ip='192.0.2.1'\nport=45001\nlicense='previous key'\nports='443=8443'\n",
@@ -202,5 +266,86 @@ func TestKharejSetupCarriesTheStreamHealthPort(t *testing.T) {
 			link.Port != "45001" || next.KharejSetupPeer != "192.0.2.3" {
 			t.Fatal("the compact Setup link must preserve the separate private probe port and new key")
 		}
+	}
+}
+
+func TestKharejLicensedDaggerKeepsLicenseAndReplacesPeer(t *testing.T) {
+	for _, transport := range daggerconnect.Options() {
+		if transport.Value == "tun" {
+			continue
+		}
+		t.Run(transport.Value, func(t *testing.T) {
+			old := config.Config{Dagger: config.DaggerConfig{
+				Role: "server", Flavor: transport.Value, IranIP: "192.0.2.1",
+				IranIPv6: "2001:db8::1", Port: 45001, License: "issued-license",
+				Ports: "443=8443", HTTPHost: "example.com", HTTPPath: "/tunnel",
+				CertFile: "/local/cert.pem", KeyFile: "/local/key.pem",
+				ConnectionPool: 6,
+			}}
+			var raw bytes.Buffer
+			if err := toml.NewEncoder(&raw).Encode(old); err != nil {
+				t.Fatal(err)
+			}
+			addr := "192.0.2.3"
+			if transport.Value == "dc6" {
+				addr = "2001:db8::3"
+			}
+			body, err := kharejSwitchConfig(raw.Bytes(), old, addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var next config.Config
+			if _, err := toml.Decode(body, &next); err != nil {
+				t.Fatal(err)
+			}
+			link, err := shareLinkOf("kharej-test", old.Dagger.IranIP, next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := DecodeShareLink(link)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if next.Dagger.License != old.Dagger.License || next.Dagger.KharejIP != addr ||
+				next.Dagger.SetupProbePort == 0 || len(next.Dagger.SetupProbeKey) != 64 ||
+				decoded.SetupProbeKey != next.Dagger.SetupProbeKey ||
+				decoded.SetupProbePort != uint32(next.Dagger.SetupProbePort) ||
+				next.Dagger.Ports != old.Dagger.Ports || next.Dagger.HTTPPath != old.Dagger.HTTPPath {
+				t.Fatal("Dagger Setup lost the license, new peer, health identity or forwarding options")
+			}
+		})
+	}
+}
+
+func TestKharejSpoofReplacesRouteAndRevokesTheOldKey(t *testing.T) {
+	const raw = "[l3]\nmode='dial'\ncarrier='spoof'\naddr='192.0.2.2:45001'\ntoken='oldkey-012345678901234567890123456789'\nlocal_ip='10.230.0.1/30'\npeer_ip='10.230.0.2'\nmtu=1300\nspoof_profile='udp'\nspoof_peer_ip='192.0.2.2'\nspoof_src_ip='198.51.100.71'\nspoof_peer_src_ip='198.51.100.72'\nports=['443=8443']\naccept_udp=true\n"
+	var old, next config.Config
+	if _, err := toml.Decode(raw, &old); err != nil {
+		t.Fatal(err)
+	}
+	body, err := kharejSwitchConfig([]byte(raw), old, "192.0.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := toml.Decode(body, &next); err != nil {
+		t.Fatal(err)
+	}
+	if next.L3.Addr != "192.0.2.3:45001" || next.L3.SpoofPeerIP != "192.0.2.3" ||
+		next.L3.Token == old.L3.Token || next.L3.MTU != old.L3.MTU || !next.L3.AcceptUDP ||
+		next.L3.SpoofSrcIP != old.L3.SpoofSrcIP || next.L3.SpoofPeerSrcIP != old.L3.SpoofPeerSrcIP {
+		t.Fatal("Spoof Setup must replace its real route and key and preserve its configured wire settings")
+	}
+	link, err := shareLinkOf("kharej-test", "192.0.2.1", next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeShareLink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := MirrorForPeer(decoded)
+	if form.SpoofPeerIP != "192.0.2.1" || form.Spoof == nil ||
+		form.Spoof.SrcIPs != "198.51.100.72" || form.Spoof.PeerSrcIP != "198.51.100.71" {
+		t.Fatal("the new Kharej must receive both paired source settings")
 	}
 }

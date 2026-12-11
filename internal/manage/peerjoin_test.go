@@ -188,4 +188,41 @@ func TestApplyPeerSetupReportsIranAddressForXDI(t *testing.T) {
 	if err != nil || saved.L3.Addr != "0.0.0.0:2443" || saved.L3.PeerIP != "10.201.31.1" {
 		t.Fatalf("the peer must be reported from the Setup link, not the listen or inner tunnel address: %+v, %v", saved.L3, err)
 	}
+	again, err := ApplySetupLink(FindSetupLink(info.Apply), LinkApplyOptions{})
+	if err != nil || again.Name != applied.Name || !again.Existing {
+		t.Fatalf("repeating the same authenticated XDI Setup must reuse its interface: %+v, %v", again, err)
+	}
+}
+
+func TestKharejSamePeerSetupKeepsItsReverseDirection(t *testing.T) {
+	if os.Getenv("BACKPACK_ISOLATED_VM") != "1" {
+		t.Skip("requires private configs and units")
+	}
+	const name = "qa-report-reverse"
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\n[ \"$1\" != is-active ] || printf 'active\\n'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	peer := name + "-kharej"
+	for _, path := range []string{app.ConfigPath(peer), filepath.Join(app.ServiceDir, app.ServiceName(peer))} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("fixture path exists: %s", path)
+		}
+		t.Cleanup(func() { _ = os.Remove(path) })
+	}
+	raw, err := (ShareLink{Name: name, From: "iran", Kind: "reverse", Tr: "tcp", Host: "198.51.100.42", Port: "2443", Tok: strings.Repeat("r", 64)}).Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		done, err := applyPeerJoinResult(peerJoinResult{Link: raw, setupHost: "198.51.100.42"}, LinkApplyOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadTunnelConfig(done.Name)
+		if err != nil || cfg.Client.RemoteAddr != "198.51.100.42:2443" || cfg.L3.Enabled() {
+			t.Fatal("an authenticated reverse Setup was treated as a direct tunnel")
+		}
+	}
 }

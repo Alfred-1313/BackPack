@@ -16,24 +16,30 @@ them both ends have to agree on. This says what exists.
 
 | Key | Type | Description |
 |---|---|---|
+| `accept_udp` | `bool` | AcceptUDP enables UDP forwarding over the Premium TCP transport. |
+| `cert_file` | `string` | Server certificate and key paths are local to Iran. AnyTLS shares its server name with Kharej as part of the setup link. |
+| `edge` | `string` | Edge is an optional dial address for WebSocket transports. |
 | `health_port` | `uint16` | HealthPort is the Backhaul TUN health-check port shared by the endpoints. |
 | `http_host` | `string` | HTTPHost sets the host name for a native Dagger HTTP upgrade. |
 | `http_path` | `string` | HTTPPath is the request path for the native Dagger HTTP transports. |
 | `ipx_profile` | `string` | IPXProfile selects the IPX outer protocol. |
 | `iran_host` | `string` | IranHost is the listener's address, or its local IPv4 address for IPX. |
 | `iran_tunnel` | `string` | IranTunnel is the IPv4/CIDR address inside the tunnel on Iran. |
+| `key_file` | `string` | _(undocumented — add a comment above the field in `config/backhaul.go`)_ |
 | `kharej_ip` | `string` | KharejIP is the Kharej IPv4 endpoint for IPX. |
 | `kharej_tunnel` | `string` | KharejTunnel is the IPv4/CIDR address inside the tunnel on Kharej. |
 | `lanes` | `int` | Lanes sets the number of parallel native stream connections. |
-| `mode` | `string` | Mode selects XTcpMux, XWsMux, TUN over TCP or TUN over IPX. |
+| `mode` | `string` | Mode selects the transport implemented by the chosen engine. |
 | `mtu` | `int` | MTU sets the native TUN packet size. |
 | `mux` | `*BackhaulMuxOptions` | Mux controls the native XTcpMux and XWsMux options. |
 | `native` | `bool` | Native selects the built-in BackPack implementation. |
 | `packet_queue` | `int` | PacketQueue sets the native TUN packet buffer size. |
 | `port` | `uint16` | Port is the Iran listener port for TCP-based modes. |
-| `ports` | `[]string` | Ports holds optional TCP forwarding rules on Iran. |
+| `ports` | `[]string` | Ports holds optional forwarding rules on Iran. |
 | `preset` | `string` | Preset records which performance preset supplied the settings. |
 | `role` | `string` | Role selects the Iran server or the Kharej client. |
+| `setup_probe_port` | `uint16` | SetupProbePort is the private TCP health forward for a replaced Premium peer. |
+| `tls_sni` | `string` | _(undocumented — add a comment above the field in `config/backhaul.go`)_ |
 | `token` | `string` | Token is the shared tunnel secret. IPX uses a base64-encoded 32-byte key. |
 
 ## BackhaulMuxOptions
@@ -48,45 +54,107 @@ them both ends have to agree on. This says what exists.
 | `proxy_protocol` | `bool` | ProxyProtocol sends the original client address to the forwarded service. |
 | `timeout_seconds` | `int` | TimeoutSeconds sets the SMUX keepalive timeout. |
 
+## CTunnelConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `direction` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
+| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
+| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
+| `method` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
+| `port` | `uint16` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
+| `ports` | `[]string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
+| `profile` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
+| `side` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
+| `sni` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
+| `token` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
+
 ## Config
 
 | Key | Type | Description |
 |---|---|---|
 | `backhaul` | `BackhaulConfig` | Backhaul selects the official Backhaul Premium engine. |
 | `client` | `ClientConfig` | Client is the reverse tunnel's kharej end: it dials the server and delivers each connection to the service behind it. |
+| `ctunnel` | `CTunnelConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
 | `dagger` | `DaggerConfig` | Dagger selects the separately installed DaggerConnect engine. |
 | `direct` | `LegacyDirectConfig` | Direct is the [direct] stream tunnel, removed in v2.0.0. It is read only so that such a file is recognised and refused by name rather than read as empty; see config/legacydirect.go. |
+| `eztunnel` | `EZTunnelConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
+| `kharej_setup_node` | `string` | KharejSetupNode identifies the Matrix peer replaced by authenticated Setup. |
+| `kharej_setup_peer` | `string` | KharejSetupPeer records the new endpoint after an authenticated Setup. |
 | `l3` | `L3Config` | L3 is a direct layer-3 tunnel, and is present only in a configuration that asks for one. It shares nothing with Server and Client: a file without an [l3] table leaves this zero, L3.Enabled() reads false, and the reverse tunnel runs exactly as it always has. See config/l3.go. |
 | `matrix` | `MatrixConfig` | Matrix configures this host as Main or as a node in a private Tinc network. |
+| `pahlavi` | `PahlaviConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
+| `paqet` | `PaqetConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
 | `pengu` | `PenguConfig` | Pengu selects the separately installed PenguTunnel engine. |
 | `server` | `ServerConfig` | Server is the reverse tunnel's Iran end: it listens for the client and exposes the forwarded ports. Present only in a configuration that asks for one; the three engines are mutually exclusive. |
+| `udp2raw` | `UDP2RawConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
+| `wattunnel` | `WatTunnelConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
 
 ## DaggerConfig
 
 | Key | Type | Description |
 |---|---|---|
-| `cert_file` | `string` | CertFile is the HTTPS listener's certificate file. |
+| `cert_file` | `string` | CertFile is the TLS listener's certificate file. |
 | `connection_pool` | `int` | ConnectionPool applies to the dialing side of stream transports. |
 | `flavor` | `string` | Flavor selects the DaggerConnect transport or Quantum Gaming profile. |
+| `free` | `bool` | Free selects the supplied standalone edition for this tunnel. |
 | `heartbeat_seconds` | `int` | HeartbeatSeconds applies to both ends of a TUN tunnel. |
 | `http_host` | `string` | HTTPHost is the host name sent by the HTTP or HTTPS transport. |
-| `http_path` | `string` | HTTPPath is the path sent by the HTTP or HTTPS transport. |
+| `http_path` | `string` | HTTPPath is shared by both ends of the HTTP and WebSocket transports. |
 | `iran_ip` | `string` | IranIP is the Iran endpoint's public IPv4. |
 | `iran_ipv6` | `string` | IranIPv6 is the Iran endpoint's IPv6 for DC6. |
 | `iran_tunnel_ip` | `string` | IranTunnelIP is the Iran endpoint's IPv4 inside the TUN transport. |
-| `key_file` | `string` | KeyFile is the HTTPS listener's private key file. |
-| `kharej_ip` | `string` | KharejIP is the other endpoint's IPv4 for the TUN carrier. |
+| `key_file` | `string` | KeyFile is the TLS listener's private key file. |
+| `kharej_ip` | `string` | KharejIP is the authenticated Kharej endpoint. DC6 uses IPv6. |
 | `kharej_tunnel_ip` | `string` | KharejTunnelIP is the Kharej endpoint's IPv4 inside the TUN transport. |
-| `license` | `string` | License is the DaggerConnect PSK issued for the two endpoints. |
+| `license` | `string` | License holds the issued PSK on licensed builds or the shared key on Free. |
 | `loopback_only` | `bool` | LoopbackOnly keeps temporary forwarded listeners private. |
 | `port` | `uint16` | Port is the DaggerConnect tunnel port. |
 | `ports` | `string` | Ports are comma-separated mappings, optionally prefixed by tcp: or udp:. |
 | `quantum_cipher` | `string` | QuantumCipher selects the Quantum header cipher on both ends. |
 | `quantum_mtu` | `int` | QuantumMTU is the packet size used by both ends of Quantum. |
 | `role` | `string` | Role is server on Iran and client on Kharej. |
+| `setup_probe_key` | `string` | SetupProbeKey authenticates the private health forward independently of the license PSK. |
+| `setup_probe_port` | `uint16` | SetupProbePort is the private TCP health forward for a replacement peer. |
 | `tun_port` | `uint16` | TUNPort is the service port for the TCP and UDP TUN profiles. |
 | `tun_profile` | `string` | TUNProfile is the encapsulation of the TUN transport. |
 | `upload_mode` | `string` | UploadMode is the streaming mode used by the split HTTP client. |
+
+## EZTunnelConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `accept_udp` | `bool` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `direction` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `lanes` | `int` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `method` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `port` | `uint16` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `ports` | `[]string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `profile` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `settings` | `EZTunnelSettings` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `side` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `token` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+
+## EZTunnelSettings
+
+| Key | Type | Description |
+|---|---|---|
+| `game_copies` | `int` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `game_port` | `uint16` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `http_host` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `http_path` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `mirage_acknowledged` | `bool` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `mirage_iran` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `mirage_kharej` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `mtu` | `int` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `raw_profile` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `tun_iran` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `tun_kharej` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `tun_mtu` | `int` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `window` | `int` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `xhttp_mode` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
 
 ## KCP tuning
 
@@ -127,6 +195,62 @@ them both ends have to agree on. This says what exists.
 | `name` | `string` | Name is the Tinc identity, either main or node_N. |
 | `port` | `uint16` | Port is the daemon's TCP and UDP listening port. |
 
+## PahlaviConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `auto_sync` | `bool` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
+| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
+| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
+| `pool` | `int` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
+| `port` | `uint16` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
+| `ports` | `[]string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
+| `preset` | `string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
+| `role` | `string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
+| `sync_port` | `uint16` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
+| `token` | `string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
+
+## PaqetConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `accept_udp` | `bool` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `cipher` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `connections` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `gateway_mac` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `interface` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `key` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `mode` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `mtu` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `options` | `PaqetOptions` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `port` | `uint16` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `ports` | `[]string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `preset` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `side` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+
+## PaqetOptions
+
+| Key | Type | Description |
+|---|---|---|
+| `acknodelay` | `*bool` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `dshard` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `interval` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `nocongestion` | `*int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `nodelay` | `*int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `pcap_sockbuf` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `probe_port` | `uint16` | Setup reserves a private loopback forward to verify a new peer. |
+| `pshard` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `rcvwnd` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `resend` | `*int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `smuxbuf` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `sndwnd` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `streambuf` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `tcpbuf` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `udpbuf` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `wdelay` | `*bool` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+
 ## PckConfig
 
 | Key | Type | Description |
@@ -144,10 +268,11 @@ them both ends have to agree on. This says what exists.
 | `family` | `string` | Family defaults to IPv4 and selects the listener address family. |
 | `header` | `string` | Header selects an optional PenguTunnel header for tcpfwd. |
 | `health_port` | `uint16` | HealthPort is the health port shared by both ends. |
-| `http_path` | `string` | HTTPPath is the shared POST path for xhttp and xhttps. |
+| `http_path` | `string` | HTTPPath is the shared route for xhttp, xhttps, ws and wss. |
 | `icmp_code` | `int` | ICMPCode selects the code used for the ICMP profile. |
 | `icmp_type` | `*int` | ICMPType selects the type used for the ICMP profile. |
 | `iran_host` | `string` | IranHost is the address of the Iran endpoint. |
+| `iran_port` | `uint16` | IranPort is the Iran listener port when both ends use dualway carriers. |
 | `iran_tunnel` | `string` | IranTunnel assigns the Iran IPv4 interface for TUN. |
 | `key` | `string` | Key is the shared 32-byte base64 tunnel secret. |
 | `kharej_host` | `string` | KharejHost is the address of the Kharej endpoint when required. |
@@ -174,10 +299,48 @@ them both ends have to agree on. This says what exists.
 | `l2tp_peer_tunnel_id` | `uint32` | L2TPPeerTunnelID matches the tunnel ID on the other endpoint. |
 | `l2tp_session_id` | `uint32` | L2TPSessionID identifies this endpoint's L2TPv3 Ethernet session. |
 | `l2tp_tunnel_id` | `uint32` | L2TPTunnelID identifies this endpoint's L2TPv3 tunnel. |
+| `l2tp_vortex` | `bool` | L2TPVortex delegates provisioning to the installed VortexL2 core. Older configurations without this field keep the native provisioner. |
 | `waterwall_peer_mtu` | `int` | WaterWallPeerMTU is the optional MTU sent in the peer's setup link. |
 | `waterwall_peer_workers` | `*int` | WaterWallPeerWorkers is the optional worker count sent in the peer's setup link. |
 | `waterwall_protocol` | `int` | WaterWallProtocol is the outer IPv4 protocol for Packet Tunnel (default 136). |
 | `waterwall_workers` | `int` | WaterWallWorkers is the core worker count. Zero enables automatic sizing. |
+
+## UDP2RawConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `buffer_kib` | `int` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `cipher` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `fix_gro` | `bool` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `heartbeat_bytes` | `int` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `listen` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `manual_firewall` | `bool` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `method` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `mtu_warning` | `int` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `sequence_mode` | `*int` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `side` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `target` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `token` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `tunnel_port` | `uint16` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+
+## WatTunnelConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `accept_udp` | `bool` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `direction` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `method` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `mtu` | `int` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `port` | `uint16` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `port_end` | `uint16` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `ports` | `[]string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `profile` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `side` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `token` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
 
 ## [client.gost]
 
@@ -443,4 +606,4 @@ them both ends have to agree on. This says what exists.
 
 ---
 
-*Generated from `config/` on 2026-11-28. Last verified against Backpack v2.0.11.*
+*Generated from `config/` on 2026-12-11. Last verified against Backpack v2.0.41.*

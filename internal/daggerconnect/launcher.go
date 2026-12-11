@@ -177,6 +177,11 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		return err
 	}
 
+	releaseGuard, err := restrictPeer(ctx, name, c)
+	if err != nil {
+		return err
+	}
+	defer releaseGuard()
 	cmd := exec.CommandContext(ctx, binary, "-c", f.Name())
 	cmd.Env = os.Environ()
 	if c.Free {
@@ -205,8 +210,8 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		cmd.Env = append(env, "DC_CHANNEL=release", "DC_VERSION="+CoreVersion,
 			"DC_SERVER_PUBLIC_IP="+c.IranIP)
 	}
-	if c.Role == "client" && c.Free && c.SetupProbePort != 0 && c.Flavor != "tun" {
-		stopProbe, err := peerprobe.Serve(c.SetupProbePort, c.License)
+	if c.Role == "client" && c.SetupProbePort != 0 && c.Flavor != "tun" {
+		stopProbe, err := peerprobe.Serve(c.SetupProbePort, c.SetupProbeKey)
 		if err != nil {
 			return err
 		}

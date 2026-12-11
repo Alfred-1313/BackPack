@@ -3,10 +3,17 @@ package manage
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
 	"net"
 	"net/netip"
 	"os"
@@ -42,6 +49,17 @@ func PrepareRoutedKharejSetup(ctx context.Context, name, driver, mode string) (S
 	stage, err := beginPeerJoinAt(ctx, host, name, info.Kind, func(_ context.Context, _, peer string) (peerJoinResult, error) {
 		if !validRoutedIPv4(peer) || sameGREEndpoint(host, peer) {
 			return peerJoinResult{}, errors.New("run this command on a different Kharej IPv4 address")
+		}
+		if driver == "gost" {
+			current, err := gostdirect.ReadStatus(filepath.Join(app.ConfigDir, "gost-direct"), name)
+			if err == nil && current.Role == "iran" && sameGREEndpoint(current.Peer, peer) {
+				return original, nil
+			}
+		} else if driver == "omni" {
+			_, current, err := readOmniInstance(name)
+			if err == nil && sameGREEndpoint(current["PEER_IP"], peer) {
+				return original, nil
+			}
 		}
 		var setup peerJoinResult
 		var commit func(context.Context) error
@@ -121,10 +139,51 @@ func commitGostKharej(name string, plan gostdirect.PeerSwitch) error {
 		}
 		return err
 	}
+	if err := app.WriteFileAtomic(filepath.Join(app.ConfigDir, "gost-direct", name, "kharej-setup"), nil, 0600); err != nil {
+		return fmt.Errorf("new Kharej saved; could not save its status marker: %w", err)
+	}
 	if err := RestartService(unit); err != nil {
 		return fmt.Errorf("new Kharej saved; Iran could not start %s: %w", unit, err)
 	}
-	return app.WriteFileAtomic(filepath.Join(app.ConfigDir, "gost-direct", name, "kharej-setup"), nil, 0600)
+	return nil
+}
+
+func rotatedOmniMuxAuth(body []byte, oldKey, newKey string) ([]byte, error) {
+	var users map[string][]string
+	if len(body) > 65536 || json.Unmarshal(body, &users) != nil || len(users) != 1 || len(users["backpack:"+oldKey]) == 0 {
+		return nil, errors.New("the OmniTunnel Reverse Mux authentication changed. Reopen Setup link")
+	}
+	return json.Marshal(map[string][]string{"backpack:" + newKey: users["backpack:"+oldKey]})
+}
+
+func newHysteriaIdentity(peer string) ([]byte, []byte, error) {
+	ip := net.ParseIP(peer)
+	if ip == nil || ip.To4() == nil || !ip.IsGlobalUnicast() {
+		return nil, nil, errors.New("invalid Hysteria Kharej address")
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return nil, nil, err
+	}
+	now := time.Now()
+	cert := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: peer},
+		NotBefore: now.Add(-5 * time.Minute), NotAfter: now.Add(365 * 24 * time.Hour),
+		IPAddresses: []net.IP{ip}, KeyUsage: x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	private, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), nil
 }
 
 func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func(context.Context) error, error) {
@@ -146,7 +205,7 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 	}
 	key := fields["KEY"]
 	switch mode {
-	case "udp", "tcp", "mux", "ws", "stripe", "ackless", "hysteria":
+	case "udp", "tcp", "mux", "ws", "stripe", "ackless", "hysteria", "reverse-mux":
 		key, err = ctunnelSecret()
 		if err != nil {
 			return original, nil, err
@@ -154,8 +213,31 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 	}
 	token[2], token[5] = peer, key
 	next := original
-	next.Token = base64.StdEncoding.EncodeToString([]byte(strings.Join(token, "|")))
 	body := replaceOmniValues(raw, map[string]string{"PEER_IP": peer, "KEY": key})
+	files := []omniGREFile{{path: path, data: []byte(body)}}
+	previous := map[string][]byte{path: []byte(raw)}
+	if mode == "hysteria" {
+		if len(token) != 14 {
+			return original, nil, errors.New("invalid Hysteria TLS Setup material")
+		}
+		certPath := filepath.Join(omniGREDirectory(name), "hy.crt")
+		oldCert, err := os.ReadFile(certPath)
+		if err != nil {
+			return original, nil, err
+		}
+		savedCert, err := base64.StdEncoding.DecodeString(token[12])
+		if err != nil || !bytes.Equal(bytes.TrimSpace(oldCert), bytes.TrimSpace(savedCert)) {
+			return original, nil, errors.New("the Hysteria TLS identity changed. Reopen Setup link")
+		}
+		cert, private, err := newHysteriaIdentity(peer)
+		if err != nil {
+			return original, nil, err
+		}
+		token[12], token[13] = base64.StdEncoding.EncodeToString(cert), base64.StdEncoding.EncodeToString(private)
+		files = append(files, omniGREFile{path: certPath, data: cert})
+		previous[certPath] = oldCert
+	}
+	next.Token = base64.StdEncoding.EncodeToString([]byte(strings.Join(token, "|")))
 	var previousToken, nextToken []byte
 	tokenPath := filepath.Join(omniGREDirectory(name), "setup-token")
 	if mode == "reverse-mux" || mode == "hysteria" {
@@ -171,6 +253,21 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 		if err != nil {
 			return original, nil, err
 		}
+		files = append(files, omniGREFile{path: tokenPath, data: nextToken})
+		previous[tokenPath] = previousToken
+	}
+	if mode == "reverse-mux" {
+		authPath := filepath.Join(omniGREDirectory(name), "mux-auth.json")
+		oldAuth, err := os.ReadFile(authPath)
+		if err != nil {
+			return original, nil, err
+		}
+		nextAuth, err := rotatedOmniMuxAuth(oldAuth, fields["KEY"], key)
+		if err != nil {
+			return original, nil, err
+		}
+		files = append(files, omniGREFile{path: authPath, data: nextAuth})
+		previous[authPath] = oldAuth
 	}
 	commit := func(ctx context.Context) error {
 		unlock, err := lockOmniInstances()
@@ -178,14 +275,10 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 			return err
 		}
 		defer unlock()
-		current, err := os.ReadFile(path)
-		if err != nil || string(current) != raw {
-			return errors.New("the OmniTunnel changed. Reopen Setup link in the Iran panel")
-		}
-		if previousToken != nil {
-			current, err := os.ReadFile(tokenPath)
-			if err != nil || !bytes.Equal(current, previousToken) {
-				return errors.New("the OmniTunnel Setup data changed. Reopen Setup link in the Iran panel")
+		for path, before := range previous {
+			current, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(current, before) {
+				return errors.New("the OmniTunnel changed. Reopen Setup link in the Iran panel")
 			}
 		}
 		unit := omni.ServiceName(name)
@@ -195,10 +288,12 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 				return err
 			}
 		}
-		err = app.WriteFileAtomic(path, []byte(body), 0600)
-		if err == nil && nextToken != nil {
-			if err = app.WriteFileAtomic(tokenPath, nextToken, 0600); err != nil {
-				err = errors.Join(err, app.WriteFileAtomic(path, []byte(raw), 0600))
+		for i, file := range files {
+			if err = app.WriteFileAtomic(file.path, file.data, 0600); err != nil {
+				for _, written := range files[:i] {
+					err = errors.Join(err, app.WriteFileAtomic(written.path, previous[written.path], 0600))
+				}
+				break
 			}
 		}
 		if err != nil {
@@ -207,11 +302,14 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 			}
 			return err
 		}
+		if err := app.WriteFileAtomic(filepath.Join(omniGREDirectory(name), "kharej-setup"), nil, 0600); err != nil {
+			return fmt.Errorf("new Kharej saved; could not save its status marker: %w", err)
+		}
 		_, err = ctOmniRun(ctx, "", "start", name)
 		if err != nil || !IsActive(unit) {
 			return errors.Join(fmt.Errorf("new Kharej saved; Iran could not start %s", unit), err)
 		}
-		return app.WriteFileAtomic(filepath.Join(omniGREDirectory(name), "kharej-setup"), nil, 0600)
+		return nil
 	}
 	return next, commit, nil
 }

@@ -131,6 +131,7 @@ type ShareLink struct {
 	DaggerFree      bool   `json:"dfr,omitempty"`
 	TUNPort         uint32 `json:"tp,omitempty"`
 	HealthPort      uint32 `json:"bh,omitempty"`
+	SetupProbeKey   string `json:"spk,omitempty"`
 	SetupProbePort  uint32 `json:"spp,omitempty"`
 	TunnelLanes     int    `json:"bl,omitempty"`
 	PacketQueue     int    `json:"bq,omitempty"`
@@ -141,12 +142,13 @@ type ShareLink struct {
 	// forges — the receiver turns it into what it expects from its peer, which
 	// is the pairing people get wrong most and the one no wizard question can
 	// really help with.
-	Profile   string `json:"sp,omitempty"`
-	Uplink    string `json:"su,omitempty"`
-	Downlink  string `json:"sd,omitempty"`
-	SrcIPs    string `json:"ss,omitempty"`
-	Stealth   bool   `json:"sl,omitempty"`
-	ICMPReply bool   `json:"si,omitempty"`
+	Profile            string `json:"sp,omitempty"`
+	Uplink             string `json:"su,omitempty"`
+	Downlink           string `json:"sd,omitempty"`
+	SpoofReturnSources string `json:"srs,omitempty"`
+	SrcIPs             string `json:"ss,omitempty"`
+	Stealth            bool   `json:"sl,omitempty"`
+	ICMPReply          bool   `json:"si,omitempty"`
 
 	// Reverse only, and paired. SimpleAuth changes how a wss client proves
 	// itself, and a server expecting the other kind refuses it; the smux
@@ -609,6 +611,7 @@ func MirrorForPeer(l ShareLink) PeerForm {
 			f.Note = "The other end rotates several forged sources, so this side cannot pin one — " +
 				"leave its expected source empty and let the encryption sort the traffic out."
 		}
+		sp.SrcIPs = l.SpoofReturnSources
 		f.Spoof = sp
 		// The listening side of a forged-source carrier cannot learn where its
 		// peer is: every packet it receives carries a forged source. The link
@@ -727,6 +730,11 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 	l := ShareLink{Name: name, Host: strings.TrimSpace(host)}
 
 	switch {
+	case cfg.UDP2Raw.Present():
+		if cfg.UDP2Raw.Side != "iran" {
+			return "", fmt.Errorf("generate the udp2raw Setup link on Iran")
+		}
+		return udp2rawShare(name, cfg.UDP2Raw)
 	case cfg.CTunnel.Present():
 		if cfg.CTunnel.Side != "iran" {
 			return "", fmt.Errorf("generate the C-Tunnel Setup link on Iran")
@@ -819,6 +827,7 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 		if l.Tr == l3.CarrierEasyTier {
 			l.EasyTierProtocol, l.EasyTierReverse = cfg.L3.EasyTierProtocol, cfg.L3.EasyTierReverse
 		}
+		l.SpoofReturnSources = cfg.L3.SpoofPeerSrcIP
 		sc := cfg.L3.SpoofConfig
 		l.Profile, l.Uplink, l.Downlink = sc.SpoofProfile, sc.SpoofUplink, sc.SpoofDownlink
 		l.SrcIPs = strings.Join(nonEmpty(append([]string{sc.SpoofSrcIP}, sc.SpoofSrcPool...)), ", ")
@@ -855,10 +864,6 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 	default:
 		return "", fmt.Errorf("%q is not a tunnel this version can hand over", name)
 	}
-	if cfg.UDP2Raw.Present() && cfg.UDP2Raw.Side == "iran" {
-		return udp2rawShare(name, cfg.UDP2Raw)
-	}
-
 	// A kernel GRE tunnel has no token to hand over, and needs none: what the
 	// two ends share is each other's address and the GRE key.
 	if l.Tok == "" && !(l.Kind == "direct" && l3.PortlessLinkCarrier(l.Tr)) {

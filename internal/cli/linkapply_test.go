@@ -187,6 +187,23 @@ func TestLinkApplyPrintsOnlyTheKnownPeerEndpoint(t *testing.T) {
 	}
 }
 
+func TestKharejWaitingReportDoesNotClaimAConnection(t *testing.T) {
+	previousColor, previousProgress := Color, Progress
+	t.Cleanup(func() { Color, Progress = previousColor, previousProgress })
+	Progress = nil
+	for _, colored := range []bool{false, true} {
+		Color = colored
+		result := ReportLink(manage.LinkApplied{Name: "sample", Kind: "direct", Transport: "gre", Peer: "192.0.2.1", Active: true, MovedKharej: true, WaitingKharej: true})
+		if result.Code != CodeUnhealthy || !strings.Contains(result.Out, "Iran saved the new Kharej") ||
+			!strings.Contains(result.Out, "192.0.2.1") || strings.Contains(result.Out, "confirmed the connection") {
+			t.Fatalf("waiting must be a failed connectivity result while retaining the selected peer: %+v", result)
+		}
+		if colored && !strings.Contains(result.Out, "\033[31;1m!") {
+			t.Fatal("waiting result needs the error color")
+		}
+	}
+}
+
 func TestLinkApplyRefusesWhatItCannotDo(t *testing.T) {
 	prevApply, prevRoot := applyLink, isRoot
 	t.Cleanup(func() { applyLink, isRoot = prevApply, prevRoot })
