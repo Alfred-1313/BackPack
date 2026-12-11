@@ -7,6 +7,7 @@ import (
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/ctunnelcore"
+	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
@@ -125,9 +126,12 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 		c := cfg.Dagger
 		rules = parsePorts(strings.ReplaceAll(c.Ports, "\n", ","))
 		if c.Role == "server" && c.Port != 0 {
-			switch c.Flavor {
-			case "http", "https", "xhttp", "xhttps", "dc6":
-				control = ":" + linkPort(c.Port)
+			if c.Flavor != "tun" {
+				for network, ports := range daggerconnect.IngressPorts(c.Flavor, c.Port) {
+					for _, port := range ports {
+						binds[helperBind{network, ":" + linkPort(port)}] = true
+					}
+				}
 			}
 		}
 	}

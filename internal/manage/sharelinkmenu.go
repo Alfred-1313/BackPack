@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -30,6 +31,23 @@ import (
 func showShareLink(name string) {
 	tui.Clear()
 	tui.Title("Setup Link")
+	if info, err := SetupLinkFor(name, ""); err == nil && info.CanMoveKharej {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		setup, err := PrepareKharejSetup(ctx, name, "")
+		if err != nil {
+			tui.Error("Could not prepare Setup: " + err.Error())
+		} else {
+			printLinkBlock(setup.Link, setup.Where)
+			tui.Info("Keep this screen open. Setup on a new Kharej replaces the previous peer.")
+			if info.MovePeerApply != "" {
+				tui.Info("Move On Iran: use after restoring this tunnel on another Iran server.")
+				fmt.Println(info.MovePeerApply)
+			}
+		}
+		tui.PressEnter()
+		return
+	}
 	printShareLink(name)
 	tui.PressEnter()
 }

@@ -141,6 +141,11 @@ func Build(name string, c config.DaggerConfig) ([]byte, error) {
 	if c.HeartbeatSeconds < 0 || c.HeartbeatSeconds > 60 || (c.Flavor != "tun" && c.HeartbeatSeconds != 0) {
 		return nil, fmt.Errorf("heartbeat must be between 1 and 60 seconds and requires TUN")
 	}
+	if c.SetupProbePort != 0 {
+		if len(c.SetupProbeKey) != 64 || c.SetupProbePort == c.Port {
+			return nil, fmt.Errorf("invalid DaggerConnect Setup health key or port")
+		}
+	}
 	port := strconv.Itoa(int(c.Port))
 	server := c.Role == "server"
 	tr := c.Flavor
@@ -238,7 +243,7 @@ func Build(name string, c config.DaggerConfig) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if c.Free && c.SetupProbePort != 0 && c.Flavor != "tun" {
+		if c.SetupProbePort != 0 && c.Flavor != "tun" {
 			endpoint := peerprobe.Endpoint(c.SetupProbePort)
 			maps = append(maps, portMap{"tcp", endpoint, endpoint})
 		}

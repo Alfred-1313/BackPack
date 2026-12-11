@@ -64,7 +64,7 @@ func daggerShare(name string, c config.DaggerConfig) ShareLink {
 		Host: c.IranIP, Port: linkPort(c.Port), Tok: c.License, PeerHost: c.KharejIP, IranIPv6: c.IranIPv6,
 		HelperHost: c.HTTPHost, HelperPath: c.HTTPPath, Profile: c.TUNProfile, TUNPort: uint32(c.TUNPort),
 		LocalIP: c.IranTunnelIP, PeerIP: c.KharejTunnelIP,
-		TunnelLanes: c.ConnectionPool, TunnelHeartbeat: c.HeartbeatSeconds, SetupProbePort: uint32(c.SetupProbePort),
+		TunnelLanes: c.ConnectionPool, TunnelHeartbeat: c.HeartbeatSeconds, SetupProbePort: uint32(c.SetupProbePort), SetupProbeKey: c.SetupProbeKey,
 		MTU: c.QuantumMTU, DaggerCipher: c.QuantumCipher, DaggerUpload: c.UploadMode, DaggerFree: c.Free,
 	}
 }
@@ -128,7 +128,7 @@ func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 	if mode, ok := strings.CutPrefix(l.Tr, "dagger-"); ok {
 		return applyDaggerPeer(ctx, l.Name, config.DaggerConfig{
 			Role: "client", Flavor: mode, Free: l.DaggerFree, IranIP: l.Host, IranIPv6: l.IranIPv6, KharejIP: l.PeerHost,
-			Port: uint16(port), License: l.Tok, HTTPHost: l.HelperHost, HTTPPath: l.HelperPath, SetupProbePort: uint16(l.SetupProbePort),
+			Port: uint16(port), License: l.Tok, HTTPHost: l.HelperHost, HTTPPath: l.HelperPath, SetupProbePort: uint16(l.SetupProbePort), SetupProbeKey: l.SetupProbeKey,
 			TUNProfile: l.Profile, TUNPort: uint16(l.TUNPort), IranTunnelIP: l.LocalIP, KharejTunnelIP: l.PeerIP,
 			ConnectionPool: l.TunnelLanes, HeartbeatSeconds: l.TunnelHeartbeat,
 			QuantumMTU: l.MTU, QuantumCipher: l.DaggerCipher, UploadMode: l.DaggerUpload,

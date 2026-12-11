@@ -33,7 +33,7 @@ type TunnelInfo struct {
 	CanRoutedSetup      bool   `json:"canRoutedSetup,omitempty"`
 	CanRoutedEdit       bool   `json:"canRoutedEdit,omitempty"`
 
-	// Transport is the raw value the rest of the panel keys off — "tcp",
+	// Transport is the raw value the rest of the panel keys off â€” "tcp",
 	// "l3/pck", "direct/wss". Kept exactly as it was, because the edit form and
 	// several capability checks compare against it.
 	Transport string `json:"transport"`
@@ -43,7 +43,7 @@ type TunnelInfo struct {
 	// from kharej, and what carries it.
 	//
 	// Split here rather than in the browser because the browser would have to
-	// know which prefixes mean what — and would then be a second place that
+	// know which prefixes mean what â€” and would then be a second place that
 	// has to learn about every new tunnel kind, and the place nobody remembers
 	// to update. "l3/pck" on a card was the symptom: an internal name, leaking
 	// out because there was one field where there are two facts.
@@ -83,7 +83,7 @@ type TunnelInfo struct {
 	// every connection.
 	//
 	// State stays "online", because the tunnel is. This is the sentence beside
-	// it that says why nothing works anyway — the reading an operator used to
+	// it that says why nothing works anyway â€” the reading an operator used to
 	// have to go and find in the far machine's journal.
 	ServiceDown string `json:"serviceDown,omitempty"`
 
@@ -98,8 +98,8 @@ type TunnelInfo struct {
 	// panel built both. Empty for a tunnel whose far end was set up by hand,
 	// which is a real and ordinary thing to have.
 	//
-	// The panel needs it to know there is a second side it can act on at all —
-	// a log to read there, its service to start and stop — without
+	// The panel needs it to know there is a second side it can act on at all â€”
+	// a log to read there, its service to start and stop â€” without
 	// asking the fleet about every tunnel on every poll.
 	Node     string `json:"node,omitempty"`
 	PeerName string `json:"peerName,omitempty"`
@@ -127,7 +127,7 @@ type TunnelInfo struct {
 	// KCP link-quality counters; nil on every other transport.
 	KCP *metrics.KCPStats `json:"kcp,omitempty"`
 	// KCPLossPercent is derived from the counters above: how much of the sent
-	// traffic needed resending — the honest answer to "is this link lossy?".
+	// traffic needed resending â€” the honest answer to "is this link lossy?".
 	KCPLossPercent float64 `json:"kcpLossPercent,omitempty"`
 	// Pool is the client's connection pool; nil on a server tunnel and on the
 	// transports that do not keep one.
@@ -163,7 +163,7 @@ type RatePoint struct {
 //
 // It defers to manage, which owns the definition. This used to carry its own
 // copy that knew only the oldest of the three shapes a relay mapping can have,
-// so the current one — the mapping straight to the Telegram API — was listed
+// so the current one â€” the mapping straight to the Telegram API â€” was listed
 // among the operator's ports as something they had configured.
 //
 // The token is not available this early; manage recognises the two
@@ -182,10 +182,10 @@ var tunnelHealthCache = core.NewTTLCache[map[string]manage.Health](3*time.Second
 // gatherTunnels collects per-tunnel info concurrently, including ping and peer
 // geo. State reflects *real* connectivity, not just the local systemd unit:
 //
-//	stopped  — the systemd service is not active
-//	offline  — the service is active but the peer is unreachable (e.g. the other
+//	stopped  â€” the systemd service is not active
+//	offline  â€” the service is active but the peer is unreachable (e.g. the other
 //	           side was stopped); a client stuck reconnecting shows here
-//	online   — active and reachable
+//	online   â€” active and reachable
 //
 // It takes the fleet runner so a paired tunnel can be asked about its far end.
 // nil means "do not ask", which is what every caller without a fleet wants and
@@ -260,7 +260,7 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 		BotRelayPort: relayPort,
 		// The port clients dial. It was declared and documented but
 		// never filled in, so every server card showed a dash where
-		// its own port should be — the one number on the card you
+		// its own port should be â€” the one number on the card you
 		// cannot look up anywhere else on the page.
 		TunnelPort: tunnelPortOf(t.Addr),
 		Country:    manage.TunnelCountry(t.Name),
@@ -325,7 +325,7 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 		fillMetrics(&info, snap)
 	}
 	// The snapshot's uptime describes the last run; on a stopped tunnel
-	// that is history, not state. The traffic totals stay — they are
+	// that is history, not state. The traffic totals stay â€” they are
 	// cumulative and survive restarts by design.
 	if info.State == "stopped" {
 		info.Uptime = ""
@@ -397,12 +397,12 @@ func observeKernelTunnel(info *TunnelInfo, t manage.Tunnel, h manage.Health) {
 func observeInbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, peersByPort map[string][]peerConn, snap metrics.Snapshot, snapErr error) {
 	// Listening side (e.g. the Iran node of a reverse tunnel): we
 	// can't ping our own bind_addr,
-	// but we can detect the connected client(s) — the kharej peers
-	// dialing in — and measure/geo-locate them. This gives the Iran
+	// but we can detect the connected client(s) â€” the kharej peers
+	// dialing in â€” and measure/geo-locate them. This gives the Iran
 	// web panel real per-tunnel health + latency to each kharej.
 	_, tport := splitHostPort(t.Addr)
 	peers := peersByPort[tport]
-	// A datagram listener has no peers in the socket table — the
+	// A datagram listener has no peers in the socket table â€” the
 	// kernel genuinely does not know. The transport does, and writes
 	// it to the metrics file, so fall back to that rather than
 	// showing a working tunnel with no ping and no location.
@@ -437,7 +437,7 @@ func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair m
 		ip := resolveIPCached(h)
 		// A TCP probe is only meaningful for the TCP-based transports.
 		// KCP and UDP listen on a UDP port, so a TCP connect there
-		// always fails — using its result for ping (or worse, for
+		// always fails â€” using its result for ping (or worse, for
 		// liveness) reports a working datagram tunnel as dead, with no
 		// ping. ICMP is the only probe left for those, and it is
 		// best-effort: many routes drop it while carrying the tunnel.
@@ -461,7 +461,7 @@ func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair m
 		info.State = "offline"
 	}
 	// Geo is a lookup against providers this machine may not be
-	// able to reach — on an Iran server it usually cannot — and
+	// able to reach â€” on an Iran server it usually cannot â€” and
 	// when it fails the card shows a dot where a flag belongs and
 	// a dash where a location belongs. A managed server holding
 	// the other end is outside that route and answers for itself,
@@ -483,8 +483,8 @@ func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair m
 	if d := th.ServiceDown; d != nil && info.State == "online" {
 		info.ServiceDown = th.Detail
 	}
-	// When the forwarded service is on the far machine — the Iran end of a
-	// direct tunnel dials out while its users arrive here — only that
+	// When the forwarded service is on the far machine â€” the Iran end of a
+	// direct tunnel dials out while its users arrive here â€” only that
 	// machine can see it refusing. Ask the server holding it, from cache,
 	// never blocking this poll. See farservice.go.
 	if info.ServiceDown == "" && info.State == "online" && paired {
@@ -554,7 +554,7 @@ func (r *rateTracker) sample(name string, snap metrics.Snapshot) []RatePoint {
 
 // The rate history is kept whether or not anybody is looking.
 //
-// It used to be fed only by the tunnel list's poll — so only while a browser
+// It used to be fed only by the tunnel list's poll â€” so only while a browser
 // had the panel open. Close the tab for an hour, sign in again, and every
 // card's chart started from nothing: the first point was the average over the
 // whole hour it had been away (the gap between the last snapshot it had seen
@@ -624,7 +624,7 @@ func fillConfig(info *TunnelInfo, t manage.Tunnel) {
 		peer := cardPeerIP(cfg.KharejSetupPeer)
 		if peer != "" {
 			locate(info, peer)
-			if !manage.KharejSetupConnected(cfg, t.Name) {
+			if !kharejPeerOnlineCached(t.Name, cfg) {
 				info.State, info.StateDetail = "offline", "Waiting for the new Kharej"
 				info.Ping = -1
 			} else {
@@ -765,8 +765,8 @@ func cardPeerIP(addr string) string {
 //
 // It keeps its own preset and limits in its own table, so they are read from
 // there; a field the table does not have stays empty rather than showing a
-// zero that looks like a setting. A [direct] stream tunnel — removed in
-// v2.0.0 — has nothing left to report beyond what the list already says, and
+// zero that looks like a setting. A [direct] stream tunnel â€” removed in
+// v2.0.0 â€” has nothing left to report beyond what the list already says, and
 // why it cannot run.
 func fillDirectConfig(info *TunnelInfo, cfg config.Config) {
 	if !cfg.L3.Enabled() {

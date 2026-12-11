@@ -281,7 +281,7 @@ func (m *ctBatchSuite) answer(f []string, from string) string {
 		}
 		copy := ctBatchSlot{Index: slot.Index, Path: slot.Path, Batch: slot.Batch, Link: slot.Link, Error: slot.Error}
 		m.mu.Unlock()
-		sealed, err := ctExtraSeal(m.key, "batch-next", copy)
+		sealed, err := ctExtraSeal(m.key, "batch-next", &copy)
 		if err != nil {
 			return ""
 		}

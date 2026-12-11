@@ -43,6 +43,17 @@ func PrepareRoutedKharejSetup(ctx context.Context, name, driver, mode string) (S
 		if !validRoutedIPv4(peer) || sameGREEndpoint(host, peer) {
 			return peerJoinResult{}, errors.New("run this command on a different Kharej IPv4 address")
 		}
+		if driver == "gost" {
+			current, err := gostdirect.ReadStatus(filepath.Join(app.ConfigDir, "gost-direct"), name)
+			if err == nil && current.Role == "iran" && sameGREEndpoint(current.Peer, peer) {
+				return original, nil
+			}
+		} else if driver == "omni" {
+			_, current, err := readOmniInstance(name)
+			if err == nil && sameGREEndpoint(current["PEER_IP"], peer) {
+				return original, nil
+			}
+		}
 		var setup peerJoinResult
 		var commit func(context.Context) error
 		switch driver {
@@ -121,10 +132,21 @@ func commitGostKharej(name string, plan gostdirect.PeerSwitch) error {
 		}
 		return err
 	}
+	if err := app.WriteFileAtomic(filepath.Join(app.ConfigDir, "gost-direct", name, "kharej-setup"), nil, 0600); err != nil {
+		return fmt.Errorf("new Kharej saved; could not save its status marker: %w", err)
+	}
 	if err := RestartService(unit); err != nil {
 		return fmt.Errorf("new Kharej saved; Iran could not start %s: %w", unit, err)
 	}
-	return app.WriteFileAtomic(filepath.Join(app.ConfigDir, "gost-direct", name, "kharej-setup"), nil, 0600)
+	return nil
+}
+
+func rotatedOmniMuxAuth(body []byte, oldKey, newKey string) ([]byte, error) {
+	var users map[string][]string
+	if len(body) > 65536 || json.Unmarshal(body, &users) != nil || len(users) != 1 || len(users["backpack:"+oldKey]) == 0 {
+		return nil, errors.New("the OmniTunnel Reverse Mux authentication changed. Reopen Setup link")
+	}
+	return json.Marshal(map[string][]string{"backpack:" + newKey: users["backpack:"+oldKey]})
 }
 
 func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func(context.Context) error, error) {
@@ -146,7 +168,7 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 	}
 	key := fields["KEY"]
 	switch mode {
-	case "udp", "tcp", "mux", "ws", "stripe", "ackless", "hysteria":
+	case "udp", "tcp", "mux", "ws", "stripe", "ackless", "hysteria", "reverse-mux":
 		key, err = ctunnelSecret()
 		if err != nil {
 			return original, nil, err
@@ -156,6 +178,8 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 	next := original
 	next.Token = base64.StdEncoding.EncodeToString([]byte(strings.Join(token, "|")))
 	body := replaceOmniValues(raw, map[string]string{"PEER_IP": peer, "KEY": key})
+	files := []omniGREFile{{path: path, data: []byte(body)}}
+	previous := map[string][]byte{path: []byte(raw)}
 	var previousToken, nextToken []byte
 	tokenPath := filepath.Join(omniGREDirectory(name), "setup-token")
 	if mode == "reverse-mux" || mode == "hysteria" {
@@ -171,6 +195,21 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 		if err != nil {
 			return original, nil, err
 		}
+		files = append(files, omniGREFile{path: tokenPath, data: nextToken})
+		previous[tokenPath] = previousToken
+	}
+	if mode == "reverse-mux" {
+		authPath := filepath.Join(omniGREDirectory(name), "mux-auth.json")
+		oldAuth, err := os.ReadFile(authPath)
+		if err != nil {
+			return original, nil, err
+		}
+		nextAuth, err := rotatedOmniMuxAuth(oldAuth, fields["KEY"], key)
+		if err != nil {
+			return original, nil, err
+		}
+		files = append(files, omniGREFile{path: authPath, data: nextAuth})
+		previous[authPath] = oldAuth
 	}
 	commit := func(ctx context.Context) error {
 		unlock, err := lockOmniInstances()
@@ -178,14 +217,10 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 			return err
 		}
 		defer unlock()
-		current, err := os.ReadFile(path)
-		if err != nil || string(current) != raw {
-			return errors.New("the OmniTunnel changed. Reopen Setup link in the Iran panel")
-		}
-		if previousToken != nil {
-			current, err := os.ReadFile(tokenPath)
-			if err != nil || !bytes.Equal(current, previousToken) {
-				return errors.New("the OmniTunnel Setup data changed. Reopen Setup link in the Iran panel")
+		for path, before := range previous {
+			current, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(current, before) {
+				return errors.New("the OmniTunnel changed. Reopen Setup link in the Iran panel")
 			}
 		}
 		unit := omni.ServiceName(name)
@@ -195,10 +230,12 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 				return err
 			}
 		}
-		err = app.WriteFileAtomic(path, []byte(body), 0600)
-		if err == nil && nextToken != nil {
-			if err = app.WriteFileAtomic(tokenPath, nextToken, 0600); err != nil {
-				err = errors.Join(err, app.WriteFileAtomic(path, []byte(raw), 0600))
+		for i, file := range files {
+			if err = app.WriteFileAtomic(file.path, file.data, 0600); err != nil {
+				for _, written := range files[:i] {
+					err = errors.Join(err, app.WriteFileAtomic(written.path, previous[written.path], 0600))
+				}
+				break
 			}
 		}
 		if err != nil {
@@ -207,11 +244,14 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 			}
 			return err
 		}
+		if err := app.WriteFileAtomic(filepath.Join(omniGREDirectory(name), "kharej-setup"), nil, 0600); err != nil {
+			return fmt.Errorf("new Kharej saved; could not save its status marker: %w", err)
+		}
 		_, err = ctOmniRun(ctx, "", "start", name)
 		if err != nil || !IsActive(unit) {
 			return errors.Join(fmt.Errorf("new Kharej saved; Iran could not start %s", unit), err)
 		}
-		return app.WriteFileAtomic(filepath.Join(omniGREDirectory(name), "kharej-setup"), nil, 0600)
+		return nil
 	}
 	return next, commit, nil
 }

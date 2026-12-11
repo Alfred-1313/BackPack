@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/app"
 )
 
 // RestrictPeer limits the native bridge and optional sync socket to the
@@ -18,6 +19,9 @@ import (
 func RestrictPeer(ctx context.Context, name string, c config.PahlaviConfig) (func(), error) {
 	if c.Role != "server" || c.KharejHost == "" {
 		return func() {}, nil
+	}
+	if err := app.EnsureNFT(ctx); err != nil {
+		return nil, err
 	}
 	peer, err := netip.ParseAddr(c.KharejHost)
 	if err != nil || !peer.Is4() || !peer.IsGlobalUnicast() || c.Port == 0 {

@@ -218,7 +218,7 @@ func TestConnTestBatchSchedulerWaitsForBothCleanupsAndStopCancelsQueue(t *testin
 			if reply := suite.batch.root.coord.answer("batch-join "+a.Tok+" "+join, "127.0.0.1"); reply != "ok" {
 				t.Fatal(reply)
 			}
-			waitSlot := func(index int) ctBatchSlot {
+			waitSlot := func(index int) *ctBatchSlot {
 				t.Helper()
 				for ctx.Err() == nil {
 					reply, err := ctAskContext(ctx, a.Host, a.Coord, fmt.Sprintf("batch-next %s %d", a.Tok, index))
@@ -227,12 +227,12 @@ func TestConnTestBatchSchedulerWaitsForBothCleanupsAndStopCancelsQueue(t *testin
 						if err := ctExtraOpen(key, "batch-next", strings.TrimPrefix(reply, "batch "), &slot); err != nil {
 							t.Fatal(err)
 						}
-						return slot
+						return &slot
 					}
 					time.Sleep(10 * time.Millisecond)
 				}
 				t.Fatal(ctx.Err())
-				return ctBatchSlot{}
+				return nil
 			}
 			slot := waitSlot(0)
 			suite.batch.mu.Lock()
