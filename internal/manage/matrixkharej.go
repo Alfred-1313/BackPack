@@ -6,12 +6,68 @@ import (
 	"errors"
 	"net/netip"
 	"os"
+	"reflect"
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/matrix"
 )
+
+func sameMatrixKharejIdentity(old, next config.MatrixConfig) bool {
+	kharej := next.Direction == matrix.Direct && next.Local.Name == matrix.Main ||
+		next.Direction == matrix.Reverse && next.Local.Name != matrix.Main
+	return kharej && old.Present() && old.Direction == next.Direction && old.Subnet == next.Subnet &&
+		old.Local.Name == next.Local.Name && old.Local.Address == next.Local.Address &&
+		old.Local.IP == next.Local.IP && old.Local.Port == next.Local.Port &&
+		len(old.Ports) == 0 && !old.AcceptUDP && len(next.Peers) == 1 && reflect.DeepEqual(old.Peers, next.Peers)
+}
+
+// Reopening authenticated Setup rotates this node's key. Only the matching
+// Kharej identity may be replaced; an unrelated same-name network is preserved.
+func installMatrixKharejSetup(ctx context.Context, name string, next config.MatrixConfig) (string, bool, error) {
+	if !validName(name) {
+		return "", false, errors.New("invalid Matrix tunnel name")
+	}
+	if err := matrix.Validate(next); err != nil {
+		return "", false, err
+	}
+	matrixMu.Lock()
+	var previous config.Config
+	raw, err := os.ReadFile(app.ConfigPath(name))
+	if errors.Is(err, os.ErrNotExist) {
+		matrixMu.Unlock()
+		return installMatrix(ctx, name, next)
+	}
+	defer matrixMu.Unlock()
+	if err != nil {
+		return "", false, err
+	}
+	if _, err := toml.Decode(string(raw), &previous); err != nil { return "", false, err }
+	if !sameMatrixKharejIdentity(previous.Matrix, next) {
+		return "", false, errors.New("a different Matrix network already uses this name on Kharej")
+	}
+	var body bytes.Buffer
+	var doc map[string]any
+	if _, err := toml.Decode(string(raw), &doc); err != nil { return "", false, err }
+	table, ok := doc["matrix"].(map[string]any)
+	if !ok { return "", false, errors.New("Matrix configuration is missing") }
+	table["local"], table["peers"], table["private_key"] = next.Local, next.Peers, next.PrivateKey
+	table["mtu"], table["txqueuelen"] = next.MTU, next.TxQueueLen
+	if err := toml.NewEncoder(&body).Encode(doc); err != nil {
+		return "", false, err
+	}
+	rendered := body.String()
+	if merged, ok := preserveComments(string(raw), rendered); ok { rendered = merged }
+	if err := app.WriteFileAtomic(app.ConfigPath(name), []byte(rendered), app.TunnelConfigMode); err != nil {
+		return "", false, err
+	}
+	service := app.ServiceName(name)
+	if err := RestartService(service); err != nil {
+		return service, false, errors.Join(err, StopService(service))
+	}
+	return service, IsActive(service), nil
+}
 
 func PrepareMatrixKharej(ctx context.Context, name, node string) (SetupLinkInfo, error) {
 	if !validName(name) {

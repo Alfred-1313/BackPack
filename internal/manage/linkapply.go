@@ -364,7 +364,17 @@ func applyDirectLink(link ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 		current.L3.Enabled() && current.L3.Token == form.Token &&
 		current.L3.Carrier == form.Carrier && current.L3.LocalIP == form.LocalIP &&
 		hostOnly(current.L3.PeerIP) == hostOnly(form.PeerIP) {
-		_, body, err := directBody(form.ToNewDirectTunnel())
+		n := form.ToNewDirectTunnel()
+		if ip := net.ParseIP(link.Host); ip != nil && ip.To4() == nil {
+			n.SetupFamily = "ipv6"
+		}
+		spec, err := n.specFor(form.Name)
+		if err != nil {
+			return LinkApplied{}, err
+		}
+		// Interface allocation and local resource limits belong to this end.
+		spec.Iface, spec.MaxConnections, spec.BandwidthMbps = current.L3.Iface, current.L3.MaxConnections, current.L3.BandwidthMbps
+		_, body, err := directBodyFromSpec(spec)
 		if err != nil {
 			return LinkApplied{}, err
 		}

@@ -20,7 +20,8 @@ type DaggerConfig struct {
 	License string `toml:"license"`
 	// SetupProbePort is the private TCP health forward for a replacement peer.
 	SetupProbePort uint16 `toml:"setup_probe_port,omitempty"`
-	SetupProbeKey  string `toml:"setup_probe_key,omitempty"`
+	// SetupProbeKey authenticates the private health forward independently of the license PSK.
+	SetupProbeKey string `toml:"setup_probe_key,omitempty"`
 	// ConnectionPool applies to the dialing side of stream transports.
 	ConnectionPool int `toml:"connection_pool,omitempty"`
 	// HeartbeatSeconds applies to both ends of a TUN tunnel.

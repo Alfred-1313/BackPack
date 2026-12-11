@@ -3,14 +3,15 @@ package manage
 import (
 	"bytes"
 	"fmt"
-	"github.com/backpack/backpack/internal/daggerconnect"
 	"strings"
 	"testing"
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/enginectl"
 	"github.com/backpack/backpack/internal/eztunnelcore"
+	"github.com/backpack/backpack/internal/matrix"
 )
 
 func TestKharejSwitchRetainsRoutedSettings(t *testing.T) {
@@ -69,6 +70,34 @@ func TestKharejSwitchRotatesReverseCredentials(t *testing.T) {
 		next.Server.Gost.Username != "user" || next.Server.Gost.Listen != ":443" ||
 		next.Server.BindAddr != cfg.Server.BindAddr || strings.Join(next.Server.Ports, "") != "443=8443" {
 		t.Fatal("reverse credential rotation changed other settings")
+	}
+}
+
+func TestKharejSwitchDoesNotActivateEmptyHelperTables(t *testing.T) {
+	old := config.Config{Server: config.ServerConfig{BindAddr: ":45001", Transport: config.TCP,
+		Token: strings.Repeat("a", 64), Ports: []string{"443=8443"}}}
+	var raw bytes.Buffer
+	if err := toml.NewEncoder(&raw).Encode(old); err != nil {
+		t.Fatal(err)
+	}
+	body, err := kharejSwitchConfig(raw.Bytes(), old, "192.0.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var next config.Config
+	if _, err := toml.Decode(body, &next); err != nil {
+		t.Fatal(err)
+	}
+	if next.Server.HasManagedHelper() || next.Server.Token == old.Server.Token {
+		t.Fatal("an unused helper table became active while replacing a TCP peer")
+	}
+	rawLink, err := shareLinkOf("tcp-qa", "192.0.2.1", next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := DecodeShareLink(rawLink)
+	if err != nil || link.Tr != "tcp" {
+		t.Fatal("a TCP Setup changed to a managed HTTPS helper")
 	}
 }
 
@@ -173,6 +202,39 @@ func TestKharejMatrixSetupSelectsOneNode(t *testing.T) {
 	}
 	if _, _, err := findMatrixKharej(peers, "missing"); err == nil {
 		t.Fatal("Setup must refuse a request to replace a node that is absent")
+	}
+}
+
+func TestKharejMatrixRepeatCanOnlyReplaceItsMatchingNode(t *testing.T) {
+	for _, direction := range []string{matrix.Direct, matrix.Reverse} {
+		local := "node_1"
+		if direction == matrix.Direct {
+			local = matrix.Main
+		}
+		old := config.MatrixConfig{Direction: direction, Subnet: "10.230.41.0/24",
+			Local: config.MatrixHost{Name: local, Address: "192.0.2.3", IP: "10.230.41.2", Port: 45001, Key: "previous"},
+			Peers: []config.MatrixHost{{Name: "iran", Address: "192.0.2.1", Key: "iran-key"}}}
+		next := old
+		next.Local.Key = "new-key"
+		next.PrivateKey = "new-private"
+		if !sameMatrixKharejIdentity(old, next) {
+			t.Fatal("the same node must accept its new authenticated key")
+		}
+		changed := next
+		changed.Local.Name = "unrelated"
+		if sameMatrixKharejIdentity(old, changed) {
+			t.Fatal("a different node was accepted")
+		}
+		changed = next
+		changed.Peers = []config.MatrixHost{{Name: "iran", Address: "192.0.2.8", Key: "other-key"}}
+		if sameMatrixKharejIdentity(old, changed) {
+			t.Fatal("a different Iran identity was accepted")
+		}
+		changed = old
+		changed.Ports = []string{"443"}
+		if sameMatrixKharejIdentity(changed, next) {
+			t.Fatal("a local forwarding configuration would be overwritten")
+		}
 	}
 }
 

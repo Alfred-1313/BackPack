@@ -220,9 +220,9 @@ func configuredKharej(cfg config.Config) string {
 		}
 		return hostOnly(cfg.L3.Addr)
 	case cfg.Dagger.Present():
-		return cfg.Dagger.KharejIP
+		return orDefault(cfg.Dagger.KharejIP, cfg.KharejSetupPeer)
 	case cfg.Backhaul.Present():
-		return cfg.Backhaul.KharejIP
+		return orDefault(cfg.Backhaul.KharejIP, cfg.KharejSetupPeer)
 	case cfg.Pengu.Present():
 		return cfg.Pengu.KharejHost
 	case cfg.UDP2Raw.Present():
@@ -298,6 +298,9 @@ func kharejSwitchConfig(raw []byte, cfg config.Config, peer string) (string, err
 		}
 		table["token"] = key
 		for _, helper := range []string{"naive", "gost"} {
+			if helper == "naive" && !cfg.Server.Naive.Enabled() || helper == "gost" && !cfg.Server.Gost.Enabled() {
+				continue
+			}
 			if child, ok := table[helper].(map[string]any); ok && child["password"] != nil {
 				password, err := ctunnelSecret()
 				if err != nil {
@@ -306,7 +309,7 @@ func kharejSwitchConfig(raw []byte, cfg config.Config, peer string) (string, err
 				child["password"] = password
 			}
 		}
-		if xray, ok := table["xray"].(map[string]any); ok && xray["uuid"] != nil {
+		if xray, ok := table["xray"].(map[string]any); ok && cfg.Server.Xray.Enabled() && xray["uuid"] != nil {
 			id, err := managedUUID()
 			if err != nil {
 				return "", err

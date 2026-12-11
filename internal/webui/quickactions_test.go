@@ -30,14 +30,18 @@ func TestTheOverviewOffersTheQuickActions(t *testing.T) {
 	for _, want := range []struct{ label, to string }{
 		{"Health check", "/health"},
 		{"Settings", "/settings"},
-		{"Support", "/support"},
-		{"Bug reports", "https://github.com/Alfred-1313/BackPack/issues"},
+		{"Backup", "/backup"},
 	} {
 		if !strings.Contains(src, `'`+want.label+`'`) {
 			t.Errorf("the overview has no %q action", want.label)
 		}
 		if !strings.Contains(src, want.to) {
 			t.Errorf("the %q action points nowhere: %q is not in overview.js", want.label, want.to)
+		}
+	}
+	for _, removed := range []string{"'Support'", "'Bug reports'"} {
+		if strings.Contains(src, removed) {
+			t.Errorf("the removed overview action returned: %s", removed)
 		}
 	}
 
@@ -48,7 +52,7 @@ func TestTheOverviewOffersTheQuickActions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cannot read icons.js: %v", err)
 	}
-	for _, name := range []string{"pulse", "gear", "life", "bug"} {
+	for _, name := range []string{"pulse", "gear", "box"} {
 		if !strings.Contains(string(icons), name+":") {
 			t.Errorf("the icon set has no %q, so that action draws no icon", name)
 		}

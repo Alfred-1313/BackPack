@@ -45,10 +45,17 @@ func readOmniGRE(name string) (RebuildInfo, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return RebuildInfo{}, err
 	}
-	saved, _ := os.ReadFile(filepath.Join(dir, "panel-settings.json"))
+	saved, savedErr := os.ReadFile(filepath.Join(dir, "panel-settings.json"))
+	if savedErr != nil && !errors.Is(savedErr, os.ErrNotExist) {
+		return RebuildInfo{}, savedErr
+	}
 	tune, _ := os.ReadFile(filepath.Join(app.ServiceDir, omni.ServiceName(name)+".d", "backpack-tuning.conf"))
 	var state struct{ Preset string }
-	_ = json.Unmarshal(saved, &state)
+	if len(saved) != 0 {
+		if err := json.Unmarshal(saved, &state); err != nil {
+			return RebuildInfo{}, fmt.Errorf("invalid saved OmniTunnel settings: %w", err)
+		}
+	}
 	options := omni.ReadSetupOptions(name)
 	if options.Queue == 0 {
 		options.Queue = 1000

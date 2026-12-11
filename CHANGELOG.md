@@ -17,6 +17,8 @@ All notable changes to Backpack are documented here.
   OmniTunnel Reverse Mux login. Include IP Spoofing in Kharej replacement.
 - Reuse a matching Setup on the same host, preserve scheduling and link options,
   and keep tunnel-list requests responsive while verifying the new path.
+- Revoke learned VXLAN peers with an instance-scoped ingress filter, retained
+  across service restarts and removed with the tunnel.
 - Label the backup migration action **Move On Iran**.
 
 ## v2.0.40

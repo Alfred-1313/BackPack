@@ -105,8 +105,15 @@ func ReadStatus(root, name string) (StatusConfig, error) {
 		return out, fmt.Errorf("invalid GOST relay certificate")
 	}
 	var metadata struct{ Peer string }
-	data, _ := os.ReadFile(filepath.Join(dir, "panel-peer.json"))
-	_ = json.Unmarshal(data, &metadata)
+	data, metaErr := os.ReadFile(filepath.Join(dir, "panel-peer.json"))
+	if metaErr != nil && !errors.Is(metaErr, os.ErrNotExist) {
+		return out, metaErr
+	}
+	if len(data) != 0 {
+		if err := json.Unmarshal(data, &metadata); err != nil {
+			return out, fmt.Errorf("invalid GOST peer metadata: %w", err)
+		}
+	}
 	out.Peer = metadata.Peer
 	if out.Role == "iran" {
 		out.Peer = out.ServerName
