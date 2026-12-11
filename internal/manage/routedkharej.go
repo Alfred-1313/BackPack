@@ -3,10 +3,17 @@ package manage
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
 	"net"
 	"net/netip"
 	"os"
@@ -149,6 +156,36 @@ func rotatedOmniMuxAuth(body []byte, oldKey, newKey string) ([]byte, error) {
 	return json.Marshal(map[string][]string{"backpack:" + newKey: users["backpack:"+oldKey]})
 }
 
+func newHysteriaIdentity(peer string) ([]byte, []byte, error) {
+	ip := net.ParseIP(peer)
+	if ip == nil || ip.To4() == nil || !ip.IsGlobalUnicast() {
+		return nil, nil, errors.New("invalid Hysteria Kharej address")
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return nil, nil, err
+	}
+	now := time.Now()
+	cert := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: peer},
+		NotBefore: now.Add(-5 * time.Minute), NotAfter: now.Add(365 * 24 * time.Hour),
+		IPAddresses: []net.IP{ip}, KeyUsage: x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	private, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), nil
+}
+
 func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func(context.Context) error, error) {
 	name, mode := original.Name, original.Mode
 	path := filepath.Join(omniGREDirectory(name), "instance.conf")
@@ -176,10 +213,31 @@ func stageOmniKharej(original peerJoinResult, peer string) (peerJoinResult, func
 	}
 	token[2], token[5] = peer, key
 	next := original
-	next.Token = base64.StdEncoding.EncodeToString([]byte(strings.Join(token, "|")))
 	body := replaceOmniValues(raw, map[string]string{"PEER_IP": peer, "KEY": key})
 	files := []omniGREFile{{path: path, data: []byte(body)}}
 	previous := map[string][]byte{path: []byte(raw)}
+	if mode == "hysteria" {
+		if len(token) != 14 {
+			return original, nil, errors.New("invalid Hysteria TLS Setup material")
+		}
+		certPath := filepath.Join(omniGREDirectory(name), "hy.crt")
+		oldCert, err := os.ReadFile(certPath)
+		if err != nil {
+			return original, nil, err
+		}
+		savedCert, err := base64.StdEncoding.DecodeString(token[12])
+		if err != nil || !bytes.Equal(bytes.TrimSpace(oldCert), bytes.TrimSpace(savedCert)) {
+			return original, nil, errors.New("the Hysteria TLS identity changed. Reopen Setup link")
+		}
+		cert, private, err := newHysteriaIdentity(peer)
+		if err != nil {
+			return original, nil, err
+		}
+		token[12], token[13] = base64.StdEncoding.EncodeToString(cert), base64.StdEncoding.EncodeToString(private)
+		files = append(files, omniGREFile{path: certPath, data: cert})
+		previous[certPath] = oldCert
+	}
+	next.Token = base64.StdEncoding.EncodeToString([]byte(strings.Join(token, "|")))
 	var previousToken, nextToken []byte
 	tokenPath := filepath.Join(omniGREDirectory(name), "setup-token")
 	if mode == "reverse-mux" || mode == "hysteria" {

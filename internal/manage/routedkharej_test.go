@@ -1,10 +1,47 @@
 package manage
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"reflect"
 	"testing"
 )
+
+func TestKharejHysteriaIdentityNamesOnlyTheSelectedPeer(t *testing.T) {
+	cert, key, err := newHysteriaIdentity("192.0.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := tls.X509KeyPair(cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(cert) {
+		t.Fatal("invalid trust certificate")
+	}
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: "192.0.2.3"}); err != nil {
+		t.Fatal("new Hysteria destination is not trusted", err)
+	}
+	if err := leaf.VerifyHostname("192.0.2.2"); err == nil {
+		t.Fatal("old peer still matches the certificate")
+	}
+	again, _, err := newHysteriaIdentity("192.0.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(cert) == string(again) {
+		t.Fatal("a replacement reused its TLS identity")
+	}
+	if _, _, err := newHysteriaIdentity("0.0.0.0"); err == nil {
+		t.Fatal("invalid peer accepted")
+	}
+}
 
 func TestKharejOmniReverseMuxRevokesOnlyTheOldLogin(t *testing.T) {
 	rules := []string{`^R:0[.]0[.]0[.]0:[0-9]+$`}
