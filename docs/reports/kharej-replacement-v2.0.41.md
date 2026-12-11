@@ -15,6 +15,8 @@ changes only its selected node's address/key. Omni rotates native keys and
 Reverse Mux authentication; VXLAN additionally needs a source filter because
 its MAC learning can otherwise restore a path from the previous peer. The
 filter is per instance, survives boot/restart and is removed with that instance.
+Hysteria receives a fresh TLS key/certificate for the new Kharej address, fixing
+the certificate-name failure found by the real-pair test.
 
 ## Verification
 
@@ -29,8 +31,9 @@ filter is per instance, survives boot/restart and is removed with that instance.
   actual HTTP forwarding and the panel backend's peer state for reverse TCP,
   native XTcpMux, Backhaul TCP, C-Tunnel TCP, WatTunnel TCP, EZTunnel TCP,
   Pengu XHTTP, Dagger Free TCP, Pahlavi TCP, Paqet KCP, Matrix Direct/Reverse,
-  GOST 2/3 and Omni Reverse Mux. Repeated Setup was verified for reverse TCP,
-  Matrix, GOST and Reverse Mux. Tests used private config/service mounts and
+  GOST 2/3 and Omni GRE, VXLAN, Reverse Mux and Hysteria. These are 18
+  real-pair scenarios. Repeated Setup was verified for reverse TCP, Matrix,
+  GOST and all four tested Omni modes. Tests used private config/service mounts and
   temporary instances, with cleanup verified on both hosts.
 
 The isolated regression covers XDI reporting, preservation of reverse direction,
