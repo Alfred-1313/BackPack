@@ -11,6 +11,7 @@ import (
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/easytier"
+	"github.com/backpack/backpack/internal/gretapcore"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/vortexl2"
 )
@@ -104,6 +105,15 @@ func (n NewDirectTunnel) easyTierSpec(side directSide, existing string) (l3Spec,
 
 func routedLinkRunnable(carrier string) error {
 	switch strings.ToLower(strings.TrimSpace(carrier)) {
+	case l3.CarrierGRETAP:
+		if err := gretapcore.Require(); err != nil {
+			return err
+		}
+		for _, module := range []string{"gre", "ip_gre"} {
+			if err := exec.Command("modprobe", "-n", module).Run(); err != nil {
+				return fmt.Errorf("this server's running kernel is missing %s; install its GRETAP kernel modules", module)
+			}
+		}
 	case l3.CarrierL2TPv3:
 		if err := vortexl2.Require(); err != nil {
 			return err

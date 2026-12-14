@@ -158,6 +158,9 @@ func applyGREPeer(n NewDirectTunnel, allowFreeName, movePeer, prepareKharejMove 
 	if carrier == l3.CarrierL2TPv3 {
 		local.L2TPVortex = true
 	}
+	if carrier == l3.CarrierGRETAP {
+		local.GRETAPCore = true
+	}
 	if movePeer {
 		local.Addr = n.PeerAddr
 	} else {

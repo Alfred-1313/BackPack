@@ -13,6 +13,7 @@ import (
 	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/gostcore"
 	"github.com/backpack/backpack/internal/gostdirect"
+	"github.com/backpack/backpack/internal/gretapcore"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/pahlavi"
 	"github.com/backpack/backpack/internal/paqetcore"
@@ -49,6 +50,8 @@ func ctCoreID(tr string) string {
 		return "xray"
 	case tr == "udp-padder":
 		return "udp-padder"
+	case tr == l3.CarrierGRETAP:
+		return "gretap"
 	case tr == l3.CarrierL2TPv3:
 		return "vortexl2"
 	case tr == l3.CarrierEasyTier:
@@ -75,6 +78,9 @@ func ctCoreID(tr string) string {
 
 func ctInstalledTestCore(ctx context.Context, id string) string {
 	switch id {
+	case "gretap":
+		v, _ := gretapcore.InstalledVersion()
+		return v
 	case "vortexl2":
 		v, _ := vortexl2.InstalledVersion()
 		return v
@@ -171,6 +177,11 @@ func ctInstallTestCore(ctx context.Context, id, version string) error {
 			return wattunnelcore.InstallUpdate(ctx, version)
 		}
 		return wattunnelcore.Ensure(ctx)
+	case "gretap":
+		if version == "" {
+			version = gretapcore.Version
+		}
+		return gretapcore.InstallUpdate(ctx, version)
 	case "vortexl2":
 		if version == "" {
 			version = vortexl2.Version

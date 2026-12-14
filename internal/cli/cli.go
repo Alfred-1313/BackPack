@@ -177,6 +177,8 @@ func Run(args []string) Result {
 		return runEZTunnel(args[1:])
 	case "vortexl2":
 		return runVortexL2(args[1:])
+	case "gretap":
+		return runGretap(args[1:])
 	case "udp-padder":
 		return runUDPPadder(args[1:])
 	case "easy-mesh":
@@ -635,7 +637,7 @@ func takeJSONFlag(args []string) (bool, []string) {
 // drifting — a command added below is routable immediately.
 func IsCommand(s string) bool {
 	switch s {
-	case "commands", "cores", "network", "paqet", "pahlavi", "ctunnel", "wattunnel", "eztunnel", "vortexl2", "udp2raw", "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3", "sing-box", "xray":
+	case "commands", "cores", "network", "paqet", "pahlavi", "ctunnel", "wattunnel", "eztunnel", "vortexl2", "gretap", "udp2raw", "tunnel", "check", "version", "link", "proxy", "waterwall", "daggerconnect", "backhaul", "pengutunnel", "udp-padder", "easy-mesh", "matrix", "gost-2", "gost-3", "sing-box", "xray":
 		return true
 	}
 	return false

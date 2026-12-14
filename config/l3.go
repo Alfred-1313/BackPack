@@ -18,6 +18,9 @@ type RoutedLinkSettings struct {
 	// L2TPVortex delegates provisioning to the installed VortexL2 core.
 	// Older configurations without this field keep the native provisioner.
 	L2TPVortex bool `toml:"l2tp_vortex,omitempty" json:"-"`
+	// GRETAPCore delegates GRETAP provisioning to the installed Gretap core.
+	// Older configurations without this field keep the legacy provisioner.
+	GRETAPCore bool `toml:"gretap_core,omitempty" json:"-"`
 	// L2TPPeerTunnelID matches the tunnel ID on the other endpoint.
 	L2TPPeerTunnelID uint32 `toml:"l2tp_peer_tunnel_id" json:"l2tpPeerTunnelId,omitempty"`
 	// L2TPSessionID identifies this endpoint's L2TPv3 Ethernet session.

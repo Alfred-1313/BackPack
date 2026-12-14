@@ -188,6 +188,8 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		info.Install = InstallCommand(raw)
 		if l.Tr == l3.CarrierL2TPv3 {
 			info.Install = app.SourceInstallVortexL2Command(raw)
+		} else if l.Tr == l3.CarrierGRETAP {
+			info.Install = app.SourceInstallGretapCommand(raw)
 		}
 		info.Where = "sudo backpack → Setup Kharej → Setup Link"
 		if managedTransport(l.Tr) {

@@ -86,6 +86,10 @@ func restoredCore(t Tunnel, cfg config.Config) (name, binary string) {
 	switch transport {
 	case "matrix":
 		return "Matrix (Tinc)", ""
+	case "gretap":
+		if cfg.L3.GRETAPCore {
+			return "Gretap", ""
+		}
 	case "l2tpv3":
 		if cfg.L3.L2TPVortex {
 			return "VortexL2", ""

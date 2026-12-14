@@ -13,6 +13,7 @@ import (
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/gostcore"
+	"github.com/backpack/backpack/internal/gretapcore"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/pahlavi"
@@ -58,6 +59,10 @@ var coreUpdaters = []coreUpdater{
 	{"vortexl2", vortexl2.Label, vortexl2.Supported, func(ctx context.Context, log func(string)) error {
 		log("Verified release " + vortexl2.Version)
 		return vortexl2.InstallUpdate(ctx, vortexl2.Version)
+	}},
+	{"gretap", gretapcore.Label, gretapcore.Supported, func(ctx context.Context, log func(string)) error {
+		log("Verified release " + gretapcore.Version)
+		return gretapcore.InstallUpdate(ctx, gretapcore.Version)
 	}},
 	{"backpack", "BackPack", nil, func(_ context.Context, log func(string)) error {
 		_, err := ApplyUpdate(log)

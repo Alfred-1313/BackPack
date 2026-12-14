@@ -19,7 +19,7 @@ test('all tunnel cards use direction, transport/core, and performance in that or
 
 test('built-in reverse and direct transports display BackPack', () => {
   for (const id of ['tcp', 'tcpmux', 'stealth', 'pck', 'udp', 'quic', 'kcp', 'ws', 'wss', 'wsmux', 'wssmux',
-    'xdi', 'xdi+fec', 'spoof', 'sni', 'gre', 'ip6gre', 'gretap', 'l3/gre', 'native/tun-tcp']) {
+    'xdi', 'xdi+fec', 'spoof', 'sni', 'gre', 'ip6gre', 'l3/gre', 'native/tun-tcp']) {
     assert.equal(transportDisplay(id).source, 'BackPack', id);
   }
   assert.match(transportOption('tcp', 'TCP'), /<b>TCP<\/b>.*transport-key">BackPack/);
@@ -33,6 +33,7 @@ test('same-name transports identify the actual core in lists and on saved tunnel
     ['Xray', ['xhttp', 'reality']], ['sing-box', ['anytls']], ['sing-box / NaiveProxy', ['naive']],
     ['EasyTier', ['easytier-direct-tcp', 'l3/easytier']],
     ['VortexL2', ['l2tpv3', 'l3/l2tpv3']],
+    ['Gretap', ['gretap', 'l3/gretap']],
     ['OmniTunnel', ['omni-icmp', 'omni/icmp']], ['UDP Padder', ['udp-padder']],
     ['WatTunnel', ['wattunnel-tcp', 'wattunnel/gre', 'wattunnel-xfrm-ipsec', 'wattunnel-dnscrypt-udp']],
   ]) {

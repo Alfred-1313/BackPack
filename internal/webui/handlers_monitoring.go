@@ -16,6 +16,7 @@ import (
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/gostcore"
+	"github.com/backpack/backpack/internal/gretapcore"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/node"
@@ -118,6 +119,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			}
 			if engines[i].Name == vortexl2.Label && vortexl2.Supported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "vortexl2"
+			}
+			if engines[i].Name == gretapcore.Label && gretapcore.Supported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "gretap"
 			}
 			if engines[i].Name == eztunnelcore.Label && eztunnelcore.Supported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "eztunnel"

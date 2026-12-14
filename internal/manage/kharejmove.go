@@ -204,6 +204,8 @@ func PrepareKharejSetup(ctx context.Context, name, requestedHost string) (SetupL
 	stage.Pengu = cfg.Pengu.Present()
 	if cfg.L3.Carrier == l3.CarrierL2TPv3 {
 		stage.Install = app.SourceInstallVortexL2Command(stage.Link)
+	} else if cfg.L3.Carrier == l3.CarrierGRETAP {
+		stage.Install = app.SourceInstallGretapCommand(stage.Link)
 	}
 	return stage, nil
 }

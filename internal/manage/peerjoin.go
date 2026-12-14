@@ -137,8 +137,12 @@ func startPeerJoinProtocol(parent context.Context, host, name, kind string, matr
 	raw := peerJoinScheme + base64.RawURLEncoding.EncodeToString(payload)
 	info := SetupLinkInfo{Name: name, For: "kharej", Kind: kind, Apply: "sudo backpack link apply '" + raw + "'",
 		Install: app.SourceInstallCommand("link", "apply", raw), Where: "Peer terminal", Pending: true, Matrix: matrixJoin}
-	if display, ok := parent.Value(peerSetupDisplayKey{}).(PendingPeerSetup); ok && display.Transport == "l3/"+l3.CarrierL2TPv3 {
-		info.Install = app.SourceInstallVortexL2Command(raw)
+	if display, ok := parent.Value(peerSetupDisplayKey{}).(PendingPeerSetup); ok {
+		if display.Transport == "l3/"+l3.CarrierL2TPv3 {
+			info.Install = app.SourceInstallVortexL2Command(raw)
+		} else if display.Transport == "l3/"+l3.CarrierGRETAP {
+			info.Install = app.SourceInstallGretapCommand(raw)
+		}
 	}
 	expires, _ := ctx.Deadline()
 	var entry *pendingPeerEntry

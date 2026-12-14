@@ -15,6 +15,7 @@ function requiredCores(transport, side = 'server') {
   if (transport.startsWith('easytier')) return ['Easy-Mesh v2'];
   switch (transport) {
     case 'l2tpv3': return ['VortexL2'];
+    case 'gretap': return ['Gretap'];
     case 'waterwall-packet': return ['WaterWall'];
     case 'pahlavi-tcp': return ['Pahlavi'];
     case 'paqet-kcp': return ['Paqet'];

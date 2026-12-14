@@ -20,7 +20,7 @@ func ctDirectPrerequisite(carrier, host string) string {
 		}
 	}
 	switch carrier {
-	case l3.CarrierL2TPv3:
+	case l3.CarrierGRETAP, l3.CarrierL2TPv3:
 		if err := routedLinkRunnable(carrier); err != nil {
 			return err.Error()
 		}
@@ -58,6 +58,9 @@ func (s *ConnTestIran) startPortlessCase(c *connTestCase, i int, carrier, host, 
 		c.l3.WaterWallProtocol = waterwall.DefaultProtocol
 		c.l3.MTU = 1400
 	} else {
+		if carrier == l3.CarrierGRETAP {
+			c.l3.GRETAPCore = true
+		}
 		c.l3.GREKey = freeGREKey()
 	}
 	findL3Preset(preset).apply(&c.l3)
