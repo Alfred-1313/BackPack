@@ -10,22 +10,6 @@ import (
 	"time"
 )
 
-// How the panel learns about a tunnel's far end from here: the peers in the
-// socket table, and the ping and address lookups behind a card.
-
-func tcpPing(host, port string) int {
-	if port == "" {
-		port = "80"
-	}
-	start := time.Now()
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 2*time.Second)
-	if err != nil {
-		return -1
-	}
-	conn.Close()
-	return int(time.Since(start).Milliseconds())
-}
-
 // peerConn is a client (kharej) currently connected to a server tunnel, with
 // the kernel-measured RTT of that socket (ms), or -1 if unknown.
 type peerConn struct {
@@ -33,9 +17,8 @@ type peerConn struct {
 	RTT int
 }
 
-// peerConn's are read with `ss -tin`: the `-i` flag adds a second, indented
-// info line per socket containing `rtt:`, which is the real latency of the
-// tunnel connection (no ICMP needed).
+// These connections identify possible peers for geolocation. A port match
+// alone cannot attribute their RTT to a particular tunnel.
 //
 // The peers of every listening tunnel, from one read of the socket table.
 //
@@ -163,33 +146,6 @@ func parseRTT(line string) int {
 	return int(f + 0.5)
 }
 
-// icmpPing returns the round-trip time to ip in milliseconds using the system
-// ping command, or -1 if unreachable/blocked.
-func icmpPing(ip string) int {
-	out, err := exec.Command("ping", "-c", "1", "-W", "1", ip).CombinedOutput()
-	if err != nil {
-		return -1
-	}
-	s := string(out)
-	idx := strings.Index(s, "time=")
-	if idx < 0 {
-		return -1
-	}
-	var num strings.Builder
-	for _, c := range s[idx+5:] {
-		if (c >= '0' && c <= '9') || c == '.' {
-			num.WriteRune(c)
-		} else {
-			break
-		}
-	}
-	f, err := strconv.ParseFloat(num.String(), 64)
-	if err != nil {
-		return -1
-	}
-	return int(f + 0.5)
-}
-
 func resolveIP(host string) string {
 	if net.ParseIP(host) != nil {
 		return host
@@ -223,20 +179,11 @@ func splitHostPort(addr string) (string, string) {
 // enough to see a stall or a spike, which is what a sparkline is for.
 const rateKeep = 48
 
-// Probing from the panel's poll.
-//
-// The tunnel list is polled every few seconds, and every card used to probe its
-// far end afresh on each poll: a TCP connect that waits up to two seconds when
-// the far end is down, or a ping process that waits one. The whole list waits
-// for its slowest card, so one unreachable server made the page slow for
-// everyone looking at it. A probe's answer now serves the polls after it for a
-// few seconds, and is renewed in the background rather than on the poll's time;
-// only the very first answer for a target is waited for.
-
 // probeFresh is how long an answer stands before it is renewed.
 const probeFresh = 10 * time.Second
 
 type probeEntry struct {
+	done chan struct{}
 	val  int
 	at   time.Time
 	busy bool
@@ -246,41 +193,6 @@ var (
 	probeMu sync.Mutex
 	probes  = map[string]*probeEntry{}
 )
-
-// cachedProbe is fn's last answer for key, renewing it in the background when
-// it is older than probeFresh.
-func cachedProbe(key string, fn func() int) int {
-	probeMu.Lock()
-	e, ok := probes[key]
-	if !ok {
-		probeMu.Unlock()
-		v := fn()
-		probeMu.Lock()
-		probes[key] = &probeEntry{val: v, at: time.Now()}
-		probeMu.Unlock()
-		return v
-	}
-	v := e.val
-	if !e.busy && time.Since(e.at) > probeFresh {
-		e.busy = true
-		go func() {
-			nv := fn()
-			probeMu.Lock()
-			e.val, e.at, e.busy = nv, time.Now(), false
-			probeMu.Unlock()
-		}()
-	}
-	probeMu.Unlock()
-	return v
-}
-
-func tcpPingCached(host, port string) int {
-	return cachedProbe("tcp\x00"+host+"\x00"+port, func() int { return tcpPing(host, port) })
-}
-
-func icmpPingCached(ip string) int {
-	return cachedProbe("icmp\x00"+ip, func() int { return icmpPing(ip) })
-}
 
 // resolveIPCached is resolveIP for the poll: a name's address is kept for a
 // minute and renewed in the background, so a slow resolver costs one wait, not

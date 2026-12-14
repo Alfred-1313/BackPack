@@ -6,31 +6,33 @@ import (
 	"time"
 )
 
-// A card whose far end is down used to cost every poll the whole probe
-// timeout. Only the first answer for a target is waited for; after that the
-// poll gets the last answer at once and the probe is renewed behind it.
-func TestAProbeIsWaitedForOnceAndRenewedBehindThePoll(t *testing.T) {
+func TestLatencyProbesRenewWithoutBlockingOrServingStaleAnswers(t *testing.T) {
+	key := t.Name()
 	var runs atomic.Int32
-	slow := func() int { runs.Add(1); time.Sleep(200 * time.Millisecond); return 42 }
-	key := "test\x00" + t.Name()
-
-	if v := cachedProbe(key, slow); v != 42 {
-		t.Fatalf("first answer %d", v)
+	call := func() int { runs.Add(1); return 42 }
+	if n, ready := asyncTunnelProbe(key, call); ready || n != -1 {
+		t.Fatalf("first poll made up a reading: %d", n)
 	}
-	// Made old, so the next call renews it — without waiting.
+	rows := []TunnelInfo{{State: "online", Ping: -1, latencyKey: key}}
+	waitForLatency(rows)
+	if rows[0].Ping != 42 {
+		t.Fatal("one-shot command missed the result")
+	}
 	probeMu.Lock()
 	probes[key].at = time.Now().Add(-time.Minute)
 	probeMu.Unlock()
-	start := time.Now()
-	if v := cachedProbe(key, slow); v != 42 {
-		t.Fatalf("second answer %d", v)
+	unblock := make(chan struct{})
+	defer close(unblock)
+	slow := func() int { runs.Add(1); <-unblock; return 9 }
+	for range 2 {
+		if n, ready := asyncTunnelProbe(key, slow); ready || n != -1 {
+			t.Fatalf("expired latency reused: %d", n)
+		}
 	}
-	if d := time.Since(start); d > 50*time.Millisecond {
-		t.Fatalf("the poll waited %s for a renewal", d)
-	}
-	cachedProbe(key, slow) // a renewal is already running; no second one
-	time.Sleep(300 * time.Millisecond)
-	if n := runs.Load(); n != 2 {
-		t.Errorf("the probe ran %d times, want 2", n)
+	probeMu.Lock()
+	busy := probes[key].busy
+	probeMu.Unlock()
+	if !busy || runs.Load() > 2 {
+		t.Fatal("expected one renewal")
 	}
 }

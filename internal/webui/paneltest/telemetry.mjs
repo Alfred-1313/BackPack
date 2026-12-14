@@ -21,9 +21,17 @@ assert.match(dashboard.trafficBreakdown(row), /No counters/);
 assert.equal(metrics.values(row)['Traffic in'], 'Unavailable');
 assert.equal(metrics.values(row)['Control channel'], 'Unverified');
 row.publicPing = 43;
-assert.equal(dashboard.latencyReading(row).join(' '), '43 ms ICMP');
+assert.equal(dashboard.latencyReading(row).join(' '), ' No reading');
 Object.assign(row, {trafficSource:'Service IP', ping:24, latencySource:'TCP', inBytes:0, outBytes:23});
-assert.equal(dashboard.latencyReading(row).join(' '), '24 ms TCP');
+assert.equal(dashboard.latencyReading(row).join(' '), '24 ms');
+for (const transport of ['tcp','udp','quic','kcp','l3/gre','backhaul/tcp','pengu/xhttp','omni-gre','gost-direct-v3']) {
+  for (const latencySource of ['TCP','tunnel',undefined]) {
+    assert.equal(dashboard.latencyReading({...row, transport, latencySource}).join(' '), '24 ms');
+  }
+  assert.equal(dashboard.latencyReading({...row, transport, ping:0}).join(' '), '0 ms');
+  assert.equal(dashboard.latencyReading({...row, transport, state:'offline'})[0], '');
+  assert.equal(dashboard.latencyReading({...row, transport, latencySource:'ICMP'})[0], '');
+}
 for (const trafficSource of ['Service IP', 'Open TCP', 'Server IP']) {
   const footer = dashboard.trafficBreakdown({...row, trafficSource});
   assert.equal(footer.replace(/<[^>]+>/g, '').replace(/\s+/g, ' '), '↓ 0 B ↑ 23 B');
@@ -51,6 +59,9 @@ for (const transport of variants) {
     const cold = {name:'TEST', state:'running', transport, direction, ports:'2053', ping:-1,
       peerIP:'192.0.2.7', tunnelPort:4262, preset:'Turbo'};
     const base = dashboard.cardSig(cold);
+    const measured = dashboard.card({...cold,ping:47,latencySource:'TCP',publicPing:99}, 1);
+    assert.match(measured, /class="ping-value">47<\/span><em>ms<\/em>/);
+    assert.doesNotMatch(measured, /ms (TCP|ICMP)/);
     for (const count of [0, 1, 2]) {
       const t = {...cold, rates:row.rates.slice(0, count), hasInterfaceTraffic:count > 0};
       const html = dashboard.card(t, 1);

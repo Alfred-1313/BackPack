@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/controlwire"
+	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/utils"
 	"github.com/sirupsen/logrus"
 )
@@ -74,6 +75,8 @@ func (c controlLoop) run() {
 
 	signals := make(chan byte, 16)
 	go c.read(signals, done)
+	var probed time.Time
+	seenProbe := false
 
 	for {
 		select {
@@ -107,6 +110,27 @@ func (c controlLoop) run() {
 					c.log.Errorf("failed to answer the RTT probe: %v", err)
 					go c.restart()
 					return
+				}
+
+				// Older servers send at most one startup SG_RTT. Wait for a
+				// recurring probe before requesting the return trip, and use
+				// a different byte so echoes cannot trigger one another.
+				if seenProbe && probed.IsZero() {
+					probed = time.Now()
+					if err := c.link.Send(utils.SG_Ping); err != nil {
+						c.log.Errorf("failed to send the RTT probe: %v", err)
+						go c.restart()
+						return
+					}
+				}
+				seenProbe = true
+			case utils.SG_Ping:
+				if !probed.IsZero() {
+					elapsed := time.Since(probed)
+					probed = time.Time{}
+					if elapsed < 6*time.Second && c.ctx.Err() == nil {
+						metrics.ReportPeerRTT(elapsed)
+					}
 				}
 
 			case utils.SG_Closed:

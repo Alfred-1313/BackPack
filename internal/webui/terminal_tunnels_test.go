@@ -25,7 +25,7 @@ func TestTerminalGOSTObservationUsesMatchingGenerationAndFreshness(t *testing.T)
 	} {
 		row := TunnelInfo{State: "running", Ping: -1}
 		applyGostPeerState(&row, "kharej", loadGostPeer("edge", tc.generation), tc.at)
-		if row.State != tc.state || (tc.state == "online" && row.Ping != 8) {
+		if row.State != tc.state || row.Ping != -1 {
 			t.Errorf("%s at %s: got state %s, latency %d", tc.generation, tc.at, row.State, row.Ping)
 		}
 	}

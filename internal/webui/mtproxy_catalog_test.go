@@ -22,8 +22,7 @@ import (
 	"github.com/backpack/backpack/internal/wattunnelcore"
 )
 
-// Exercise both proxy modes for each transport from the actual engine catalogs.
-func TestMTProxyCatalog(t *testing.T) {
+func tcpTransportFixtures() []mtProxyTarget {
 	var targets []mtProxyTarget
 	add := func(role, transport, exit string) {
 		targets = append(targets, mtProxyTarget{tunnel: manage.Tunnel{Transport: transport, Role: role}, exit: exit})
@@ -86,6 +85,13 @@ func TestMTProxyCatalog(t *testing.T) {
 		g.gost = true
 		g.tunnel.Service = "bp-gost-direct-" + version + ".service"
 	}
+	return targets
+}
+
+// Exercise both proxy modes for each transport from the actual engine catalogs.
+func TestMTProxyCatalog(t *testing.T) {
+	const lo = "127.0.0.1"
+	targets := tcpTransportFixtures()
 	t.Logf("%d transport/role entries", len(targets))
 	for _, target := range targets {
 		t.Run(target.tunnel.Transport+"-"+target.tunnel.Role, func(t *testing.T) {

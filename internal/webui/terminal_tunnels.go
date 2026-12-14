@@ -25,7 +25,9 @@ func LocalTunnelReadings() []TunnelInfo {
 
 // LocalRoutedReadings also serves the non-interactive tunnel commands.
 func LocalRoutedReadings() []TunnelInfo {
-	return collectRoutedTunnels(nil, readRoutedInventory(), manage.Systemctl, serviceSince, false)
+	rows := collectRoutedTunnels(nil, readRoutedInventory(), manage.Systemctl, serviceSince, false)
+	waitForLatency(rows)
+	return rows
 }
 
 // The engine-owned devices carry only their own tunnel. Physical interfaces
@@ -102,14 +104,4 @@ func TerminalRoutedTunnels() []TunnelInfo {
 		rows = append(rows, tunnel.info)
 	}
 	return rows
-}
-
-// TerminalPeerPing is a public-path measurement, separate from tunnel RTT.
-func TerminalPeerPing(row TunnelInfo) int {
-	if (row.State != "online" && row.State != "running") || cardPeerIP(row.PeerIP) == "" || cardPeerIP(row.PeerIP) != row.PeerIP || row.Interface != "" ||
-		strings.HasPrefix(row.Transport, "omni-") || strings.HasPrefix(row.Transport, "gost-direct") {
-		return -1
-	}
-	ping, _ := asyncTunnelProbe("terminal-icmp\x00"+row.PeerIP, func() int { return icmpPing(row.PeerIP) })
-	return ping
 }

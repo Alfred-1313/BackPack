@@ -57,12 +57,13 @@ func sockets(data string, targets map[string]Target, result map[string]Sample) {
 		}
 		local, e := netip.ParseAddrPort(f[2])
 		remote, err := netip.ParseAddrPort(f[3])
-		if e != nil || err != nil || remote.Addr().IsLoopback() || remote.Addr().IsUnspecified() {
+		if e != nil || err != nil || remote.Addr().Unmap().IsLoopback() || remote.Addr().Unmap().IsUnspecified() || remote.Addr().Unmap() == local.Addr().Unmap() {
 			continue
 		}
 		var unit string
 		var rx, tx uint64
 		var rtt *int
+		var stale bool
 		for _, field := range f[4:] {
 			k, v, _ := strings.Cut(field, ":")
 			switch k {
@@ -72,6 +73,8 @@ func sockets(data string, targets map[string]Target, result map[string]Sample) {
 				rx = number(v)
 			case "bytes_acked":
 				tx = number(v)
+			case "lastack":
+				stale = number(v) > 15000
 			case "rtt":
 				raw, _, _ := strings.Cut(v, "/")
 				if ms, err := strconv.ParseFloat(raw, 64); err == nil && ms > 0 && ms < 60000 {
@@ -104,7 +107,7 @@ func sockets(data string, targets map[string]Target, result map[string]Sample) {
 			continue
 		}
 		s.Peer = peer
-		if rtt != nil && (s.RTT == nil || *rtt < *s.RTT) {
+		if !stale && rtt != nil && (s.RTT == nil || *rtt < *s.RTT) {
 			s.RTT = rtt
 		}
 		if s.Source != "Service IP" && (rx != 0 || tx != 0) {

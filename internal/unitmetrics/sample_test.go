@@ -51,3 +51,14 @@ func TestDialAndAmbiguity(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestLatencyExcludesLocalAndStaleSockets(t *testing.T) {
+	for _, data := range []string{strings.Replace(socket, "203.0.113.1", "127.0.0.1", 1),
+		strings.Replace(socket, "203.0.113.1", "192.0.2.1", 1), strings.Replace(socket, "cubic", "cubic lastack:18000", 1)} {
+		result := services(service)
+		sockets(data, map[string]Target{unit: {Port: "4262"}}, result)
+		if result[unit].RTT != nil || result[unit].In != 123 {
+			t.Fatal(result)
+		}
+	}
+}

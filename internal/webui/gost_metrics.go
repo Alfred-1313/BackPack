@@ -174,8 +174,10 @@ func applyGostPeerState(info *TunnelInfo, role string, reading gostPeerObservati
 	}
 	info.Ping = -1
 	if !reading.lastSuccess.IsZero() && now.Sub(reading.lastSuccess) <= gostPeerHold {
-		info.State, info.Ping = "online", reading.ping
-		info.StateDetail = "GOST relay verified. Latency measures the TLS handshake."
+		// This handshake establishes relay health only. The latency field
+		// is filled from the live GOST forwarding socket, when present.
+		info.State = "online"
+		info.StateDetail = "GOST relay verified."
 		return
 	}
 	switch {

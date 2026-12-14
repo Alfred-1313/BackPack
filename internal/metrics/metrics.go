@@ -114,7 +114,7 @@ type PoolStats struct {
 // runs per process, so a single value needs no key.
 var peerAddr atomic.Pointer[string]
 
-// peerRTT is measured by a keepalive sent inside the routed tunnel.
+// peerRTT is measured on this tunnel's control channel or data path.
 var peerRTT atomic.Pointer[peerRTTSample]
 
 type peerRTTSample struct {
@@ -152,6 +152,9 @@ func SnapshotConnected() *bool { return connected.Load() }
 // there is a far end at all. Called by every transport when its control channel
 // comes up.
 func ReportPeer(addr string) {
+	if old := peerAddr.Load(); old == nil || *old != addr {
+		peerRTT.Store(nil)
+	}
 	peerAddr.Store(&addr)
 	connected.Store(&yes)
 }

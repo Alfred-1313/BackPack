@@ -207,8 +207,10 @@ function statusBadge(t) {
 }
 
 function latencyReading(t) {
-  if (Number.isFinite(t.ping) && t.ping >= 0) return [String(t.ping), t.latencySource === 'TCP' ? 'ms TCP' : t.latencySource === 'ICMP' ? 'ms ICMP' : 'ms'];
-  if (Number.isFinite(t.publicPing) && t.publicPing >= 0) return [String(t.publicPing), 'ms ICMP'];
+  if (Number.isFinite(t.ping) && t.ping >= 0 && t.latencySource !== 'ICMP'
+      && ['online', 'running', 'unknown', 'checking-peer'].includes(t.state)) {
+    return [String(t.ping), 'ms'];
+  }
   const text = {
     offline: 'No reply', listening: 'Awaiting peer', stopped: 'Unavailable', starting: 'Starting',
     checking: 'Checking…', 'checking-peer': 'Checking…',
@@ -524,7 +526,7 @@ export function dashboard(ctx) {
     let at = null;
     tuns.forEach((t, i) => {
       const sig = cardSig(t);
-      const reading = JSON.stringify([t.ping, t.publicPing, t.latencySource, t.trafficSource, t.hasInterfaceTraffic, !!t.bytesTotal, t.uptime, t.totalBytes, t.inBytes, t.outBytes, t.quotaHit]);
+      const reading = JSON.stringify([t.ping, t.latencySource, t.trafficSource, t.hasInterfaceTraffic, !!t.bytesTotal, t.uptime, t.totalBytes, t.inBytes, t.outBytes, t.quotaHit]);
       const key = t.routedID || t.name;
       let h = held.get(key);
       if (!h || h.sig !== sig) {
