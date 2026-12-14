@@ -21,6 +21,18 @@ const line = (icon, text, label) => {
     <button type="button" class="tl-btn" data-sl-copy="${id}" aria-label="Copy ${esc(label)}">${COPY}<span>Copy</span></button></div>`;
 };
 
+export function moveKharejHTML(mk) {
+  return `
+    ${mk.apply ? `<div class="sl-h"><b>On the new Kharej, as root</b><small>BackPack already installed</small></div>
+      ${line(TERM, mk.apply, 'the Move On Kharej command')}` : ''}
+    ${mk.install ? `<div class="sl-h"><b>New Kharej without BackPack</b><small>Installs BackPack and moves tunnel in one go</small></div>
+      ${line(TERM, mk.install, 'the Move On Kharej install command')}` : ''}
+    ${mk.link ? `<div class="sl-h"><b>Or paste the one-time token</b><small>Peer terminal</small></div>
+      ${line(LINK, mk.link, 'the Move On Kharej token')}` : ''}
+    <div class="tl-note">Run on the new Kharej within 15 minutes. Iran disconnects the old Kharej, rotates the credentials/destination, and connects to the new Kharej.</div>
+    <div class="sh-host"><button type="button" data-move-kharej-load>Generate new token</button></div>`;
+}
+
 export function setupLinkHTML(info) {
   const kharej = info.for === 'kharej';
   const terminal = info.matrix ? 'the new node' : 'Kharej';
@@ -58,12 +70,16 @@ export function setupLinkHTML(info) {
       ${line(TERM, info.apply, 'the command')}
       ${info.setupMayMoveKharej ? '<div class="tl-note">This Setup replaces the existing Kharej. Iran keeps the new destination while the tunnel reconnects.</div>' : ''}
       ${info.movePeerApply ? `<details class="ct-more" ${info.preparedMove ? 'open' : ''}><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>Move On Iran</summary>
-        <p>Run the transfer command on Kharej after you restore the tunnel on the new Iran server. Kharej switches the matching tunnel and rolls back if the new peer fails to answer.${info.movePeerApply.includes("IRAN_SERVER_IP ") ? " Replace IRAN_SERVER_IP with the new server's IP." : ""}</p>
+        <p>Run on Kharej after restoring this tunnel's backup on a new Iran server. Kharej disconnects from the old Iran server, switches to the new Iran server, and rolls back if it cannot connect.${info.movePeerApply.includes("IRAN_SERVER_IP ") ? " Replace IRAN_SERVER_IP with the new Iran server's IP." : ""}</p>
         ${info.prepareMove ? `<form class="sh-host" data-routed-move>
           <label for="routedMoveHost">New Iran IPv4</label>
           <input id="routedMoveHost" name="host" value="${esc(info.detectedHost || '')}" placeholder="This server's IPv4 address" required>
-          <button type="submit">Prepare transfer</button>
-        </form><p data-routed-move-error hidden role="alert"></p>` : line(TERM, info.movePeerApply, 'the tunnel transfer command')}</details>` : ''}
+          <button type="submit">Prepare Move On Iran</button>
+        </form><p data-routed-move-error hidden role="alert"></p>` : line(TERM, info.movePeerApply, 'the Move On Iran command')}</details>` : ''}
+      ${info.canMoveKharej ? `<details class="ct-more" data-move-kharej ${info.moveKharej ? 'open' : ''}><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>Move On Kharej</summary>
+        <p>Run on a new Kharej server. Iran disconnects from the old Kharej, rotates the tunnel secret/destination, and connects to the new Kharej.</p>
+        <div data-move-kharej-body>${info.moveKharej ? moveKharejHTML(info.moveKharej) : '<div class="sh-host"><button type="button" data-move-kharej-load>Prepare Move On Kharej</button></div>'}</div>
+        <p data-move-kharej-error hidden role="alert"></p></details>` : ''}
       ${info.install ? `      <details class="ct-more"><summary><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>Install Backpack on ${terminal}</summary>
         <p>Installs Backpack and sets this tunnel up in one go.</p>
         ${line(TERM, info.install, 'the install command')}</details>` : ''}

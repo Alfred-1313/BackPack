@@ -9,7 +9,7 @@ import * as api from '../api.js';
 import * as store from '../store.js';
 import { openScreen } from '../ui/screen.js';
 import { oops } from '../ui/toast.js';
-import { setupLinkHTML, bindSetupLink } from '../ui/setuplink.js';
+import { setupLinkHTML, moveKharejHTML, bindSetupLink } from '../ui/setuplink.js';
 
 export function shareView(ctx) {
   const name = ctx.params.name;
@@ -33,16 +33,37 @@ export function shareView(ctx) {
 
       const routed = name.startsWith('routed:');
       let loading = false;
+      let currentHost = '';
+      let loadingKharej = false;
+      const loadMoveKharej = async () => {
+        if (loadingKharej) return;
+        const box = body.querySelector('[data-move-kharej-body]');
+        const errEl = body.querySelector('[data-move-kharej-error]');
+        if (!box) return;
+        loadingKharej = true;
+        if (errEl) errEl.hidden = true;
+        box.innerHTML = '<div class="sh-wait" role="status">Preparing Move On Kharej token…</div>';
+        try {
+          const setup = await api.kharejSetupCommand(name, currentHost);
+          box.dataset.loaded = '1';
+          box.innerHTML = moveKharejHTML(setup);
+        } catch (err) {
+          box.innerHTML = '<div class="sh-host"><button type="button" data-move-kharej-load>Try again</button></div>';
+          if (errEl) {
+            errEl.textContent = err.message || String(err);
+            errEl.hidden = false;
+          }
+        } finally {
+          loadingKharej = false;
+        }
+      };
       const draw = async host => {
         if (loading) return;
         loading = true;
+        currentHost = host || '';
         body.innerHTML = '<div class="sh-wait" role="status">Preparing Setup link…</div>';
         try {
-          let info = await api.tunnelLink(name, host);
-          if (info.canMoveKharej) {
-            const setup = await api.kharejSetupCommand(name, host);
-            info = { ...info, ...setup, needsAddress: false };
-          }
+          const info = await api.tunnelLink(name, host);
           if (routed || (info.pending && !info.setupMayMoveKharej)) {
             body.innerHTML = setupLinkHTML({ ...info, detectedHost: store.get().stats?.ipv4 });
             return;
@@ -62,7 +83,15 @@ export function shareView(ctx) {
         if (ev.target.closest('#shRedo')) draw(body.querySelector('#shHost')?.value.trim());
         const retry = ev.target.closest('[data-setup-retry]');
         if (retry) draw(retry.dataset.setupRetry);
+        if (ev.target.closest('[data-move-kharej-load]')) void loadMoveKharej();
       });
+      body.addEventListener('toggle', ev => {
+        const det = ev.target;
+        if (det.matches?.('details[data-move-kharej]') && det.open) {
+          const box = det.querySelector('[data-move-kharej-body]');
+          if (box && !box.dataset.loaded) void loadMoveKharej();
+        }
+      }, true);
       body.addEventListener('submit', async ev => {
         const form = ev.target;
         if (!form.matches('[data-routed-move]')) return;
@@ -96,7 +125,7 @@ async function bindMatrix(body, name) {
       <div class="sl-h"><b>${main ? 'Main' : 'Node'} · ${esc(state.IP)}</b><small>${esc(state.Subnet)}</small></div>
       ${state.Peers.map(peer => `<div class="sh-host">
         <span>${esc(peer.Name)} · ${esc(peer.IP)} · ${peer.Online ? 'Online' : 'Offline'}</span>
-        ${state.CanMoveKharej ? `<button type="button" data-matrix-setup="${esc(peer.Name)}">Setup</button>` : ''}
+        ${state.CanMoveKharej ? `<button type="button" data-matrix-setup="${esc(peer.Name)}">Move On Kharej</button>` : ''}
         ${main ? `<button type="button" data-matrix-remove="${esc(peer.Name)}">Remove</button>` : ''}
       </div>`).join('')}
       ${main ? '<div class="sh-host"><button type="button" data-matrix-invite>Invite a node</button></div>'

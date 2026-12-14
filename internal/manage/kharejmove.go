@@ -202,10 +202,17 @@ func PrepareKharejSetup(ctx context.Context, name, requestedHost string) (SetupL
 	stage.Link = FindSetupLink(stage.Apply)
 	stage.GRE, stage.Host, stage.SetupMayMoveKharej = portless, host, true
 	stage.Pengu = cfg.Pengu.Present()
-	if cfg.L3.Carrier == l3.CarrierL2TPv3 {
+	switch {
+	case cfg.L3.Carrier == l3.CarrierL2TPv3:
 		stage.Install = app.SourceInstallVortexL2Command(stage.Link)
-	} else if cfg.L3.Carrier == l3.CarrierGRETAP {
+	case cfg.L3.Carrier == l3.CarrierGRETAP:
 		stage.Install = app.SourceInstallGretapCommand(stage.Link)
+	case cfg.Server.Gost.Enabled():
+		stage.Install = app.SourceInstallGostCommand(stage.Link, 3)
+	case cfg.Server.Naive.Mode == "anytls":
+		stage.Install = app.SourceInstallAnyTLSCommand(stage.Link)
+	case cfg.Server.Naive.Enabled() || cfg.Server.Xray.Enabled():
+		stage.Install = app.SourceInstallHTTPSCommand(stage.Link)
 	}
 	return stage, nil
 }

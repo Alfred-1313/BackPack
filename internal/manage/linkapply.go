@@ -165,15 +165,21 @@ func ApplySetupLink(raw string, o LinkApplyOptions) (LinkApplied, error) {
 		if !supportsPeerMove(link) {
 			return LinkApplied{}, errors.New("this Setup link does not support moving an existing peer")
 		}
+		if importedLink(link.Tr) {
+			return moveHelperPeer(link, o)
+		}
 		if link.Kind == "reverse" {
 			return moveReversePeer(link, o)
 		}
-		address, err := newPeerAddress(link.Host, o.Host)
-		if err != nil {
-			return LinkApplied{}, err
+		if l3.KernelCarrier(link.Tr) || link.Tr == l3.CarrierL2TPv3 {
+			address, err := newPeerAddress(link.Host, o.Host)
+			if err != nil {
+				return LinkApplied{}, err
+			}
+			link.Host, o.Host = address.String(), address.String()
+			return applyDirectLink(link, o)
 		}
-		link.Host, o.Host = address.String(), address.String()
-		return applyDirectLink(link, o)
+		return moveDirectL3Peer(link, o)
 	}
 	if !importedLink(link.Tr) {
 		if existing := tunnelWithToken(link.Tok); existing != "" {

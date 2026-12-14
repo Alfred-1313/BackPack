@@ -18,6 +18,11 @@ func SourceInstallAnyTLSCommand(link string) string {
 	return sourceInstall(" BP_HELPERS=anytls", []string{"link", "apply", link})
 }
 
+// SourceInstallHTTPSCommand equips a fresh Kharej server with NaiveProxy and Xray.
+func SourceInstallHTTPSCommand(link string) string {
+	return sourceInstall(" BP_HELPERS=naive,xray", []string{"link", "apply", link})
+}
+
 // SourceInstallGostCommand equips the peer with the selected GOST helper.
 func SourceInstallGostCommand(link string, version int) string {
 	helper := "gost"

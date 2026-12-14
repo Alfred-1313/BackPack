@@ -2,6 +2,25 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.56
+
+- **Move On Iran across all cores and transports**:
+  - Extended `--move-peer` (`Move On Iran`) to cover **every** external core
+    (`Backhaul`, `DaggerConnect` IPv4/IPv6, `PenguTunnel`, `Pahlavi`, `Paqet`,
+    `C-Tunnel`, `WatTunnel`, `EZTunnel`, `udp2raw`), all BackPack built-in
+    reverse transports (including `xDiRvs`, `Sudoku`, `Ledger`, `Tide`,
+    `Chameleon`, `Stripe`, and managed HTTPS helpers), all direct L3 carriers
+    (`GRE`, `IP6GRE`, `GRETAP`, `L2TPv3`, `WaterWall`, `EasyTier`, `Spoof`,
+    `xDi`, `PCK`, `SNI`), and routed engines (`OmniTunnel` all modes +
+    `GOST Direct` v2/v3).
+- **Move On Kharej directly below Move On Iran in Tunnel Setup**:
+  - Added a dedicated **`Move On Kharej`** expandable section immediately
+    below **`Move On Iran`** in the panel's Setup dialog (and labeled Matrix
+    peer replacement as `Move On Kharej`), generating on-demand 15-minute
+    replacement tokens with both existing-Kharej and fresh-Kharej install
+    commands so Iran disconnects from the old Kharej, rotates secrets/peer, and
+    connects to the new Kharej.
+
 ## v2.0.55
 
 - Fix **"Install BackPack on Kharej"** one-liner (`internal/app/sourceinstall.go`)

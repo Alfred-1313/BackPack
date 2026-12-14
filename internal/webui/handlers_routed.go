@@ -136,13 +136,14 @@ func (s *server) handleRoutedMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tunnel, ok := configuredRoutedTunnel(req.Name)
-	if !ok || tunnel.info.Transport != "omni-gre" || tunnel.info.Role != "iran" {
-		http.Error(w, "open Move On from the Iran end of an OmniTunnel GRE tunnel", http.StatusBadRequest)
+	if !ok || !strings.HasPrefix(tunnel.info.Transport, "omni-") || tunnel.info.Role != "iran" {
+		http.Error(w, "open Move On Iran from the Iran end of an OmniTunnel tunnel", http.StatusBadRequest)
 		return
 	}
+	mode := strings.TrimPrefix(tunnel.info.Transport, "omni-")
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
-	info, err := manage.PrepareOmniGREMove(ctx, tunnel.info.Name, strings.TrimSpace(req.Host))
+	info, err := manage.PrepareOmniMove(ctx, tunnel.info.Name, mode, strings.TrimSpace(req.Host))
 	s.tunnelList.invalidate()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

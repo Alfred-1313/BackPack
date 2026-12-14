@@ -61,53 +61,80 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		if cfg.CTunnel.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open C-Tunnel Setup on Iran")
 		}
-		info, err := importedSetupLink(ctunnelShare(name, cfg.CTunnel))
+		link := ctunnelShare(name, cfg.CTunnel)
+		info, err := importedSetupLink(link)
 		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		if err == nil && supportsPeerMove(link) {
+			info.MovePeerApply = movePeerCommand(info.Link, link.Host, reverseMoveHostFor(requestedHost, link.Host))
+		}
 		return info, err
 	}
 	if cfgErr == nil && cfg.WatTunnel.Present() {
 		if cfg.WatTunnel.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open WatTunnel Setup on Iran")
 		}
-		info, err := importedSetupLink(wattunnelShare(name, cfg.WatTunnel))
+		link := wattunnelShare(name, cfg.WatTunnel)
+		info, err := importedSetupLink(link)
 		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		if err == nil && supportsPeerMove(link) {
+			info.MovePeerApply = movePeerCommand(info.Link, link.Host, reverseMoveHostFor(requestedHost, link.Host))
+		}
 		return info, err
 	}
 	if cfgErr == nil && cfg.EZTunnel.Present() {
 		if cfg.EZTunnel.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open EZTunnel Setup on Iran")
 		}
-		info, err := importedSetupLink(eztunnelShare(name, cfg.EZTunnel))
+		link := eztunnelShare(name, cfg.EZTunnel)
+		info, err := importedSetupLink(link)
 		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		if err == nil && supportsPeerMove(link) {
+			info.MovePeerApply = movePeerCommand(info.Link, link.Host, reverseMoveHostFor(requestedHost, link.Host))
+		}
 		return info, err
 	}
 	if cfg.UDP2Raw.Present() && cfg.UDP2Raw.Side == "iran" {
 		info, err := udp2rawSetupLink(name, cfg.UDP2Raw)
 		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		if err == nil {
+			info.MovePeerApply = movePeerCommand(info.Link, info.Host, reverseMoveHostFor(requestedHost, info.Host))
+		}
 		return info, err
 	}
 	if cfgErr == nil && cfg.Paqet.Present() {
 		if cfg.Paqet.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open Paqet Setup on Iran")
 		}
-		info, err := importedSetupLink(paqetShare(name, cfg.Paqet))
+		link := paqetShare(name, cfg.Paqet)
+		info, err := importedSetupLink(link)
 		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		if err == nil && supportsPeerMove(link) {
+			info.MovePeerApply = movePeerCommand(info.Link, link.Host, reverseMoveHostFor(requestedHost, link.Host))
+		}
 		return info, err
 	}
 	if cfgErr == nil && cfg.Pahlavi.Present() {
 		if cfg.Pahlavi.Role != "server" {
 			return SetupLinkInfo{}, fmt.Errorf("open Setup link on Iran for Pahlavi")
 		}
-		info, err := importedSetupLink(pahlaviShare(name, cfg.Pahlavi))
+		link := pahlaviShare(name, cfg.Pahlavi)
+		info, err := importedSetupLink(link)
 		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		if err == nil && supportsPeerMove(link) {
+			info.MovePeerApply = movePeerCommand(info.Link, link.Host, reverseMoveHostFor(requestedHost, link.Host))
+		}
 		return info, err
 	}
 	if cfgErr == nil && cfg.Pengu.Present() {
 		if cfg.Pengu.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open Setup link on Iran for PenguTunnel")
 		}
-		info, err := importedSetupLink(penguShare(name, cfg.Pengu))
+		link := penguShare(name, cfg.Pengu)
+		info, err := importedSetupLink(link)
 		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		if err == nil && supportsPeerMove(link) {
+			info.MovePeerApply = movePeerCommand(info.Link, link.Host, reverseMoveHostFor(requestedHost, link.Host))
+		}
 		return info, err
 	}
 	if cfgErr == nil && cfg.Backhaul.Present() {
@@ -122,7 +149,7 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		info, err := importedSetupLink(link)
 		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
 		if err == nil && supportsPeerMove(link) {
-			info.MovePeerApply = movePeerCommand(info.Link, link.Host, reverseMoveHost(requestedHost))
+			info.MovePeerApply = movePeerCommand(info.Link, link.Host, reverseMoveHostFor(requestedHost, link.Host))
 		}
 		return info, err
 	}
@@ -130,8 +157,13 @@ func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 		if cfg.Dagger.Role != "server" {
 			return SetupLinkInfo{}, fmt.Errorf("open Setup link on Iran to get the DaggerConnect join command")
 		}
-		info, err := importedSetupLink(daggerShare(name, cfg.Dagger))
+		link := daggerShare(name, cfg.Dagger)
+		info, err := importedSetupLink(link)
 		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		if err == nil && supportsPeerMove(link) {
+			curHost := orDefault(link.Host, link.IranIPv6)
+			info.MovePeerApply = movePeerCommand(info.Link, curHost, reverseMoveHostFor(requestedHost, curHost))
+		}
 		return info, err
 	}
 	host = strings.Trim(strings.TrimSpace(host), "[]")
