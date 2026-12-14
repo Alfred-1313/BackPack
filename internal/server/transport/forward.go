@@ -27,6 +27,8 @@ type portForwarder struct {
 	ctx       context.Context
 	ports     []string
 	acceptUDP bool
+	// udpOnly opens no TCP listener on the ports (port_protocol = "udp").
+	udpOnly   bool
 	queue     chan LocalTCPConn
 	limits    *limiter
 	listeners *listenerSet
@@ -93,6 +95,14 @@ func (f portForwarder) listen(localAddr, remoteAddr string) {
 	// Counted so a restart can wait for the port to be free again.
 	f.listeners.hold()
 	defer f.listeners.release()
+
+	if f.udpOnly {
+		if f.acceptUDP {
+			go startUDPForward(f.ctx, f.log, localAddr, remoteAddr, f.admitUDP)
+		}
+		<-f.ctx.Done()
+		return
+	}
 
 	listener, err := net.Listen("tcp", localAddr)
 	if err != nil {

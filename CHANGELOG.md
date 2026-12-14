@@ -2,6 +2,23 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.51
+
+- Port upstream `AminMGMT/BackPack`'s new **`internal/plain` stream engine**
+  for built-in BackPack transports (`tcp`, `tcpmux`, `ws`, `wss`, `wsmux`,
+  `wssmux`), with automatic `.compat` fallback for older peers while keeping
+  all custom external cores, MTProxy, and UI/UX intact.
+- Add **`port_protocol = "tcp" | "udp" | "both"`** on built-in reverse and
+  direct tunnels (CLI, Web Panel Add/Edit, and Share Links) plus **forwarded
+  UDP on `tcpmux`, `ws`, `wss`, `wsmux`, and `wssmux`**.
+- Add **stream encryption** (`encryption = "stealth"`, `"stealth+"`, `"scrap"`,
+  and `splash = true`) on built-in stream transports across CLI, Web Panel
+  Add/Edit, and Share Links (using non-colliding `enc` key to keep EasyTier
+  `en` share links 100% compatible).
+- Port **FD exhaustion accept-loop backoff** (`bbd94d3`), **closing unused
+  pooled sockets on generation end** (`4fe509e`), peer authentication updates,
+  and actionable error explanations (`explain.go`).
+
 ## v2.0.50
 
 - Port built-in **`xDiRvs`** (reverse `xdi` over ICMP / ICMPv6) from upstream
