@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -256,6 +257,23 @@ func validateConfig(cfg *config.Config) error {
 	return nil
 }
 
+// managedCarrier names the managed HTTPS helper a side runs, or "" for none.
+func managedCarrier(naive, xray, gost bool, xrayMode, naiveMode string) string {
+	switch {
+	case gost:
+		return "GOST"
+	case xray && xrayMode == "reality":
+		return "REALITY"
+	case xray:
+		return "XHTTP"
+	case naive && naiveMode == "anytls":
+		return "AnyTLS"
+	case naive:
+		return "Naive"
+	}
+	return ""
+}
+
 // checkEncryption refuses an encryption the transport does not carry, rather
 // than starting a tunnel that silently runs without it.
 func checkEncryption(cfg *config.Config) error {
@@ -263,19 +281,30 @@ func checkEncryption(cfg *config.Config) error {
 		name    string
 		tr      config.TransportType
 		enc     config.EncryptionConfig
-		managed bool
+		carrier string // the managed HTTPS helper's name, "" for none
 		addr    string // the tunnel's address, whose port Chameleon's list is against
 	}{
-		{"server", cfg.Server.Transport, cfg.Server.EncryptionConfig, cfg.Server.Naive.Enabled() || cfg.Server.Xray.Enabled(), cfg.Server.BindAddr},
-		{"client", cfg.Client.Transport, cfg.Client.EncryptionConfig, cfg.Client.Naive.Enabled() || cfg.Client.Xray.Enabled(), cfg.Client.RemoteAddr},
+		{"server", cfg.Server.Transport, cfg.Server.EncryptionConfig,
+			managedCarrier(cfg.Server.Naive.Enabled(), cfg.Server.Xray.Enabled(), cfg.Server.Gost.Enabled(), cfg.Server.Xray.Mode, cfg.Server.Naive.Mode),
+			cfg.Server.BindAddr},
+		{"client", cfg.Client.Transport, cfg.Client.EncryptionConfig,
+			managedCarrier(cfg.Client.Naive.Enabled(), cfg.Client.Xray.Enabled(), cfg.Client.Gost.Enabled(), cfg.Client.Xray.Mode, cfg.Client.Naive.Mode),
+			cfg.Client.RemoteAddr},
 	} {
 		mode := side.enc.EncryptionMode()
 		if !config.ValidEncryption(side.enc.Encryption) {
 			return fmt.Errorf("[%s] encryption = %q: use one of %q", side.name, side.enc.Encryption,
 				[]string{config.EncNone, config.EncStealth, config.EncStealthPlus, config.EncShadow, config.EncScrap, config.EncSudoku, config.EncLedger, config.EncTide, config.EncChameleon})
 		}
-		if mode != config.EncNone && side.managed {
-			return fmt.Errorf("[%s] encryption = %q: a tunnel under a managed HTTPS helper is already encrypted by it — leave encryption out", side.name, mode)
+		if side.carrier != "" {
+			// A managed HTTPS helper carries stealth or stealth+ inside it.
+			switch {
+			case side.enc.Splash:
+				return fmt.Errorf("[%s] splash = true: %s takes no splash — leave it out", side.name, side.carrier)
+			case !slices.Contains(config.ManagedEncryptionModes, mode):
+				return fmt.Errorf("[%s] encryption = %q: %s carries %q", side.name, mode, side.carrier, config.ManagedEncryptionModes)
+			}
+			continue
 		}
 		if !config.EncryptionAllowed(side.tr, mode) {
 			if modes := config.EncryptionModes(side.tr); modes != nil {
@@ -305,8 +334,8 @@ func checkSpeed(cfg *config.Config) error {
 		enc     config.EncryptionConfig
 		managed bool
 	}{
-		{"server", cfg.Server.Transport, cfg.Server.SpeedConfig, cfg.Server.EncryptionConfig, cfg.Server.Naive.Enabled() || cfg.Server.Xray.Enabled()},
-		{"client", cfg.Client.Transport, cfg.Client.SpeedConfig, cfg.Client.EncryptionConfig, cfg.Client.Naive.Enabled() || cfg.Client.Xray.Enabled()},
+		{"server", cfg.Server.Transport, cfg.Server.SpeedConfig, cfg.Server.EncryptionConfig, cfg.Server.HasManagedHelper()},
+		{"client", cfg.Client.Transport, cfg.Client.SpeedConfig, cfg.Client.EncryptionConfig, cfg.Client.HasManagedHelper()},
 	} {
 		if err := config.CheckSpeed(side.speed, side.tr, side.enc.EncryptionMode(), side.managed); err != nil {
 			return fmt.Errorf("[%s] %v", side.name, err)

@@ -39,6 +39,13 @@ type Tunnel struct {
 	Ports              []string // server only
 	Service            string
 
+	// Helper is the managed HTTPS carrier ("naive", "xhttp" or "reality")
+	// whose helper the tunnel runs over its loopback tcp transport, and
+	// Public the address that helper listens on (server) or dials (client):
+	// where the far end really is, which Addr, the loopback target, is not.
+	Helper string
+	Public string
+
 	// Unrunnable says why this tunnel's config can no longer start, in the
 	// engine's own words; empty when it can. Set for the two kinds v2.0.0
 	// took out — a [direct] stream tunnel, and an [l3] tunnel on the udp or
@@ -237,9 +244,13 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 		t.Encryption = cfg.Server.EncryptionMode()
 		t.Striped = cfg.Server.Stripes() > 0
 		if cfg.Server.Gost.Enabled() {
-			t.Transport, t.Addr = "gost", cfg.Server.Gost.Listen
+			t.Transport, t.Addr, t.Public = "gost", cfg.Server.Gost.Listen, cfg.Server.Gost.Listen
 		} else if cfg.Server.Naive.Mode == "anytls" {
-			t.Transport, t.Addr = "anytls", cfg.Server.Naive.Listen
+			t.Transport, t.Addr, t.Public = "anytls", cfg.Server.Naive.Listen, cfg.Server.Naive.Listen
+		} else if cfg.Server.Naive.Enabled() {
+			t.Helper, t.Public = "naive", cfg.Server.Naive.Listen
+		} else if cfg.Server.Xray.Enabled() {
+			t.Helper, t.Public = cfg.Server.Xray.Mode, cfg.Server.Xray.Listen
 		}
 	case cfg.Client.RemoteAddr != "":
 		t.Role = "client"
@@ -248,9 +259,13 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 		t.Encryption = cfg.Client.EncryptionMode()
 		t.Striped = cfg.Client.Stripes() > 0
 		if cfg.Client.Gost.Enabled() {
-			t.Transport, t.Addr = "gost", cfg.Client.Gost.Server
+			t.Transport, t.Addr, t.Public = "gost", cfg.Client.Gost.Server, cfg.Client.Gost.Server
 		} else if cfg.Client.Naive.Mode == "anytls" {
-			t.Transport, t.Addr = "anytls", cfg.Client.Naive.Server
+			t.Transport, t.Addr, t.Public = "anytls", cfg.Client.Naive.Server, cfg.Client.Naive.Server
+		} else if cfg.Client.Naive.Enabled() {
+			t.Helper, t.Public = "naive", cfg.Client.Naive.Server
+		} else if cfg.Client.Xray.Enabled() {
+			t.Helper, t.Public = cfg.Client.Xray.Mode, cfg.Client.Xray.Server
 		}
 		t.PeerAddr = t.Addr
 	// A direct tunnel is listed on the same terms as a reverse tunnel, so it

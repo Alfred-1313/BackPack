@@ -250,6 +250,12 @@ func gatherTunnels(run node.Runner) []TunnelInfo {
 // tunnelInfo is one tunnel's card: what its config says, what its snapshot
 // says, and what can be learned about the far end from here.
 func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerConn, run node.Runner) TunnelInfo {
+	// An HTTPS carrier's far end is on its helper's public address; Addr is
+	// the loopback target between the helper and the engine, where the only
+	// peer is the helper itself and nothing can be pinged or located.
+	if t.Public != "" {
+		t.Addr = t.Public
+	}
 	// One read serves both the peer fallback and the traffic fields.
 	snap, snapErr := metrics.Read(app.ConfigDir, t.Name)
 	ports, relayPort, bot := splitBotRelay(t.Ports, "")
@@ -410,10 +416,15 @@ func observeInbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, peersBy
 // observeOutbound fills in the far end of a tunnel this side dials: the server
 // it dials. Health comes from the tunnel, independent of public reachability.
 func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair manage.Pair, paired bool, run node.Runner) {
-	h, _ := splitHostPort(t.Addr)
+	h, port := splitHostPort(t.Addr)
 	if h != "" && h != "0.0.0.0" && h != "::" && h != "[::]" {
 		if ip := resolveIPCached(h); ip != "" {
 			locate(info, ip)
+			if t.Public != "" && port != "" && info.Ping < 0 {
+				if rtt := dialedRTT(ip, port); rtt >= 0 {
+					info.Ping = rtt
+				}
+			}
 		}
 	}
 	info.State = th.State

@@ -166,7 +166,7 @@ func (s *Server) startTransport(ctx context.Context, tr config.TransportType) ru
 	if s.guard == nil {
 		s.guard = network.NewPeerGuard(s.config.Token, s.config.PeerAuth, s.config.PeerPinPath)
 	}
-	if usesPlainEngine(tr, s.config.Naive.Enabled() || s.config.Xray.Enabled()) {
+	if usesPlainEngine(tr, s.config.HasManagedHelper()) {
 		return s.startCompat(ctx, tr)
 	}
 	return s.startEngine(ctx, tr, nil)
@@ -200,7 +200,9 @@ func (s *Server) startEngine(ctx context.Context, tr config.TransportType, onPla
 			BandwidthMbps:  s.config.BandwidthMbps,
 			// Stealth is the TCP transport with a Noise record layer over every
 			// tunnel connection; everything else about it is identical.
-			Stealth:       tr == config.STEALTH,
+			// Under a managed helper, stealth and stealth+ are its encryption.
+			Stealth:       tr == config.STEALTH || s.config.ManagedEncryption() == config.EncStealth,
+			StealthPlus:   s.config.ManagedEncryption() == config.EncStealthPlus,
 			ManagedHelper: s.config.HasManagedHelper(),
 			Guard:         s.guard,
 			OnPlainClaim:  onPlain,

@@ -2,6 +2,27 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.54
+
+- Port upstream `AminMGMT/BackPack` **Connection Test failure diagnostics**
+  (`conntestwhy.go`), reporting Iran engine errors, firewall drop rules on both
+  Iran and Kharej, source IP mismatches, and retrying stage-1 speed setup once
+  with a 10s stream setup deadline.
+- Port upstream **Panel setup-link apply** (`POST /api/tunnel/link/apply` and
+  step-1 "Or from a setup link" box in Add Tunnel), **HTTPS helper public
+  address listing** (`Tunnel.Helper`/`Tunnel.Public` + `dialedRTT` fallback),
+  and **inner stream encryption** (`encryption = "stealth" | "stealth+"`) inside
+  managed HTTPS helpers (`naive`, `anytls`, `xhttp`, `reality`, `gost`), while
+  also fixing `gost` managed helper routing against `usesPlainEngine`.
+- Fix all 3 pre-existing Go test failures:
+  - Document all custom-core configuration keys in `config/*.go` and regenerate
+    `docs/config-reference.md` (`TestEveryConfigKeyIsDocumentedAtItsDeclaration`,
+    `TestTheConfigReferenceIsUpToDate`).
+  - Route `metrics.js` tunnel state check through `lib/tstate.js` (`isUp`)
+    (`TestTheScreensReadTunnelStateThroughOnePlace`).
+  - Supply required `l2tpv3` IDs and `easytier` network name in
+    `TestKnownCarriersValidate`.
+
 ## v2.0.53
 
 - Port upstream `AminMGMT/BackPack`'s **`Speed: Stripe`** (`speed = "stripe"`,

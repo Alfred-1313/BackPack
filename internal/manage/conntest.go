@@ -1399,7 +1399,7 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 		if ctx.Err() != nil {
 			r.Status, r.Detail = ctStopped, "stopped during speed test"
 		} else if err != nil {
-			r.Status, r.Detail = ctUnstable, "speed test failed ("+ctShortErr(err)+")"
+			r.Status, r.Detail = ctUnstable, "carried every echo, but the speed test did not finish ("+ctShortErr(err)+")"
 		} else {
 			ctPutSpeed(&r, speed)
 		}
@@ -1422,6 +1422,7 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 		case <-ctx.Done():
 		}
 	}
+	s.ctExplain(results)
 	s.best = ctComputeBest(results, s.cases, pmtu, s.dir)
 	s.best.Host, s.best.Family = s.link.Host, ctFamily(s.link.Host)
 	if s.best.Family == "IPv6" && s.best.MSS > 0 {
@@ -2278,7 +2279,9 @@ type ctCoordinator struct {
 	skipped     map[string]string // setup errors reported by Kharej
 	directPorts map[string]string // direct listener ports selected on Kharej
 	live        func() []ConnTestResult
-	joined      chan struct{}
+	// kharejFirewall is what the kharej reported its firewall drops.
+	kharejFirewall string
+	joined         chan struct{}
 	fetched     chan struct{}
 	joinOne     sync.Once
 	fetchOn     sync.Once
@@ -2475,6 +2478,15 @@ func (c *ctCoordinator) answer(line, from string) string {
 		}
 		c.skipped[key] = detail
 		c.mu.Unlock()
+		return "ok"
+	}
+	if f[0] == "kharej-firewall" && len(f) == 3 {
+		// What the kharej's own firewall would drop, for Iran's failed rows.
+		if raw, err := base64.RawURLEncoding.DecodeString(f[2]); err == nil && len(raw) <= 400 {
+			c.mu.Lock()
+			c.kharejFirewall = string(raw)
+			c.mu.Unlock()
+		}
 		return "ok"
 	}
 	if f[0] == "carrier" && len(f) == 3 {
@@ -2843,6 +2855,13 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 		return nil, ConnTestBest{}, err
 	}
 	defer echoes.close()
+	// A firewall here is the other half of why a carrier fails: Iran can see
+	// its own, and is told about this one, for its rows.
+	if note := ctFirewallNote(); note != "" {
+		fmt.Fprintf(out, "Note: %s\n", note)
+		_, _ = ctAskContext(ctx, link.Host, link.Coord,
+			"kharej-firewall "+link.Tok+" "+base64.RawURLEncoding.EncodeToString([]byte(note)))
+	}
 
 	var engines []*ctEngine
 	var stopWorker func()

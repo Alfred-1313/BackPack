@@ -612,17 +612,20 @@ func (s Spec) writeEncryption(p func(string, ...any)) {
 	}
 }
 
-// managed reports whether a managed HTTPS helper (naive, xhttp, REALITY)
-// carries the tunnel; it is encrypted by the helper.
+// managed reports whether a managed HTTPS helper (naive, anytls, xhttp,
+// REALITY or GOST) carries the tunnel.
 func (s Spec) managed() bool {
-	return s.NaiveServer.Enabled() || s.NaiveClient.Enabled() || s.XrayServer.Enabled() || s.XrayClient.Enabled()
+	return s.NaiveServer.Enabled() || s.NaiveClient.Enabled() ||
+		s.XrayServer.Enabled() || s.XrayClient.Enabled() ||
+		s.GostServer.Enabled() || s.GostClient.Enabled()
 }
 
 // EncryptionModes is what this spec's transport can be encrypted with, none
-// first; nil for a transport that takes no encryption.
+// first; nil for a transport that takes no encryption. A managed HTTPS
+// helper carries one inside it.
 func (s Spec) EncryptionModes() []string {
 	if s.managed() {
-		return nil
+		return config.ManagedEncryptionModes
 	}
 	return config.EncryptionModes(config.TransportType(s.Transport))
 }

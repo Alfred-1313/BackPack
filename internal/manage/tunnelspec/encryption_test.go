@@ -48,7 +48,7 @@ func TestSetEncryptionFallsBackToNone(t *testing.T) {
 	if s.Encryption.Encrypted() {
 		t.Fatal("ws kept shadow, which it does not carry")
 	}
-	if modes := (Spec{Transport: "tcp", NaiveServer: config.NaiveServerConfig{Listen: "0.0.0.0:443"}}).EncryptionModes(); modes != nil {
-		t.Fatalf("a tunnel under naive offers %v", modes)
+	if modes := (Spec{Transport: "tcp", NaiveServer: config.NaiveServerConfig{Listen: "0.0.0.0:443"}}).EncryptionModes(); len(modes) != len(config.ManagedEncryptionModes) {
+		t.Fatalf("a tunnel under naive offers %v, want %v", modes, config.ManagedEncryptionModes)
 	}
 }

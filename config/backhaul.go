@@ -44,11 +44,12 @@ type BackhaulConfig struct {
 	HTTPHost string `toml:"http_host,omitempty"`
 	// Edge is an optional dial address for WebSocket transports.
 	Edge string `toml:"edge,omitempty"`
-	// Server certificate and key paths are local to Iran. AnyTLS shares its
-	// server name with Kharej as part of the setup link.
+	// CertFile is the server PEM certificate path on Iran for TLS-backed modes.
 	CertFile string `toml:"cert_file,omitempty"`
-	KeyFile  string `toml:"key_file,omitempty"`
-	TLSSNI   string `toml:"tls_sni,omitempty"`
+	// KeyFile is the server PEM private key path on Iran for TLS-backed modes.
+	KeyFile string `toml:"key_file,omitempty"`
+	// TLSSNI is the server name shared with Kharej for AnyTLS certificate verification.
+	TLSSNI string `toml:"tls_sni,omitempty"`
 	// AcceptUDP enables UDP forwarding over the Premium TCP transport.
 	AcceptUDP bool `toml:"accept_udp,omitempty"`
 }

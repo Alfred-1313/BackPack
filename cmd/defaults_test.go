@@ -54,10 +54,30 @@ func TestEncryptionIsCheckedAgainstTheTransport(t *testing.T) {
 	if err := checkEncryption(client(config.TCP, "aes")); err == nil {
 		t.Error("an unknown encryption was accepted")
 	}
-	c := server(config.TCP, "stealth")
+	// Managed HTTPS helpers carry stealth and stealth+ inside them, not scrap
+	// or splash.
+	for _, mode := range []string{"", "none", "stealth", "stealth+"} {
+		c := server(config.TCP, mode)
+		c.Server.Naive.Listen = "0.0.0.0:443"
+		if err := checkEncryption(c); err != nil {
+			t.Errorf("%q under naive refused: %v", mode, err)
+		}
+		c = server(config.TCP, mode)
+		c.Server.Gost.Listen = "0.0.0.0:443"
+		if err := checkEncryption(c); err != nil {
+			t.Errorf("%q under gost refused: %v", mode, err)
+		}
+	}
+	c := server(config.TCP, "scrap")
 	c.Server.Naive.Listen = "0.0.0.0:443"
-	if err := checkEncryption(c); err == nil || !strings.Contains(err.Error(), "managed HTTPS helper") {
-		t.Errorf("stealth under naive: %v, want a refusal", err)
+	if err := checkEncryption(c); err == nil {
+		t.Errorf("scrap under naive: <nil>, want a refusal")
+	}
+	c = server(config.TCP, "stealth")
+	c.Server.Naive.Listen = "0.0.0.0:443"
+	c.Server.Splash = true
+	if err := checkEncryption(c); err == nil {
+		t.Errorf("splash under naive: <nil>, want a refusal")
 	}
 	// Splash rides TLS on wss and wssmux; elsewhere it needs an encryption.
 	s := server(config.WSS, "")

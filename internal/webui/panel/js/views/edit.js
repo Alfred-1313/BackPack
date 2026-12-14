@@ -385,8 +385,9 @@ function shapeForTransport(root, settings, tunnel) {
   const encModes = ((wireControls.opts || {}).encryption || {})[t] || [];
   show(byName('tune.encryption'), !direct && encModes.length > 1);
   // Splash needs encrypted traffic (config.SplashAllowed): wss, wssmux, or
-  // any of the others with an encryption; the server drops it elsewhere.
-  show(byName('tune.splash'), !direct && encModes.length > 1);
+  // any of the others with an encryption; managed helpers take no splash.
+  show(byName('tune.splash'), !direct && encModes.length > 1 &&
+    !['naive', 'xhttp', 'reality', 'gost', 'anytls'].includes(t));
   root.querySelectorAll('.sel[data-name="tune.encryption"] .selopt').forEach(b => {
     b.hidden = !encModes.includes(b.dataset.value);
   });

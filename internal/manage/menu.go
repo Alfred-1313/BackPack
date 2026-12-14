@@ -575,6 +575,15 @@ func editManagedTunnelMenu(name string, spec TunnelSpec) bool {
 		func() { changeTunnelPreset(name, spec) },
 		func() { editMSS(name, spec) },
 	}
+	// The helper carries an encryption inside it.
+	if len(spec.EncryptionModes()) > 1 {
+		tui.Info("Encryption      : " + encryptionLabel(spec.Encryption.EncryptionMode()))
+		opts = append(opts, tui.Option{
+			Title: "Encryption: " + encryptionLabel(spec.Encryption.EncryptionMode()),
+			Desc:  "the other side must match",
+		})
+		actions = append(actions, func() { changeEncryption(name, spec) })
+	}
 	if spec.Role == "server" {
 		tui.Info("Forwarded Ports : " + strings.Join(VisiblePorts(spec.Ports, spec.Token), ", "))
 		opts = append(opts, tui.Option{Title: "Forwarded Ports", Desc: "TCP services on Kharej"}, tui.Option{Title: "Limits", Desc: "connections and bandwidth"})
