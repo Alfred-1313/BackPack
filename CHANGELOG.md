@@ -2,6 +2,25 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.50
+
+- Port built-in **`xDiRvs`** (reverse `xdi` over ICMP / ICMPv6) from upstream
+  `AminMGMT/BackPack` into the `ICMP` transport family, strictly labeled
+  `BackPack` with full support for Performance presets, Optional tuning,
+  PROXY protocol, Edit, Move On, Connection Test, and MTProxy (`Fake TLS` + `WEB`).
+- Port full **`xDi` over IPv6 (`ICMPv6`)** support for both Direct (`xDi`) and
+  Reverse (`xDiRvs`) tunnels, including `ip6tables` echo/accept guards,
+  ICMPv6 BPF filtering, `XdiOverheadV6`, `sendWhole` (`IP_PMTUDISC_PROBE` /
+  `IPV6_PMTUDISC_PROBE`) for accurate Direct `xDi` path MTU discovery, and
+  `ENOBUFS`/`EMSGSIZE` resilience.
+- Port core stability fixes from upstream `AminMGMT/BackPack`:
+  - Fix UDP control port release race on tunnel restart.
+  - Fix direct L3 forwarder busy-port retry so one held forwarded port does
+    not drop and restart other working ports.
+  - Fix Paqet datagram lane send/receive counter ordering.
+  - Upgrade Connection Test speed staging to climb `4 → 16 → 32 → 64`
+    connections while throughput keeps improving (`>= 10%` gain).
+
 ## v2.0.49
 
 - Bind the licensed DaggerConnect launcher (`DaggerLauncher` `v1.4.1`, Linux

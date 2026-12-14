@@ -67,10 +67,11 @@ func ConnTestEstimate(o ConnTestOptions) time.Duration {
 	return estimate
 }
 
-// ConnTestSpeedTime estimates one measurement in each direction at every
-// configured connection count, for each healthy tunnel.
+// ConnTestSpeedTime estimates one measurement in each direction, counted at one
+// stage past the ones that always run so fast paths do not push countdowns far
+// behind.
 func ConnTestSpeedTime(tunnels int) time.Duration {
-	return time.Duration(tunnels) * (time.Duration(2*len(ctSpeedStages))*(ctSpeedWarmup+ctSpeedMaximum) + time.Second)
+	return time.Duration(tunnels) * (time.Duration(2*(ctSpeedAlways+1))*(ctSpeedWarmup+ctSpeedMaximum) + time.Second)
 }
 
 // ConnTestSpeedLeft estimates what is left of the speed phase from the rows'
@@ -152,3 +153,7 @@ func ConnTestTimeLeft(rows []ConnTestResult) time.Duration {
 // ConnTestName is a tested transport's name as the menus print it: "TCP MUX",
 // "KCP FEC", "Iran→Kharej".
 func ConnTestName(tr string) string { return ctName(tr) }
+
+// ConnTestNameOf is ConnTestName for a row of the given kind: "xDiRvs" for
+// the reverse xdi, "xDi" for the direct one.
+func ConnTestNameOf(kind, tr string) string { return ctNameOf(kind, tr) }

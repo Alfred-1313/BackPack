@@ -80,9 +80,10 @@ const connTestKind = "test"
 
 // Which transports a test covers: every one the wizards offer. Spoof joins
 // the direct ones when the operator names a source to forge (see
-// ConnTestOptions.SpoofSrc); pck, on either side, needs root on both servers.
+// ConnTestOptions.SpoofSrc); pck, on either side, and the reverse xdi
+// (xDiRvs) need root on both servers.
 var (
-	connTestReverse = []string{"tcp", "tcpmux", "stealth", "pck", "ws", "wss", "wsmux", "wssmux", "kcp", "quic", "udp", "udp-padder", "naive", "anytls", "xhttp", "reality"}
+	connTestReverse = []string{"tcp", "tcpmux", "stealth", "pck", "ws", "wss", "wsmux", "wssmux", "kcp", "quic", "udp", "udp-padder", "xdi", "naive", "anytls", "xhttp", "reality"}
 	// GRE follows the address family of the path. Spoof joins these as above.
 	connTestDirect = []string{
 		l3.CarrierPck, l3.CarrierXdi, ctXdiFEC, "sni", l3.CarrierGRE,
@@ -104,8 +105,9 @@ func ctDirectCarrier(tr string) string {
 	return tr
 }
 
-// connTestNeedsRoot is a reverse transport that builds its own packets.
-func connTestNeedsRoot(tr string) bool { return tr == "pck" || tr == "udp-padder" }
+// connTestNeedsRoot is a reverse transport that builds its own packets: pck,
+// udp-padder, and xdi on its raw ICMP socket.
+func connTestNeedsRoot(tr string) bool { return tr == "pck" || tr == "udp-padder" || tr == "xdi" }
 
 // Variables rather than constants so a test can run the whole thing in
 // seconds.
@@ -605,8 +607,9 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			s.startManagedCase(c, used, o)
 			continue
 		}
+		// xDiRvs runs over ICMPv6 as well; pck builds IPv4 packets.
 		if ctFamily(host) == "IPv6" && tr == "pck" {
-			c.skip = "PCK uses raw IPv4 packets; IPv6 is not supported"
+			c.skip = ctNameOf("reverse", tr) + " uses raw IPv4 packets; IPv6 is not supported"
 			continue
 		}
 		if connTestNeedsRoot(tr) && !s.root {

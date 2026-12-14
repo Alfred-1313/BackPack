@@ -28,6 +28,8 @@ const cardNames = new Map([
   ['xhttp', 'XHTTP / TLS'],
   ['reality', 'REALITY / Vision'],
   ['udp-padder', 'UDP Padder'],
+  ['xdi', 'xDiRvs'],
+  ['l3/xdi', 'xDi'],
   ['tcpmux', 'TCP Mux'],
   ['wsmux', 'WS Mux'],
   ['wssmux', 'WSS Mux'],

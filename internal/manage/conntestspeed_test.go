@@ -57,9 +57,9 @@ func TestSpeedRunsEveryStageAndReportsAMaximum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Two directions, each at four and then sixteen connections.
-	if got, want := conns.Load(), int32(2*(4+16)); got != want {
-		t.Errorf("%d connections opened, want %d — a stage was skipped", got, want)
+	// Two directions, each at least at four and then sixteen connections.
+	if got, minWant := conns.Load(), int32(2*(4+16)); got < minWant {
+		t.Errorf("%d connections opened, want at least %d — an initial stage was skipped", got, minWant)
 	}
 	if r.download <= 0 || r.upload <= 0 {
 		t.Fatalf("download %.1f, upload %.1f", r.download, r.upload)
@@ -68,7 +68,7 @@ func TestSpeedRunsEveryStageAndReportsAMaximum(t *testing.T) {
 		t.Errorf("max ↓ %.1f / ↑ %.1f is below the sustained ↓ %.1f / ↑ %.1f",
 			r.downloadPeak, r.uploadPeak, r.download, r.upload)
 	}
-	if r.streams != 4 && r.streams != 16 {
+	if r.streams != 4 && r.streams != 16 && r.streams != 32 && r.streams != 64 {
 		t.Errorf("streams = %d", r.streams)
 	}
 }
@@ -184,7 +184,7 @@ func TestUploadCountsArePacedAndComplete(t *testing.T) {
 // The panel keeps the time for each remaining measurement only after speed
 // testing starts.
 func TestTheSpeedPhaseCountdown(t *testing.T) {
-	speed := time.Duration(2*len(ctSpeedStages))*(ctSpeedWarmup+ctSpeedMaximum) + time.Second
+	speed := ConnTestSpeedTime(1)
 	for _, c := range []struct {
 		phases []string
 		want   time.Duration
@@ -197,5 +197,17 @@ func TestTheSpeedPhaseCountdown(t *testing.T) {
 		if got := ConnTestSpeedLeft(c.phases); got != c.want {
 			t.Errorf("%q: %v left, want %v", c.phases, got, c.want)
 		}
+	}
+}
+
+func TestSpeedClimbStopsBelowGainThreshold(t *testing.T) {
+	if !ctSpeedClimbs(0, 10, 0) {
+		t.Fatal("first stage must always advance to second")
+	}
+	if !ctSpeedClimbs(1, 11.1, 10) {
+		t.Fatal("11% gain should climb to 32 connections")
+	}
+	if ctSpeedClimbs(1, 10.5, 10) {
+		t.Fatal("5% gain should stop climbing")
 	}
 }

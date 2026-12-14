@@ -47,7 +47,7 @@ const mtProxyPahlaviCarrier = "pahlavi/tcp"
 
 var mtProxyReverseCarriers = func() []string {
 	carriers := []string{
-		"tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "pck", "quic", "kcp", "gost", "anytls",
+		"tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "pck", "xdi", "quic", "kcp", "gost", "anytls",
 		"stealth", "naive", "xhttp", "reality",
 		"native/xtcpmux", "native/xwsmux", "native/dagger-http", "native/dagger-https", "native/dagger-xhttp",
 		"paqet/kcp", mtProxyPahlaviCarrier,

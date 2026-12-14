@@ -604,7 +604,7 @@ export function addView(ctx, replaceName = '') {
         const iran = chosen.side === 'server';
         const row = sel => root.querySelector(sel)?.closest('.f3, .tg3');
         const set = (sel, yes) => { const r = row(sel); if (r) r.hidden = !yes; };
-        const proxyOK = ['tcp', 'tcpmux', 'kcp', 'wsmux', 'wssmux', 'stealth', 'quic', 'pck'].includes(t);
+        const proxyOK = ['tcp', 'tcpmux', 'kcp', 'wsmux', 'wssmux', 'stealth', 'quic', 'pck', 'xdi'].includes(t);
         set('[data-name="proxyProtocol"]', iran && proxyOK);
         set('#ft-zeroCopy', t === 'tcp');
         set('#ft-mss', !isDatagram(t));

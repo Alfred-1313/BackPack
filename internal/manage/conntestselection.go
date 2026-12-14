@@ -24,7 +24,7 @@ func ConnTestTransportOptions(kind string) []ConnTestTransport {
 	options := make([]ConnTestTransport, 0, len(native))
 	add := func(id string) {
 		if !slices.ContainsFunc(options, func(o ConnTestTransport) bool { return o.ID == id }) {
-			options = append(options, ConnTestTransport{ID: id, Name: ctName(id)})
+			options = append(options, ConnTestTransport{ID: id, Name: ctNameOf(kind, id)})
 		}
 	}
 	for _, id := range native {

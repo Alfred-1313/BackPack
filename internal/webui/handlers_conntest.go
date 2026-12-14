@@ -180,7 +180,7 @@ func (c *conntestRunner) finish(ctx context.Context, failure string, best *manag
 
 func rowOf(r manage.ConnTestResult) conntestRow {
 	return conntestRow{
-		Kind: r.Kind, Tr: r.Transport, Name: manage.ConnTestName(r.Transport),
+		Kind: r.Kind, Tr: r.Transport, Name: manage.ConnTestNameOf(r.Kind, r.Transport),
 		Status: r.Status, Failure: r.Failure, Detail: r.Detail, OK: r.OK, Tried: r.Tried, Total: r.Total,
 		RTTms: r.RTTms, Mbps: r.Mbps, Connect: r.Connect,
 		UploadMbps: r.UploadMbps, Phase: r.Phase,

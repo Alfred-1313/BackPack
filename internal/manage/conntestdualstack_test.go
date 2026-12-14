@@ -152,7 +152,7 @@ func TestAnUnreachablePathDoesNotHoldTheOtherFamilyForTheJoinTimeout(t *testing.
 func TestIPv6RawCarriersAreSkippedBeforeStartingAnEngine(t *testing.T) {
 	ctRequireIPv6(t)
 	previous := connTestReverse
-	connTestReverse = []string{"pck"}
+	connTestReverse = []string{"pck", "xdi"}
 	defer func() { connTestReverse = previous }()
 	s, _, err := StartConnTestIran(ConnTestOptions{Host: "::1", Direct: true, SpoofSrc: ConnTestSpoofSource})
 	if err != nil {
@@ -160,8 +160,10 @@ func TestIPv6RawCarriersAreSkippedBeforeStartingAnEngine(t *testing.T) {
 	}
 	defer s.Close()
 	for _, c := range s.cases {
+		// xDi, direct and reverse (xDiRvs), runs over ICMPv6; the other raw
+		// carriers require IPv4.
 		raw := c.kind == "spoof" || c.tr == "pck" || c.tr == "sni" ||
-			ctDirectCarrier(c.tr) == l3.CarrierXdi || c.tr == l3.CarrierGRETAP || c.tr == l3.CarrierL2TPv3 || c.tr == l3.CarrierWaterWall
+			c.tr == l3.CarrierGRETAP || c.tr == l3.CarrierL2TPv3 || c.tr == l3.CarrierWaterWall
 		if raw && !strings.Contains(c.skip, "IPv6 is not supported") {
 			t.Errorf("%s/%s not explicitly unsupported: %s", c.kind, c.tr, c.skip)
 		}
