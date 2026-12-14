@@ -14,7 +14,7 @@ import (
 func ctDirectPrerequisite(carrier, host string) string {
 	if ctFamily(host) == "IPv6" {
 		switch carrier {
-		case l3.CarrierGRE, l3.CarrierIP6GRE, l3.CarrierEasyTier:
+		case l3.CarrierGRE, l3.CarrierIP6GRE, l3.CarrierEasyTier, l3.CarrierXdi:
 		default:
 			return ctName(carrier) + " requires an IPv4 path; IPv6 is not supported"
 		}

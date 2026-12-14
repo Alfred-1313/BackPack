@@ -6,6 +6,8 @@ test('all tunnel cards use direction, transport/core, and performance in that or
   const rows = [
     [{ direction: 'direct', transport: 'omni-gre', carrier: 'GRE (IPv4)', preset: 'Aggressive' }, 'Direct', 'GRE (IPv4)', 'OmniTunnel', 'Aggressive'],
     [{ direction: 'reverse', transport: 'tcp', preset: 'Turbo' }, 'Reverse', 'TCP', 'BackPack', 'Turbo'],
+    [{ direction: 'reverse', transport: 'xdi', preset: 'Turbo' }, 'Reverse', 'xDiRvs', 'BackPack', 'Turbo'],
+    [{ direction: 'direct', transport: 'l3/xdi', preset: 'Turbo' }, 'Direct', 'xDi', 'BackPack', 'Turbo'],
     [{ direction: 'direct', transport: 'gost-direct-v2', preset: 'Balance' }, 'Direct', 'GOST 2', 'GOST', 'Balance'],
     [{ direction: 'direct', transport: 'gost-direct' }, 'Direct', 'GOST 3', 'GOST', 'No preset'],
     [{ direction: 'direct', transport: 'l3/l2tpv3', core: 'BackPack', preset: 'Custom' }, 'Direct', 'L2TPv3 (IP)', 'BackPack', 'Custom'],

@@ -341,7 +341,7 @@ const needsTLS = t => ['wss', 'wssmux'].includes(t);
 const isKCP = t => ['kcp', 'xdi', 'spoof', 'pck'].includes(t);
 const isDatagram = t => ['udp', 'udp-padder', 'kcp', 'xdi', 'quic', 'pck'].includes(t);
 const takesProxyProtocol = t =>
-  ['tcp', 'tcpmux', 'kcp', 'wsmux', 'wssmux', 'stealth', 'quic', 'pck'].includes(t);
+  ['tcp', 'tcpmux', 'kcp', 'wsmux', 'wssmux', 'stealth', 'quic', 'pck', 'xdi'].includes(t);
 
 function shapeForTransport(root, settings, tunnel) {
   const t = String(settings.transport || tunnel?.transport || '').toLowerCase();
