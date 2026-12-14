@@ -9,23 +9,24 @@ import (
 )
 
 func TestEveryDaggerPanelTransportHasAConnectionTest(t *testing.T) {
-	rows := map[string]*connTestCase{}
 	for _, c := range ctExtraCases() {
-		if !strings.HasPrefix(c.tr, "native-dagger-") {
-			continue
+		if strings.HasPrefix(c.tr, "native-") {
+			t.Errorf("unexpected native BackPack duplicate in Connection Test: %q", c.tr)
 		}
-		if rows[c.tr] != nil {
-			t.Fatalf("duplicate transport test %q", c.tr)
-		}
-		rows[c.tr] = c
 	}
 	for _, option := range BackhaulOptions() {
-		if !strings.HasPrefix(option.ID, "native-dagger-") {
-			continue
+		if strings.HasPrefix(option.ID, "native-") {
+			t.Errorf("unexpected native BackPack duplicate in BackhaulOptions: %q", option.ID)
 		}
-		c := rows[option.ID]
-		if c == nil || c.kind != option.Direction || ctBackhaulLabel(c.tr) != option.Label {
-			t.Errorf("%s has no matching Connection Test", option.Label)
+	}
+	rows := map[string]*connTestCase{}
+	for _, c := range ctDaggerCases() {
+		rows[c.tr] = c
+	}
+	for _, mode := range []string{"http", "https", "xhttp"} {
+		c := rows[ctDaggerPrefix+mode]
+		if c == nil || c.kind != "reverse" {
+			t.Errorf("%s must be tested through the DaggerConnect core", mode)
 		}
 	}
 }

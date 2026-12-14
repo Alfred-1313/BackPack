@@ -74,12 +74,25 @@ func TestBackhaulSetupUsesExternalCore(t *testing.T) {
 
 func TestBackhaulCatalogueMatchesConnectionTestEngine(t *testing.T) {
 	for _, item := range BackhaulOptions() {
-		if _, external := backhaulpremium.Find(item.Value); !external {
-			continue
+		if !strings.HasPrefix(item.ID, backhaulpremium.Prefix) {
+			t.Errorf("%s must use the Backhaul core prefix", item.ID)
 		}
 		mode, native, ok := ctBackhaulMode(item.ID)
 		if !ok || native || mode.Value != item.Value {
 			t.Errorf("%s uses a different engine in Connection Test", item.ID)
+		}
+	}
+}
+
+func TestBackhaulSetupRejectsNativeDaggerModes(t *testing.T) {
+	for _, mode := range []string{"dagger-http", "dagger-https", "dagger-xhttp"} {
+		_, err := backhaulReverseConfig(BackhaulForm{
+			Name: "fixture", Mode: mode, IranHost: "192.0.2.21", Port: 25000,
+			SetupFamily: "ipv4", Ports: "2083=2087",
+			Tuning: SetupTuning{Preset: PresetTurbo},
+		})
+		if err == nil {
+			t.Errorf("%s must not build a native BackPack tunnel through Backhaul setup", mode)
 		}
 	}
 }

@@ -2,6 +2,15 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.47
+
+- Bind all Backhaul (`XTcpMux`, `XWsMux`, `TUN / TCP`) and DaggerConnect (`http`,
+  `https`, `xhttp`) reverse transports strictly to their own external cores in
+  Add Tunnel, Setup, and Connection Test.
+- Remove the duplicate native BackPack-labeled `http`, `https`, and `xhttp`
+  entries from Backhaul options and core-availability bypasses while keeping
+  existing legacy configs readable.
+
 ## v2.0.46
 
 - Show tunnel latency in ms across the panel and CLI. Remove public host

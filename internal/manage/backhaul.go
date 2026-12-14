@@ -89,21 +89,14 @@ func BackhaulOptions() []BackhaulOption {
 		options = append(options, BackhaulOption{Option: option, ID: backhaulpremium.Prefix + option.Value,
 			TLS: backhaulpremium.UsesTLS(option.Value), WebSocket: backhaulpremium.UsesWebSocket(option.Value)})
 	}
-	for _, option := range nativebackhaul.Options() {
-		if _, external := backhaulpremium.Find(option.Value); !external {
-			options = append(options, BackhaulOption{Option: option, ID: ctBackhaulPrefix + option.Value})
-		}
-	}
 	return options
 }
 
 func backhaulReverseConfig(f BackhaulForm) (config.BackhaulConfig, error) {
-	_, external := backhaulpremium.Find(f.Mode)
-	prefix := ctBackhaulPrefix
-	if external {
-		prefix = backhaulpremium.Prefix
+	if _, external := backhaulpremium.Find(f.Mode); !external {
+		return config.BackhaulConfig{}, fmt.Errorf("unsupported Backhaul transport %q", f.Mode)
 	}
-	value, err := setupTuningValue(prefix+f.Mode, f.Tuning)
+	value, err := setupTuningValue(backhaulpremium.Prefix+f.Mode, f.Tuning)
 	if err != nil {
 		return config.BackhaulConfig{}, err
 	}
@@ -146,7 +139,7 @@ func backhaulReverseConfig(f BackhaulForm) (config.BackhaulConfig, error) {
 		return config.BackhaulConfig{}, err
 	}
 	c := config.BackhaulConfig{
-		Native: !external, Role: "server", Mode: f.Mode, Port: f.Port, Token: token,
+		Role: "server", Mode: f.Mode, Port: f.Port, Token: token,
 		IranHost: host, KharejIP: strings.TrimSpace(f.KharejIP),
 		IranTunnel: strings.TrimSpace(f.IranTunnel), KharejTunnel: strings.TrimSpace(f.KharejTunnel),
 		HTTPHost: strings.TrimSpace(f.HTTPHost), HTTPPath: strings.TrimSpace(f.HTTPPath),
@@ -174,11 +167,9 @@ func backhaulReverseConfig(f BackhaulForm) (config.BackhaulConfig, error) {
 	c.Preset = strings.ToLower(strings.TrimSpace(f.Tuning.Preset))
 	if c.Mode == "tun-tcp" {
 		c.PacketQueue = value
-		if external {
-			c.HealthPort = f.HealthPort
-			if c.HealthPort == 0 {
-				c.HealthPort = uint16(ctPickPort(map[int]bool{int(c.Port): true}, true))
-			}
+		c.HealthPort = f.HealthPort
+		if c.HealthPort == 0 {
+			c.HealthPort = uint16(ctPickPort(map[int]bool{int(c.Port): true}, true))
 		}
 		if f.Tuning.MTU != nil {
 			c.MTU = *f.Tuning.MTU
@@ -191,11 +182,7 @@ func backhaulReverseConfig(f BackhaulForm) (config.BackhaulConfig, error) {
 			return config.BackhaulConfig{}, err
 		}
 	}
-	check := nativebackhaul.Validate
-	if external {
-		check = backhaulpremium.Validate
-	}
-	return c, check(c)
+	return c, backhaulpremium.Validate(c)
 }
 
 func CreateBackhaul(ctx context.Context, f BackhaulForm) (BackhaulSetup, error) {
