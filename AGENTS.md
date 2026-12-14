@@ -9,7 +9,8 @@
   is not proof of implementation: report actual verification and outstanding gaps
   separately. Publish rule changes through the normal GitHub PR workflow.
 - Branch from the latest `main` and open a pull request for each BackPack update.
-  Wait for the owner's approval before publishing a release as latest.
+  After verification, publish each update as a new signed Latest release
+  so the owner can install it from Maintenance. A draft PR alone is incomplete.
 - Give each published BackPack update a new version. Increment the patch for
   ordinary fixes (`v2.0.11`, `v2.0.12`, `v2.0.13`) and keep `VERSION`,
   `app.Version`, the changelog and the release tag aligned.
