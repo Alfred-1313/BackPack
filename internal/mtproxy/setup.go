@@ -197,3 +197,17 @@ func (s Setup) telemtConfig() string {
 func (s Setup) TLSFrontend(listen string) string {
 	return fmt.Sprintf("%s {\n  log {\n    output discard\n  }\n  reverse_proxy %s {\n    header_up X-Forwarded-For {remote_host}\n    flush_interval -1\n  }\n}", s.WebHost, listen)
 }
+
+// ForwardedTLSFrontend terminates HTTPS on Kharej. Only encrypted traffic
+// crosses the public listener, and the HTTP bridge stays on loopback.
+func (s Setup) ForwardedTLSFrontend(bind string, port int) string {
+	ip, err := netip.ParseAddr(bind)
+	if err != nil || !(ip.IsLoopback() || ip.IsPrivate()) || s.Validate() != nil || s.Mode != ModeWeb || port < 1 || port > 65535 || port == s.Port {
+		return ""
+	}
+	site := s.WebHost
+	if port != 443 {
+		site = fmt.Sprintf("https://%s:%d", site, port)
+	}
+	return strings.Replace(s.TLSFrontend(s.Addr()), s.WebHost+" {", site+" {\n  bind "+ip.String(), 1)
+}

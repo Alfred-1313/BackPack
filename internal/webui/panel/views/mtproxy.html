@@ -47,7 +47,7 @@
             </div>
             <datalist id="mtpExisting"></datalist>
             <div id="mtpPublicError" class="mtp-field-error" aria-live="polite" hidden></div>
-            <div class="hint">An unused port adds a forward and reloads the tunnel. Existing forwards keep their destinations.</div>
+            <div id="mtpPortHint" class="hint">An unused port adds a forward and reloads the tunnel. Existing forwards keep their destinations.</div>
           </div>
           <div class="f">
             <label for="mtpDestination">Port on Kharej</label>
@@ -87,10 +87,10 @@
           <div class="hint">Starts the proxy on the destination address shown above.</div>
         </div>
         <div class="f" id="mtpFrontendRow" hidden>
-          <label for="mtpFrontend">HTTPS frontend on this server</label>
+          <label id="mtpFrontendLabel" for="mtpFrontend">HTTPS frontend on this server</label>
           <textarea id="mtpFrontend" readonly rows="5"></textarea>
           <button type="button" class="bt" data-copy="mtpFrontend" data-copy-own="1">Copy Caddy configuration</button>
-          <div class="hint">Apply this to the public domain. Keep the forwarded HTTP port on loopback.</div>
+          <div id="mtpFrontendHint" class="hint">Apply this to the public domain. Keep the forwarded HTTP port on loopback.</div>
         </div>
         <div class="f">
           <label for="mtpLink">2 · Open in Telegram</label>

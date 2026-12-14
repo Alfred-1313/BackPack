@@ -20,13 +20,16 @@ import (
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/ctunnelcore"
+	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/mtproxy"
 	"github.com/backpack/backpack/internal/node"
 	"github.com/backpack/backpack/internal/omni"
+	"github.com/backpack/backpack/internal/pengutunnel"
 	"github.com/backpack/backpack/internal/tunnel/l3"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
 	"github.com/backpack/backpack/internal/wattunnelcore"
@@ -42,12 +45,24 @@ type mtProxyPort struct {
 
 const mtProxyPahlaviCarrier = "pahlavi/tcp"
 
-var mtProxyReverseCarriers = []string{
-	"tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "pck", "quic", "kcp", "gost", "anytls",
-	"stealth", "naive", "xhttp", "reality",
-	"native/xtcpmux", "native/xwsmux", "native/dagger-http", "native/dagger-https", "native/dagger-xhttp",
-	"backhaul/xtcpmux", "backhaul/xwsmux", "paqet/kcp", mtProxyPahlaviCarrier,
-}
+var mtProxyReverseCarriers = func() []string {
+	carriers := []string{
+		"tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "pck", "quic", "kcp", "gost", "anytls",
+		"stealth", "naive", "xhttp", "reality",
+		"native/xtcpmux", "native/xwsmux", "native/dagger-http", "native/dagger-https", "native/dagger-xhttp",
+		"paqet/kcp", mtProxyPahlaviCarrier,
+	}
+	for _, o := range backhaulpremium.Options() {
+		carriers = append(carriers, "backhaul/"+o.Value)
+	}
+	for _, o := range daggerconnect.Options() {
+		carriers = append(carriers, "dagger/"+o.Value)
+	}
+	for _, o := range pengutunnel.Options() {
+		carriers = append(carriers, "pengu/"+o.ID)
+	}
+	return carriers
+}()
 
 func mtProxyEligible(t manage.Tunnel) bool {
 	if t.Unrunnable != "" {
@@ -55,6 +70,9 @@ func mtProxyEligible(t manage.Tunnel) bool {
 	}
 	if t.Role == "iran" && strings.HasPrefix(t.Transport, "l3/") {
 		return true
+	}
+	if t.Transport == "matrix" {
+		return t.PeerAddr != "" && (t.MatrixDirection == "direct" && t.Role == "node" || t.MatrixDirection == "reverse" && t.Role == "main")
 	}
 	if t.Role != "server" {
 		return false
@@ -85,6 +103,14 @@ func mtProxyWatTunnel(t manage.Tunnel) bool {
 	return ok && wattunnelcore.LabelFor(method) != ""
 }
 
+func mtProxyTCPRule(rule string) string {
+	rule = strings.TrimSpace(rule)
+	if strings.HasPrefix(rule, "udp:") || strings.HasPrefix(rule, "udp/") {
+		return ""
+	}
+	return strings.TrimPrefix(rule, "tcp:")
+}
+
 func mtProxyPorts(t manage.Tunnel, exit, mode string) []mtProxyPort {
 	out := make([]mtProxyPort, 0)
 	exitIP, err := netip.ParseAddr(exit)
@@ -93,11 +119,9 @@ func mtProxyPorts(t manage.Tunnel, exit, mode string) []mtProxyPort {
 		return out
 	}
 	for _, rule := range t.Ports {
-		if mtProxyWatTunnel(t) || mtProxyEZTunnel(t) {
-			if strings.HasPrefix(rule, "udp:") {
-				continue
-			}
-			rule = strings.TrimPrefix(rule, "tcp:")
+		rule = mtProxyTCPRule(rule)
+		if rule == "" {
+			continue
 		}
 		mappings, err := portmap.Expand([]string{rule}, exit)
 		if err != nil {
@@ -135,6 +159,10 @@ func mtProxyPorts(t manage.Tunnel, exit, mode string) []mtProxyPort {
 }
 
 type mtProxyDraft struct {
+	// TLSBind is the Kharej HTTPS frontend for tunnels without a private ingress.
+	// Telemt itself always listens on loopback in WEB mode.
+	TLSBind string        `json:"tlsBind,omitempty"`
+	TLSPort int           `json:"tlsPort,omitempty"`
 	Host    string        `json:"host"`
 	Public  int           `json:"public"`
 	Setup   mtproxy.Setup `json:"setup"`
@@ -179,7 +207,12 @@ func (d mtProxyDraft) display(port mtProxyPort) map[string]any {
 	}
 	if d.Setup.Mode == mtproxy.ModeWeb {
 		if d.matches(port) {
-			out["frontend"] = d.Setup.TLSFrontend(port.listen)
+			if d.TLSBind != "" {
+				out["remoteTLS"] = true
+				out["frontend"] = d.Setup.ForwardedTLSFrontend(d.TLSBind, d.TLSPort)
+			} else {
+				out["frontend"] = d.Setup.TLSFrontend(port.listen)
+			}
 		}
 	} else {
 		out["registrationSecret"] = d.Setup.RegistrationSecret()
@@ -189,6 +222,9 @@ func (d mtProxyDraft) display(port mtProxyPort) map[string]any {
 }
 
 func (d mtProxyDraft) matches(p mtProxyPort) bool {
+	if d.TLSBind != "" {
+		return d.Setup.Mode == mtproxy.ModeWeb && d.Public == 443 && p.Public == 443 && d.TLSPort > 0 && p.Destination == d.TLSPort && p.Bind == d.TLSBind && d.Setup.Port != d.TLSPort
+	}
 	return p.Public == d.Public && p.Destination == d.Setup.Port && p.Bind == d.Setup.BindIP()
 }
 
@@ -202,6 +238,19 @@ func mtProxyModeDir(mode string) string {
 }
 
 func mtProxyExit(cfg config.Config) (string, error) {
+	if cfg.Matrix.Present() {
+		if len(cfg.Matrix.Peers) != 1 {
+			return "", fmt.Errorf("select a single Matrix peer")
+		}
+		return cfg.Matrix.Peers[0].IP, nil
+	}
+	if m, ok := pengutunnel.Find(cfg.Pengu.Mode); cfg.Pengu.Present() && ok && m.TUN {
+		subnet, err := netip.ParsePrefix(cfg.Pengu.KharejTunnel)
+		if err != nil {
+			return "", err
+		}
+		return subnet.Addr().String(), nil
+	}
 	if cfg.L3.Enabled() && cfg.L3.Carrier != l3.CarrierPck {
 		layer, err := l3.ConfigFromTable(cfg.L3)
 		if err != nil {
@@ -221,9 +270,24 @@ type mtProxyTarget struct {
 	cfg    config.Config
 	exit   string
 	routed bool
+	gost   bool
+}
+
+func (t mtProxyTarget) nat() bool { return t.routed && t.exit != "127.0.0.1" }
+
+func (t mtProxyTarget) webOnKharej() bool {
+	return t.exit != "127.0.0.1" || t.routed || t.tunnel.IsDagger() || mtProxyCTunnel(t.tunnel) ||
+		mtProxyWatTunnel(t.tunnel) || t.tunnel.Transport == mtProxyPahlaviCarrier
+}
+
+func existingMTProxyOnly(t manage.Tunnel) bool {
+	return mtProxyWatTunnel(t) || mtProxyEZTunnel(t) || t.Transport == "omni-reverse-mux" || strings.HasPrefix(t.Transport, "gost-direct")
 }
 
 func loadMTProxyTarget(name string) (mtProxyTarget, error) {
+	if instance, ok := strings.CutPrefix(name, "routed:bp-gost-direct-"); ok {
+		return loadGOSTMTProxyTarget(name, instance)
+	}
 	if instance, routed := strings.CutPrefix(name, "routed:backpack-omni-"); routed {
 		unit, valid := routedLogUnit(name)
 		if !valid || unit != omni.ServiceName(instance) {
@@ -253,15 +317,28 @@ func loadNativeMTProxyTarget(t manage.Tunnel) (mtProxyTarget, error) {
 		return mtProxyTarget{}, fmt.Errorf("could not read the tunnel configuration")
 	}
 	exit, err := mtProxyExit(cfg)
-	if err != nil {
+	if ip, e := netip.ParseAddr(exit); err != nil || e != nil || !(ip.IsPrivate() || exit == "127.0.0.1") {
 		return mtProxyTarget{}, fmt.Errorf("could not read the private tunnel address")
 	}
 	return mtProxyTarget{tunnel: t, cfg: cfg, exit: exit}, nil
 }
 
 func (t mtProxyTarget) ports(mode string) []mtProxyPort {
+	viaTLS := mode == mtproxy.ModeWeb && t.webOnKharej()
+	if viaTLS {
+		mode = mtproxy.ModeNative
+	}
 	ports := mtProxyPorts(t.tunnel, t.exit, mode)
-	if t.routed {
+	if viaTLS {
+		filtered := ports[:0]
+		for _, p := range ports {
+			if p.Public == 443 {
+				filtered = append(filtered, p)
+			}
+		}
+		ports = filtered
+	}
+	if t.nat() {
 		// OmniTunnel uses PREROUTING for the public ingress. Locally, verify
 		// the expected MTProxy by addressing it through the private tunnel.
 		for i := range ports {
@@ -275,6 +352,9 @@ func (t mtProxyTarget) apply(ctx context.Context, rule string, remove bool) erro
 	if t.routed {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
+		if t.gost {
+			return fmt.Errorf("GOST forwards are managed by both endpoints")
+		}
 		return manage.ApplyOmniMTProxyForward(ctx, t.tunnel.Name, rule, remove)
 	}
 	return manage.ApplyMTProxyForward(t.tunnel, rule, remove)
@@ -282,7 +362,9 @@ func (t mtProxyTarget) apply(ctx context.Context, rule string, remove bool) erro
 
 func mtProxyStatePath(target mtProxyTarget, mode string) string {
 	dir := mtProxyModeDir(mode)
-	if target.routed {
+	if target.gost {
+		dir = filepath.Join(dir, "gost")
+	} else if target.routed {
 		dir = filepath.Join(dir, "omni")
 	}
 	return filepath.Join(dir, target.tunnel.Name+".json")
@@ -315,16 +397,23 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 	t, cfg, exit := target.tunnel, target.cfg, target.exit
 	ports := target.ports(mode)
 	var note string
-	if mode == mtproxy.ModeWeb && exit != "127.0.0.1" {
-		note = "WEB requires a loopback TCP mapping on both servers. Use a reverse stream tunnel or direct PCK."
+	viaTLS := mode == mtproxy.ModeWeb && target.webOnKharej()
+	proxyBind := exit
+	if viaTLS {
+		proxyBind = "127.0.0.1"
 	}
-	samePort := cfg.Pahlavi.Present()
-	nativeOnly := target.routed || samePort || cfg.CTunnel.Present() || cfg.WatTunnel.Present()
-	switch {
-	case mode == mtproxy.ModeWeb && nativeOnly:
-		note = "MTProto WEB needs a loopback-only forward, which this tunnel does not support."
-	case samePort && cfg.Pahlavi.AutoSync:
+	samePort := cfg.Pahlavi.Present() && !viaTLS
+	if cfg.Pahlavi.Present() && cfg.Pahlavi.AutoSync {
 		note = "Turn off Pahlavi AutoSync to reserve a TCP port for MTProxy."
+	}
+	if existingMTProxyOnly(t) && len(ports) == 0 {
+		note = "Set up a dedicated TCP forward on both ends first."
+		if viaTLS {
+			note = "WEB needs a dedicated TCP forward from port 443 on Iran. Apply the tunnel setup on both ends first."
+		}
+	}
+	if cfg.Dagger.LoopbackOnly {
+		note = "This tunnel is restricted to local connections."
 	}
 	if mtProxyHasProxyProtocol(cfg) {
 		ports = nil
@@ -340,9 +429,31 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 	managed := pair.Node != "" && run != nil
 	udp := (cfg.Server.BindAddr != "" && cfg.Server.ForwardsUDP()) || cfg.L3.AcceptUDP || cfg.CTunnel.Present()
 	reserved := routedPortReservations(os.DirFS(app.ConfigDir), os.DirFS(app.ServiceDir), name)
+	otherMode := mtproxy.ModeNative
+	if mode == mtproxy.ModeNative {
+		otherMode = mtproxy.ModeWeb
+	}
+	var other mtProxyDraft
+	if err := app.LoadState(mtProxyStatePath(target, otherMode), &other); err != nil {
+		http.Error(w, "could not read the other MTProxy setup", http.StatusInternalServerError)
+		return
+	}
 	plan := func(public, destination int) (mtProxyPort, string, error) {
 		if note != "" {
 			return mtProxyPort{}, "", fmt.Errorf("%s", note)
+		}
+		if other.Public != 0 && (other.Public == public || other.Setup.BindIP() == proxyBind && other.Setup.Port == destination) {
+			return mtProxyPort{}, "", fmt.Errorf("choose separate ports for the two MTProxy modes")
+		}
+		if viaTLS {
+			tlsPort := 443
+			if p, err := chooseMTProxyPort(ports, 443); err == nil {
+				tlsPort = p.Destination
+			}
+			if public != 443 || destination < 0 || destination > 65535 || destination == tlsPort {
+				return mtProxyPort{}, "", fmt.Errorf("WEB needs TCP 443 on Iran and a different local Telemt port on Kharej")
+			}
+			return planMTProxyForward(t, ports, 443, tlsPort, exit, mtproxy.ModeNative, udp, reserved)
 		}
 		return planMTProxyForward(t, ports, public, destination, exit, mode, udp, reserved)
 	}
@@ -355,7 +466,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	saved := draft.Setup.Validate() == nil && mtproxy.ValidPublicHost(draft.Host)
 	current, _ := chooseMTProxyPort(ports, draft.Public)
-	if target.routed && saved && !draft.matches(current) && note == "" {
+	if saved && !draft.matches(current) && note == "" {
 		note = "The private address or forwarding rule has changed. Remove this setup and create it again."
 	}
 
@@ -365,7 +476,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 		mtProxyMu.Unlock()
 		out := map[string]any{"ports": ports, "host": panelHost(r), "version": mtproxy.Version, "note": note,
 			"name": t.Name, "routed": target.routed, "bind": exit, "managed": managed, "samePort": samePort,
-			"nativeOnly": nativeOnly, "active": manage.IsActive(t.Service)}
+			"webOnKharej": viaTLS, "existingOnly": existingMTProxyOnly(t), "active": manage.IsActive(t.Service)}
 		if saved {
 			out["proxy"] = draft.display(current)
 			out["quota"] = s.mtProxyTraffic.status(name, draft, mode)
@@ -401,10 +512,10 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 				errors["public"] = err.Error()
 			}
 			if managed && req.Destination != 0 && !req.SkipDestinationCheck {
-				if saved && req.Destination == draft.Setup.Port && exit == draft.Setup.BindIP() {
+				if saved && req.Destination == draft.Setup.Port && proxyBind == draft.Setup.BindIP() {
 					errors["destinationHint"] = "This port will be checked after the current proxy is removed."
 				} else {
-					check := mtproxy.PortCheck{Bind: exit, Port: req.Destination}
+					check := mtproxy.PortCheck{Bind: proxyBind, Port: req.Destination}
 					var status mtproxy.PortStatus
 					if err := run.Call(pair.Node, node.OpMTProxyPort, check, &status); err != nil {
 						errors["destinationHint"] = "The setup command will check this port on Kharej."
@@ -415,6 +526,20 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 			}
 			writeJSON(w, errors)
 		case "random-public":
+			if viaTLS || existingMTProxyOnly(t) {
+				if len(ports) > 0 {
+					start := rand.IntN(len(ports))
+					for i := range ports {
+						p := ports[(start+i)%len(ports)]
+						if p.Public != other.Public {
+							writeJSON(w, map[string]int{"port": p.Public, "destination": p.Destination})
+							return
+						}
+					}
+				}
+				http.Error(w, "choose a supported TCP forward first", http.StatusConflict)
+				return
+			}
 			for i := 0; i < 16; i++ {
 				p := manage.SuggestPort()
 				if p == 0 {
@@ -431,7 +556,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 			mtProxyMu.Unlock()
 			if managed {
 				var status mtproxy.PortStatus
-				if err := run.Call(pair.Node, node.OpMTProxyPort, mtproxy.PortCheck{Bind: exit}, &status); err == nil {
+				if err := run.Call(pair.Node, node.OpMTProxyPort, mtproxy.PortCheck{Bind: proxyBind}, &status); err == nil {
 					writeJSON(w, map[string]any{"port": status.Port, "checked": true})
 					return
 				}
@@ -488,7 +613,22 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "enter the public address", http.StatusBadRequest)
 				return
 			}
-			check := mtproxy.PortCheck{Bind: port.Bind, Port: port.Destination}
+			setupPort := port.Destination
+			if viaTLS {
+				setupPort = req.Destination
+				if other.Public != 0 && other.Setup.Port == port.Destination && other.Setup.BindIP() == port.Bind {
+					http.Error(w, "the HTTPS port is already reserved by Fake TLS", http.StatusConflict)
+					return
+				}
+			} else if other.TLSBind == proxyBind && other.TLSPort == setupPort {
+				http.Error(w, "the destination is reserved by the WEB frontend", http.StatusConflict)
+				return
+			}
+			if other.Public != 0 && other.Setup.BindIP() == proxyBind && other.Setup.Port == setupPort {
+				http.Error(w, "choose separate ports for the two MTProxy modes", http.StatusConflict)
+				return
+			}
+			check := mtproxy.PortCheck{Bind: proxyBind, Port: setupPort}
 			if managed {
 				var status mtproxy.PortStatus
 				if err := run.Call(pair.Node, node.OpMTProxyPort, check, &status); err == nil && status.Busy {
@@ -503,12 +643,16 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "choose a TLS hostname that will not forward back to this proxy", http.StatusBadRequest)
 				return
 			}
-			setup, err := mtproxy.NewProxy(mode, port.Destination, port.Bind, domain, req.WebIP, req.Sponsor)
+			setup, err := mtproxy.NewProxy(mode, setupPort, proxyBind, domain, req.WebIP, req.Sponsor)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
 			draft = mtProxyDraft{Host: host, Public: port.Public, Setup: setup, Forward: forward, Label: label, Limit: req.Limit}
+			if viaTLS {
+				draft.TLSBind = exit
+				draft.TLSPort = port.Destination
+			}
 			if err := writeMTProxyDraft(path, draft); err != nil {
 				http.Error(w, "could not save the MTProxy setup", http.StatusInternalServerError)
 				return
@@ -543,7 +687,9 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 			mtProxyMu.Unlock()
 			var elapsed time.Duration
 			var err error
-			if mode == mtproxy.ModeWeb {
+			if draft.TLSBind != "" {
+				elapsed, err = draft.Setup.CheckForwardedWeb(r.Context(), current.listen)
+			} else if mode == mtproxy.ModeWeb {
 				elapsed, err = draft.Setup.CheckWeb(r.Context(), current.listen)
 			} else {
 				elapsed, err = draft.Setup.CheckPath(r.Context(), current.listen)
@@ -630,10 +776,14 @@ func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destinatio
 		destination = public
 	}
 	listen := net.JoinHostPort(host, strconv.Itoa(public))
-	if mtProxyWatTunnel(t) || mtProxyEZTunnel(t) {
+	if existingMTProxyOnly(t) {
 		return mtProxyPort{}, "", fmt.Errorf("Add this TCP forward in Edit Tunnel and apply its Setup command on Kharej first.")
 	}
 	for _, rule := range t.Ports {
+		rule = mtProxyTCPRule(rule)
+		if rule == "" {
+			continue
+		}
 		left, _, _ := strings.Cut(rule, "=")
 		mappings, _ := portmap.Expand([]string{left}, exit)
 		for _, mapping := range mappings {
@@ -655,7 +805,7 @@ func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destinatio
 		return mtProxyPort{}, "", fmt.Errorf("%s", check.Ports)
 	}
 	rule := left + "=" + net.JoinHostPort(exit, strconv.Itoa(destination))
-	if mtProxyCTunnel(t) {
+	if mtProxyCTunnel(t) || t.IsDagger() || strings.HasPrefix(t.Transport, "pengu/") {
 		rule = left + "=" + strconv.Itoa(destination)
 	}
 	return mtProxyPort{Public: public, Destination: destination, Bind: exit, listen: net.JoinHostPort("127.0.0.1", strconv.Itoa(public))}, rule, nil

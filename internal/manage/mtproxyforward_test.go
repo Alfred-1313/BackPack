@@ -27,3 +27,20 @@ setting = "keep"
 		t.Fatalf("remove forward did not restore the original config: %v (%s)", err, reverted)
 	}
 }
+
+func TestMTProxyDaggerPreservesExistingTCPAndUDP(t *testing.T) {
+	raw := `[dagger]
+role = "server"
+flavor = "tcp"
+ports = "udp:80=8080,tcp:80=8080"
+`
+	tnl := Tunnel{Role: "server", Transport: "dagger/tcp"}
+	body, err := mtProxyForwardBody([]byte(raw), tnl, "8443=9443", false)
+	if err != nil || !strings.Contains(body, `ports = "udp:80=8080,tcp:80=8080,8443=9443"`) {
+		t.Fatalf("Dagger mapping %v %s", err, body)
+	}
+	after, err := mtProxyForwardBody([]byte(body), tnl, "8443=9443", true)
+	if err != nil || after != raw {
+		t.Fatalf("mapping cleanup %v %s", err, after)
+	}
+}

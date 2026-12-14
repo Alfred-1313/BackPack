@@ -35,15 +35,34 @@ func readOmniMTProxy(name string) (OmniMTProxyForward, string, error) {
 		return OmniMTProxyForward{}, "", err
 	}
 	exit, err := netip.ParseAddr(fields["PEER_ADDR"])
-	if err != nil || !exit.Is4() || !exit.IsPrivate() || fields["ROLE"] != "client" || !omni.UsesNATForward(fields["TYPE"]) {
+	file := "pf.conf"
+	switch fields["TYPE"] {
+	case "hysteria", "reverse-mux":
+		exit, err = netip.ParseAddr("127.0.0.1")
+		if fields["TYPE"] == "reverse-mux" {
+			file = "mux.conf"
+		}
+	default:
+		if !omni.UsesNATForward(fields["TYPE"]) || !exit.IsPrivate() {
+			return OmniMTProxyForward{}, "", errors.New("no private tunnel peer")
+		}
+	}
+	if err != nil || !exit.Is4() || fields["ROLE"] != "client" {
 		return OmniMTProxyForward{}, "", errors.New("this tunnel has no private TCP forward for MTProxy")
 	}
-	raw, err := os.ReadFile(filepath.Join(omniGREDirectory(name), "pf.conf"))
+	raw, err := os.ReadFile(filepath.Join(omniGREDirectory(name), file))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return OmniMTProxyForward{}, "", err
 	}
 	info := OmniMTProxyForward{Exit: exit.String(), Mode: fields["TYPE"]}
 	for line := range strings.SplitSeq(string(raw), "\n") {
+		if file == "mux.conf" {
+			public, destination, ok := strings.Cut(strings.TrimSpace(line), ":127.0.0.1:")
+			if ok && validPort(public) && validPort(destination) {
+				info.Ports = append(info.Ports, public+"="+destination)
+			}
+			continue
+		}
 		protocol, pub, dest, ok := parseOmniForward(line)
 		if ok && protocol == "tcp" {
 			info.Ports = append(info.Ports, pub+"="+dest)
@@ -82,6 +101,9 @@ func ApplyOmniMTProxyForward(ctx context.Context, name, rule string, remove bool
 	info, raw, err := readOmniMTProxy(name)
 	if err != nil {
 		return err
+	}
+	if info.Mode == "reverse-mux" {
+		return errors.New("reverse mux requires a matching forward on both servers")
 	}
 	mappings, err := portmap.Expand([]string{rule}, info.Exit)
 	if err != nil || len(mappings) != 1 || len(mappings[0].Targets) != 1 {

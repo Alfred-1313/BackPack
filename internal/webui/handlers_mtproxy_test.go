@@ -196,7 +196,7 @@ func TestOmniMTProxyPanelOwnsOnlyItsTCPForward(t *testing.T) {
 		NativeOnly bool
 		Bind       string
 	}
-	if err := json.Unmarshal(res.Body.Bytes(), &state); err != nil || !state.NativeOnly ||
+	if err := json.Unmarshal(res.Body.Bytes(), &state); err != nil || state.NativeOnly ||
 		state.Bind != "10.10.7.2" || len(state.Ports) != 1 || state.Ports[0].Destination != 49002 {
 		t.Fatalf("wrong MTProxy ports: %+v %v", state, err)
 	}
@@ -229,6 +229,25 @@ func TestOmniMTProxyPanelOwnsOnlyItsTCPForward(t *testing.T) {
 	}
 	request(http.MethodPost, key, "native", `{"action":"clear","id":"stale","confirmed":true}`, http.StatusConflict)
 	request(http.MethodPost, key, "native", `{"action":"clear","id":"`+proxy.ID+`","confirmed":true}`, http.StatusOK)
+	inspect(original)
+	webPath := mtProxyStatePath(target, "web")
+	t.Cleanup(func() { _ = os.Remove(webPath) })
+	res = request(http.MethodPost, key, "web", `{"action":"create","host":"proxy.example.com","webIp":"203.0.113.20","port":443,"destination":49005}`, http.StatusOK)
+	var web struct {
+		ID, Frontend, Bind, Link string
+		RemoteTLS                bool
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &web); err != nil || !web.RemoteTLS || web.Bind != "127.0.0.1" ||
+		!strings.Contains(web.Frontend, "bind 10.10.7.2") || !strings.Contains(web.Frontend, "reverse_proxy 127.0.0.1:49005") || !strings.HasPrefix(web.Link, "tg://webproxy?") {
+		t.Fatal("WEB must forward HTTPS to a private frontend with a loopback backend", err)
+	}
+	inspect(original + "tcp:443:443\n")
+	bindings, _, err = mtProxyTrafficBindings()
+	if err != nil || len(bindings) != 1 || !bindings[0].webTLS || bindings[0].listen != "10.10.7.2:443" {
+		t.Fatal("missing WEB usage binding", err)
+	}
+	request(http.MethodPost, key, "native", `{"action":"create","host":"proxy.example.com","domain":"www.example.com","port":443,"destination":443}`, http.StatusConflict)
+	request(http.MethodPost, key, "web", `{"action":"clear","id":"`+web.ID+`","confirmed":true}`, http.StatusOK)
 	inspect(original)
 	request(http.MethodGet, name, "native", "", http.StatusBadRequest)
 }

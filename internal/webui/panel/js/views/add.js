@@ -210,30 +210,40 @@ export function addView(ctx, replaceName = '') {
         const choice = directSetup() || reverseSetup();
         return choice?.ctunnel || choice?.wattunnel || choice?.ezTunnel || choice?.udp2raw ? choice : null;
       };
-      const omniMTProxy = () => directSetup()?.mtproxy === 'native';
-      const preparesMTProxy = () => cTunnelSetup()?.ctunnel || cTunnelSetup()?.wattunnel || cTunnelSetup()?.ezTunnel || omniMTProxy();
+      const omniMTProxy = () => (directSetup() || reverseSetup())?.value?.startsWith('omni-');
+      // Only add a rule in this step when both ends can use that exact mapping.
+      // All other modes use the same post-setup form as the tunnel card.
+      const deferProxyPorts = () => {
+        const choice = directSetup() || reverseSetup();
+        if (choice?.mode?.startsWith('gost-direct') || choice?.mode === 'reverse-mux') return true;
+        if (mtMode.value !== 'web') return false;
+        return !!(omniMTProxy() || choice?.ctunnel || choice?.wattunnel || choice?.dagger ||
+          choice?.pahlavi || choice?.pengu && choice.tun || choice?.mode === 'matrix' ||
+          choice?.mode === 'easytier' || chosen.direction === 'direct' && !choice && chosen.carrier !== 'pck');
+      };
 
       function mtProxyModes() {
-        if (cTunnelSetup()?.ezTunnel) return ['native', 'web'];
-        if (preparesMTProxy()) return ['native'];
-        if (chosen.direction === 'direct') {
-          if (directSetup() && chosen.carrier !== 'easytier') return [];
-          return chosen.carrier === 'pck' ? ['native', 'web'] : ['native'];
-        }
-        if (reverseSetup()?.pahlavi) {
-          return !pahlaviAuto?.checked() && (opts.mtProxyReverse || []).includes('pahlavi/tcp') ? ['native'] : [];
-        }
-        if (chosen.transport === 'easytier-reverse') return ['native'];
+        const choice = directSetup() || reverseSetup();
+        if (choice?.udp2raw || (choice?.pahlavi && pahlaviAuto?.checked())) return [];
+        if (choice || chosen.direction === 'direct') return ['native', 'web'];
         const carrier = (chosen.transport || '').replace(/^(native|backhaul)-/, '$1/');
         return (opts.mtProxyReverse || []).includes(carrier) ? ['native', 'web'] : [];
       }
       function paintMTProxyOptional() {
-        const modes = directSetup()?.paqet ? ['native', 'web'] : mtProxyModes();
+        const modes = mtProxyModes();
         mtMode.disabled = !modes.length;
         for (const option of mtMode.options) option.disabled = !!option.value && !modes.includes(option.value);
         if (mtMode.value && !modes.includes(mtMode.value)) mtMode.value = '';
         const pahlavi = !!reverseSetup()?.pahlavi;
-        mtPorts.hidden = !mtMode.value;
+        mtPorts.hidden = !mtMode.value || deferProxyPorts();
+        if (mtMode.value && deferProxyPorts()) {
+          const choice = directSetup() || reverseSetup();
+          const paired = choice?.mode?.startsWith('gost-direct') || choice?.mode === 'reverse-mux' || choice?.wattunnel;
+          mtHint.textContent = mtMode.value === 'web'
+            ? (paired ? 'Reserve a forward from TCP 443 on Iran in Tunnel. ' : '') + 'Finish HTTPS setup from MTProxy after Kharej joins.'
+            : 'Reserve a dedicated TCP forward in Tunnel. Finish MTProxy setup after Kharej joins.';
+          return;
+        }
         mtExit.closest('.f3').hidden = pahlavi;
         mtPorts.querySelector('label').textContent = pahlavi ? 'TCP port on both servers' : 'Port on this server';
         if (pahlavi && (modes.length || pahlaviAuto?.checked())) {
@@ -1139,7 +1149,7 @@ export function addView(ctx, replaceName = '') {
         const button = el('button', { type: 'button', class: 'nb', text: 'Set up MTProxy' });
         button.addEventListener('click', () => go(`/t/${encodeURIComponent(name)}/mtproxy?${query}`));
         result.append(button);
-        if (!port) return;
+        if (!port || mode === 'web') return;
         const status = el('p', { class: 'hint', role: 'status', text: 'Preparing MTProxy…' });
         result.append(status);
         try {
@@ -1267,7 +1277,7 @@ export function addView(ctx, replaceName = '') {
             if (r.setup) bindSetupLink(result);
             if (omniMTProxy() && mtMode.value) {
               await showSetupProxy(result, replaceName, mtMode.value, r.setup?.host || store.get().stats?.ipv4,
-                Number(mtEntry.value), Number(mtExit.value));
+                deferProxyPorts() ? 0 : Number(mtEntry.value), deferProxyPorts() ? 0 : Number(mtExit.value));
             }
           }
           store.refresh();
@@ -1287,8 +1297,7 @@ export function addView(ctx, replaceName = '') {
             result.innerHTML = setupLinkHTML(r);
             bindSetupLink(result);
             if (mtMode.value) {
-              const hint = preparesMTProxy() ? 'MTProxy setup will appear after Kharej joins.'
-                : 'After Kharej joins, open MTProxy from the tunnel card.';
+              const hint = 'MTProxy setup will appear after Kharej joins.';
               result.append(el('p', { class: 'hint', 'data-mtproxy-wait': '', text: hint }));
             }
           }
@@ -1296,11 +1305,12 @@ export function addView(ctx, replaceName = '') {
             let closed = false;
             let hasTunnel = false;
             let preparedProxy = false;
-            const prepareProxy = !!(mtMode.value && preparesMTProxy());
-            const mode = mtMode.value, port = Number(mtEntry.value), destination = Number(mtExit.value);
+            const prepareProxy = !!mtMode.value;
+            const routedProxy = omniMTProxy() || directSetup()?.mode?.startsWith('gost-direct');
+            const mode = mtMode.value, port = deferProxyPorts() ? 0 : Number(mtEntry.value), destination = deferProxyPorts() ? 0 : Number(mtExit.value);
             const unsubscribe = store.subscribe(({ tunnels }) => {
               const tunnel = tunnels.find(t => t.name === (r.name || name) &&
-                (!omniMTProxy() || !t.routedID || t.transport === currentSetupID()));
+                (t.state === 'setup-failed' || (routedProxy ? t.routedID && t.transport === currentSetupID() : !t.routedID)));
               if (!tunnel || tunnel.state === 'waiting-peer') return;
               if (tunnel.state === 'setup-failed') {
                 if (title) title.textContent = 'Setup failed';
@@ -1357,9 +1367,11 @@ export function addView(ctx, replaceName = '') {
         if (result && mtMode.value) {
           const pahlavi = !!reverseSetup()?.pahlavi;
           const prepare = (pahlavi || cTunnelSetup()?.ctunnel || cTunnelSetup()?.wattunnel || cTunnelSetup()?.ezTunnel) && !replacement && up;
-          const port = prepare ? Number(mtEntry.value) : 0;
+          const port = prepare && !deferProxyPorts() ? Number(mtEntry.value) : 0;
           const destination = pahlavi ? port : Number(mtExit.value);
-          await showSetupProxy(result, name, mtMode.value, r.host, port, prepare ? destination : 0);
+          const tunnelID = omniMTProxy() ? 'routed:backpack-omni-' + name
+            : directSetup()?.mode?.startsWith('gost-direct') ? 'routed:bp-gost-direct-' + name : name;
+          await showSetupProxy(result, tunnelID, mtMode.value, r.host, port, prepare ? destination : 0);
         }
         building = false;
       }
@@ -2837,7 +2849,7 @@ export function addView(ctx, replaceName = '') {
         .catch(() => tokenFields.forEach(i => { i.value = ''; i.placeholder = 'type a long random token'; }));
 
       function mtProxyMapping() {
-        if (!mtMode.value) return '';
+        if (!mtMode.value || deferProxyPorts()) return '';
         const entry = mtEntry.value.trim();
         const valid = port => /^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535;
         if (!valid(entry)) return '';
@@ -3025,14 +3037,14 @@ export function addView(ctx, replaceName = '') {
           at[last] = NUMERIC.has(n.name) ? Number(v) : v;
         });
         payload.name ||= '';
-        if (mtMode.value) {
+        if (mtMode.value && !deferProxyPorts()) {
           const range = /^\d+$/;
           const entry = mtEntry.value.trim();
           const exit = reverseSetup()?.pahlavi ? entry : mtExit.value.trim();
           if (![entry, exit].every(port => range.test(port) && Number(port) >= 1 && Number(port) <= 65535)) {
             throw new Error('In Optional → Telegram MTProxy, enter both TCP ports between 1 and 65535.');
           }
-          if (!omniMTProxy()) payload.ports = [payload.ports, mtProxyMapping()].filter(Boolean).join(', ');
+          if (!omniMTProxy() || directSetup()?.mode === 'hysteria') payload.ports = [payload.ports, mtProxyMapping()].filter(Boolean).join(', ');
         }
         if (chosen.direction === 'direct') {
           payload.side = chosen.side === 'server' ? 'iran' : 'kharej';

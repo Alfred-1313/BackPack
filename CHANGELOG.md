@@ -2,6 +2,15 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.45
+
+- Open the same MTProxy form from existing TCP-capable tunnels, including
+  Backhaul, DaggerConnect, PenguTunnel, OmniTunnel, single-peer Matrix and
+  GOST 2/3. Choose Fake TLS or WEB and manage each setup separately.
+- Reuse paired TCP forwards without overwriting them. Where a loopback
+  ingress is unavailable, forward HTTPS on port 443 to a Caddy frontend
+  on Kharej and keep the Telemt WEB listener private.
+
 ## v2.0.44
 
 - Show only download and upload amounts in the traffic row on tunnel cards.

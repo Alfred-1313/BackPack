@@ -93,7 +93,7 @@ export function mtProxyView(ctx) {
 
       const savedFormValues = info => ({
         host: info.address, domain: info.domain, webIp: info.webIp, sponsor: info.sponsor,
-        label: info.label, limit: info.limit,
+        label: info.label, limit: info.limit, port: info.public, destination: info.destination,
       });
       const limitBytes = () => {
         const input = limit.value.trim();
@@ -121,7 +121,11 @@ export function mtProxyView(ctx) {
         field('mtpSponsor').value = info.sponsor || '';
         openForm(values);
         subtitle.textContent = [settings.name || name, info.label, info.engine || 'MTProxy'].filter(Boolean).join(' \u00b7 ');
-        const ingress = isWeb() ? 'HTTPS ' + address(info.address, 443) + ' \u2192 TCP ' + info.public
+        field('mtpFrontendLabel').textContent = info.remoteTLS ? 'HTTPS frontend on Kharej' : 'HTTPS frontend on this server';
+        field('mtpFrontendHint').textContent = info.remoteTLS
+          ? 'Apply this configuration on Kharej. Point the public domain at Iran and allow HTTPS on port 443. Keep Telemt on loopback.'
+          : 'Apply this to the public domain. Keep the forwarded HTTP port on loopback.';
+        const ingress = info.remoteTLS ? 'HTTPS ' + address(info.address, 443) : isWeb() ? 'HTTPS ' + address(info.address, 443) + ' \u2192 TCP ' + info.public
           : 'TCP ' + address(info.address, info.public);
         setStatus(settings.note || ingress + ' \u2192 ' + address(info.bind, info.destination) + ' on Kharej');
       };
@@ -136,6 +140,12 @@ export function mtProxyView(ctx) {
         limit: limitBytes(),
       });
 
+      function syncDestination() {
+        if (settings.samePort) destination.value = publicPort.value;
+        if (settings.existingOnly && !settings.webOnKharej) {
+          destination.value = settings.ports.find(p => p.public === portValue(publicPort))?.destination || '';
+        }
+      }
       const openForm = (values = {}) => {
         const web = isWeb();
         result.hidden = savedActions.hidden = testProxy.hidden = testStatus.hidden = !proxy;
@@ -153,8 +163,9 @@ export function mtProxyView(ctx) {
         limitUnit.value = scale;
         limit.value = values.limit ? +(values.limit / scale).toFixed(12) : '';
         limit.setCustomValidity('');
-        publicPort.value = values.port || '';
+        publicPort.value = settings.webOnKharej ? 443 : values.port || (settings.existingOnly && settings.ports[0]?.public) || '';
         destination.value = settings.samePort ? publicPort.value : values.destination || '';
+        syncDestination();
         sponsor = values.sponsor || '';
         validatePortField(publicPort, 'mtpPublicError');
         validatePortField(destination, 'mtpDestinationError');
@@ -178,19 +189,26 @@ export function mtProxyView(ctx) {
         const info = await api.mtProxySetup(name, requested);
         if (sequence !== loading || !root.isConnected) return;
         settings = info;
-        mode.querySelector('option[value="web"]').disabled = !!info.nativeOnly;
-        destination.readOnly = !!info.samePort;
-        field('mtpRandomDestination').hidden = !!info.samePort;
+        publicPort.readOnly = !!info.webOnKharej || (info.existingOnly && info.ports.length === 1);
+        field('mtpRandomPublic').hidden = publicPort.readOnly;
+        destination.readOnly = !!info.samePort || (info.existingOnly && !info.webOnKharej);
+        field('mtpRandomDestination').hidden = destination.readOnly;
+        field('mtpPortHint').textContent = info.webOnKharej
+          ? 'The tunnel forwards HTTPS on port 443. Choose a separate local port for Telemt on Kharej.'
+          : info.existingOnly ? 'Use a dedicated TCP forward already configured on both ends.'
+          : 'An unused port adds a forward and reloads the tunnel. Existing forwards keep their destinations.';
         proxy = null;
         replacement = null;
         portError(publicPort, 'mtpPublicError', '');
         portError(destination, 'mtpDestinationError', '');
         subtitle.textContent = (info.name || name) + ' \u00b7 Telemt ' + info.version;
-        field('mtpPath').textContent = web
+        field('mtpPath').textContent = info.webOnKharej
+          ? 'The tunnel carries HTTPS from Iran to Kharej. Use the supplied Caddy configuration on Kharej to reach the private WEB proxy.'
+          : web
           ? 'Telegram Desktop connects to the HTTPS frontend on Iran. The tunnel carries the connection to the WEB proxy on Kharej.'
           : 'Telegram connects to the public port on Iran. The tunnel carries the connection to MTProxy on Kharej.';
         field('mtpHostLabel').textContent = web ? 'Public HTTPS domain' : 'Public IP or hostname';
-        field('mtpPortLabel').textContent = web ? 'Loopback port on Iran' : 'Public port on Iran';
+        field('mtpPortLabel').textContent = info.webOnKharej ? 'HTTPS port on Iran' : web ? 'Loopback port on Iran' : 'Public port on Iran';
         field('mtpNative').hidden = web;
         field('mtpDomain').required = !web;
         field('mtpWeb').hidden = !web;
@@ -233,7 +251,7 @@ export function mtProxyView(ctx) {
       });
       mode.addEventListener('change', () => load().catch(e => setStatus(e.message, true)));
       publicPort.addEventListener('input', () => {
-        if (settings.samePort) destination.value = publicPort.value;
+        syncDestination();
         validatePortField(publicPort, 'mtpPublicError');
         scheduleCheck();
       });
@@ -244,7 +262,7 @@ export function mtProxyView(ctx) {
       field('mtpRandomPublic').addEventListener('click', event => work(event.currentTarget, async () => {
         const { port } = await action({ action: 'random-public', destination: settings.samePort ? 0 : portValue(destination) });
         publicPort.value = port;
-        if (settings.samePort) destination.value = publicPort.value;
+        syncDestination();
         await checkPorts();
       }));
       field('mtpRandomDestination').addEventListener('click', event => work(event.currentTarget, async () => {
