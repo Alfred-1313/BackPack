@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/controlwire"
+	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/utils"
 )
 
@@ -287,4 +288,28 @@ func (p *loopProbe) waitFinished(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the control loop did not return")
 	}
+}
+
+func TestLatencyReverseEchoAfterRecurringProbeOnly(t *testing.T) {
+	metrics.ReportPeer("192.0.2.5:4262")
+	defer metrics.ClearPeer()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := startClientLoop(t, ctx, false)
+	p.send(t, utils.SG_RTT)
+	if p.next(t) != utils.SG_RTT {
+		t.Fatal("missing legacy echo")
+	}
+	p.silent(t)
+	p.send(t, utils.SG_RTT)
+	if p.next(t) != utils.SG_RTT || p.next(t) != utils.SG_Ping {
+		t.Fatal("missing reverse probe")
+	}
+	if metrics.SnapshotPeerRTT() != nil {
+		t.Fatal("latency before reply")
+	}
+	time.Sleep(25 * time.Millisecond)
+	p.send(t, utils.SG_Ping)
+	eventuallyTrue(t, "reverse latency", func() bool { v := metrics.SnapshotPeerRTT(); return v != nil && *v >= 24 })
+	p.silent(t)
 }

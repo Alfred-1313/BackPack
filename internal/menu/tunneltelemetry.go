@@ -32,13 +32,7 @@ func liveTunnelTelemetry(title string, showMetrics bool) {
 		}
 		fmt.Printf("  Updated %s  \u00b7  Ctrl+C to return\n\n", time.Now().Format("15:04:05"))
 		for _, row := range rows {
-			peerPing := -1
-			if row.PublicPing != nil {
-				peerPing = *row.PublicPing
-			} else if showMetrics && row.Ping < 0 {
-				peerPing = webui.TerminalPeerPing(row)
-			}
-			fmt.Print(terminalTunnel(row, showMetrics, peerPing))
+			fmt.Print(terminalTunnel(row, showMetrics))
 		}
 		select {
 		case <-interrupt:
@@ -49,7 +43,7 @@ func liveTunnelTelemetry(title string, showMetrics bool) {
 	}
 }
 
-func terminalTunnel(row webui.TunnelInfo, showMetrics bool, peerPing int) string {
+func terminalTunnel(row webui.TunnelInfo, showMetrics bool) string {
 	var out strings.Builder
 	carrier := row.Carrier
 	if carrier == "" {
@@ -76,13 +70,11 @@ func terminalTunnel(row webui.TunnelInfo, showMetrics bool, peerPing int) string
 	}
 	switch {
 	case row.Ping >= 0:
-		fmt.Fprintf(&out, "    Latency     %d ms%s\n", row.Ping, sourceLabel(row.LatencySource))
+		fmt.Fprintf(&out, "    Latency     %d ms\n", row.Ping)
 	case showMetrics:
 		fmt.Fprintln(&out, "    Latency     No reading")
 	}
-	if row.Ping < 0 && peerPing >= 0 {
-		fmt.Fprintf(&out, "    Public peer %d ms (ICMP)\n", peerPing)
-	}
+
 	hasTraffic := row.HasInterfaceTraffic || row.BytesTotal != "" || row.TrafficSource != ""
 	if hasTraffic {
 		fmt.Fprintf(&out, "    Traffic     \u2193 %s   \u2191 %s%s\n", sysstat.HumanBytes(row.InBytes), sysstat.HumanBytes(row.OutBytes), sourceLabel(row.TrafficSource))

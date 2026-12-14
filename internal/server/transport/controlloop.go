@@ -6,9 +6,12 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/controlwire"
+	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/utils"
 	"github.com/sirupsen/logrus"
 )
+
+const roundTripInterval = 6 * time.Second
 
 // controlLoop serves one generation's control channel on the server side:
 // it beats the heartbeat, asks the client for a tunnel connection whenever the
@@ -23,7 +26,7 @@ import (
 // writing — which, for a goroutine running late, is the next generation's. The
 // loop is here once now, bound to the connection it was started with, and a
 // transport chooses only how the signals travel (link, see controlwire),
-// whether to measure the round trip, and how long its goodbye needs
+// whether to probe immediately, and how long its goodbye needs
 // (farewellFlush).
 type controlLoop struct {
 	ctx      context.Context
@@ -65,14 +68,25 @@ func (c controlLoop) run() {
 	signals := make(chan byte, 1)
 	go c.read(signals, done)
 
+	// A single outstanding echo on this generation's ordered control stream.
+	// The heartbeat schedule and the connection state do not depend on RTT.
+	probes := time.NewTicker(roundTripInterval)
+	defer probes.Stop()
 	var probed time.Time
-	if c.probeRTT {
+	probe := func() bool {
+		if !probed.IsZero() {
+			return true
+		}
+		probed = time.Now()
 		if err := c.link.Send(utils.SG_RTT); err != nil {
 			c.log.Errorf("failed to send the RTT probe: %v", err)
 			go c.restart()
-			return
+			return false
 		}
-		probed = time.Now()
+		return true
+	}
+	if c.probeRTT && !probe() {
+		return
 	}
 
 	for {
@@ -85,6 +99,11 @@ func (c controlLoop) run() {
 			if err := c.link.Send(utils.SG_Chan); err != nil {
 				c.log.Errorf("failed to ask the client for a connection: %v", err)
 				go c.restart()
+				return
+			}
+
+		case <-probes.C:
+			if !probe() {
 				return
 			}
 
@@ -106,8 +125,18 @@ func (c controlLoop) run() {
 				c.log.Trace("heartbeat signal received successfully")
 			case utils.SG_RTT:
 				if !probed.IsZero() {
-					c.log.Infof("Round Trip Time (RTT): %d ms", time.Since(probed).Milliseconds())
+					elapsed := time.Since(probed)
 					probed = time.Time{}
+					if elapsed < roundTripInterval && c.ctx.Err() == nil {
+						metrics.ReportPeerRTT(elapsed)
+					}
+				}
+			case utils.SG_Ping:
+				// Only a client that asked for its own echo receives this.
+				if err := c.link.Send(utils.SG_Ping); err != nil {
+					c.log.Errorf("failed to answer the RTT probe: %v", err)
+					go c.restart()
+					return
 				}
 			default:
 				// A client newer than this server may say things this one has

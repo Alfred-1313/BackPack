@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"testing"
+	"time"
 )
 
 // The peer address exists because a datagram listener is one unconnected socket
@@ -90,4 +91,22 @@ func TestPeerReportingIsConcurrencySafe(t *testing.T) {
 		_ = c.Snapshot()
 	}
 	<-done
+}
+
+func TestPeerLatencyExpiresAndCannotFollowAPeerChange(t *testing.T) {
+	ClearPeer()
+	defer ClearPeer()
+	ReportPeer("192.0.2.1:443")
+	ReportPeerRTT(41 * time.Millisecond)
+	if v := SnapshotPeerRTT(); v == nil || *v != 41 {
+		t.Fatal(v)
+	}
+	ReportPeer("192.0.2.2:443")
+	if SnapshotPeerRTT() != nil {
+		t.Fatal("previous peer latency survived")
+	}
+	peerRTT.Store(&peerRTTSample{ms: 1, at: time.Now().Add(-time.Minute)})
+	if SnapshotPeerRTT() != nil {
+		t.Fatal("expired latency survived")
+	}
 }

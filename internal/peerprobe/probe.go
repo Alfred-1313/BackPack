@@ -60,26 +60,37 @@ func Serve(port uint16, key string) (func(), error) {
 
 // Verify checks the new peer over the tunnel's loopback forward.
 func Verify(parent context.Context, port uint16, key string) bool {
-	if port == 0 {
-		return false
+	_, ok := RoundTrip(parent, port, key)
+	return ok
+}
+
+// RoundTrip times a challenge through the existing tunnel forward. Opening
+// the local socket is not evidence that the other end received any bytes.
+func RoundTrip(parent context.Context, port uint16, key string) (time.Duration, bool) {
+	if port == 0 || key == "" {
+		return 0, false
 	}
 
 	ctx, cancel := context.WithTimeout(parent, probeTimeout)
 	defer cancel()
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", Endpoint(port))
 	if err != nil {
-		return false
+		return 0, false
 	}
 	defer conn.Close()
 	deadline, _ := ctx.Deadline()
 	_ = conn.SetDeadline(deadline)
 	var challenge, reply [32]byte
 	rand.Read(challenge[:])
+	start := time.Now()
 	if _, err := conn.Write(challenge[:]); err != nil {
-		return false
+		return 0, false
 	}
 	_, err = io.ReadFull(conn, reply[:])
-	return err == nil && hmac.Equal(reply[:], probeReply(key, challenge[:]))
+	if err != nil || !hmac.Equal(reply[:], probeReply(key, challenge[:])) {
+		return 0, false
+	}
+	return time.Since(start), true
 }
 
 // NewPort chooses a presently unused loopback port. Kharej must

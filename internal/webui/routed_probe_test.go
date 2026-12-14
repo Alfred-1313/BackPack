@@ -73,7 +73,7 @@ func TestRemovedTunnelDoesNotReuseItsLastHealthyProbe(t *testing.T) {
 	probes[key] = &probeEntry{val: 40, at: time.Now()}
 	probeMu.Unlock()
 	defer func() { probeMu.Lock(); delete(probes, key); probeMu.Unlock() }()
-	if got, ready := tunnelPingCached("bpo-absent37", "10.201.16.2"); got != -1 || !ready {
+	if got, ready := tunnelPingCached(&TunnelInfo{}, "bpo-absent37", "10.201.16.2"); got != -1 || !ready {
 		t.Fatalf("missing interface reused old health: %d, %v", got, ready)
 	}
 }

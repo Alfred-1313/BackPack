@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/controlwire"
+	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/utils"
 )
 
@@ -208,4 +209,41 @@ func TestTheReaderEndsWithTheLoop(t *testing.T) {
 		client.Close()
 	}
 	eventually(t, 3*time.Second, func() bool { return runtime.NumGoroutine() <= before+2 }, "timed out waiting for the readers to end")
+}
+
+func TestLatencyMeasuredOnTheControlChannel(t *testing.T) {
+	metrics.ReportPeer("192.0.2.5:4262")
+	defer metrics.ClearPeer()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	conn, _, _ := startLoop(t, ctx, func(l *controlLoop) { l.probeRTT = true })
+	if got := readSignal(t, conn, time.Second); got != utils.SG_RTT {
+		t.Fatal(got)
+	}
+	if metrics.SnapshotPeerRTT() != nil {
+		t.Fatal("latency before reply")
+	}
+	time.Sleep(25 * time.Millisecond)
+	for _, b := range []byte{utils.SG_RTT, utils.SG_Ping} {
+		if err := utils.SendBinaryByte(conn, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for readSignal(t, conn, time.Second) != utils.SG_Ping {
+		if time.Now().After(deadline) {
+			t.Fatal("no reverse echo")
+		}
+	}
+	if v := metrics.SnapshotPeerRTT(); v == nil || *v < 24 {
+		t.Fatal("missing measured latency", v)
+	}
+	// A transport without a startup probe also gets recurring measurements.
+	conn, _, _ = startLoop(t, ctx, nil)
+	deadline = time.Now().Add(roundTripInterval + 3*time.Second)
+	for readSignal(t, conn, roundTripInterval+time.Second) != utils.SG_RTT {
+		if time.Now().After(deadline) {
+			t.Fatal("recurring RTT disabled")
+		}
+	}
 }

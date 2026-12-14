@@ -141,7 +141,11 @@ func tunnelPing(device, target string) int {
 }
 
 // Probes never hold up the list request, including the first probe after boot.
-func tunnelPingCached(device, target string) (int, bool) {
+func tunnelPingCached(row *TunnelInfo, device, target string) (int, bool) {
+	ip, err := netip.ParseAddr(target)
+	if err != nil || !ip.IsGlobalUnicast() || !pingInterfaceName.MatchString(device) || device == "lo" || ip.Unmap().String() == row.PeerIP {
+		return -1, true
+	}
 	// A restarted kernel tunnel can reuse its name with a new interface index.
 	// Do not carry its predecessor's green result into the new connection.
 	index, err := os.ReadFile(filepath.Join("/sys/class/net", device, "ifindex"))
@@ -149,6 +153,7 @@ func tunnelPingCached(device, target string) (int, bool) {
 		return -1, true
 	}
 	key := "tunnel-icmp\x00" + device + "\x00" + strings.TrimSpace(string(index)) + "\x00" + target
+	row.latencyKey = key
 	return asyncTunnelProbe(key, func() int { return tunnelPing(device, target) })
 }
 
@@ -159,16 +164,21 @@ func asyncTunnelProbe(key string, probe func() int) (int, bool) {
 		entry = &probeEntry{val: -1}
 		probes[key] = entry
 	}
-	value, ready := entry.val, !entry.at.IsZero()
+	value, ready := entry.val, time.Since(entry.at) < 2*probeFresh
+	if !ready {
+		value = -1
+	}
 	if !entry.busy && time.Since(entry.at) > probeFresh {
 		select {
 		case tunnelProbes <- struct{}{}:
 			entry.busy = true
+			entry.done = make(chan struct{})
 			go func() {
 				defer func() { <-tunnelProbes }()
 				next := probe()
 				probeMu.Lock()
 				entry.val, entry.at, entry.busy = next, time.Now(), false
+				close(entry.done)
 				probeMu.Unlock()
 			}()
 		default:
@@ -300,7 +310,7 @@ func fillRoutedMetrics(info *TunnelInfo, values map[string]string, maintain bool
 		return
 	}
 	if running {
-		ping, ready := tunnelPingCached(info.Interface, values["PEER_ADDR"])
+		ping, ready := tunnelPingCached(info, info.Interface, values["PEER_ADDR"])
 		info.Ping = ping
 		if ready && ping >= 0 {
 			info.State = "online"

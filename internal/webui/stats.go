@@ -27,11 +27,11 @@ type TunnelInfo struct {
 	Name string `json:"name"`
 	Role string `json:"role"`
 
-	RoutedID            string    `json:"routedID,omitempty"`
-	Interface           string    `json:"interface,omitempty"`
-	TrafficSource       string    `json:"trafficSource,omitempty"`
-	LatencySource       string    `json:"latencySource,omitempty"`
-	PublicPing          *int      `json:"publicPing,omitempty"`
+	RoutedID      string `json:"routedID,omitempty"`
+	Interface     string `json:"interface,omitempty"`
+	TrafficSource string `json:"trafficSource,omitempty"`
+	LatencySource string `json:"latencySource,omitempty"`
+
 	TrafficTaken        time.Time `json:"-"`
 	HasInterfaceTraffic bool      `json:"hasInterfaceTraffic,omitempty"`
 	CanRoutedSetup      bool      `json:"canRoutedSetup,omitempty"`
@@ -62,6 +62,7 @@ type TunnelInfo struct {
 	MTProxyBytes *uint64 `json:"mtproxyBytes,omitempty"`
 	State        string  `json:"state"`
 	StateDetail  string  `json:"stateDetail,omitempty"`
+	latencyKey   string  // for bounded waiting in one-shot commands only
 	Ping         int     `json:"ping"` // milliseconds, -1 = n/a
 	PeerLocation string  `json:"peerLocation"`
 	PeerISP      string  `json:"peerISP"`
@@ -283,10 +284,11 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 	if method, ok := strings.CutPrefix(t.Transport, "eztunnel/"); ok {
 		info.Carrier = eztunnelcore.LabelFor(method)
 	}
-	// The question is whether this side can ping the far end from its
-	// own config, or has to detect whoever connected to it. A reverse
-	// server listens and a reverse client dials; a direct tunnel has
-	// the same split, with Iran on the dialling side. See DialsOut.
+	// Use the engine socket for both the counters and the control channel
+	// measurement. Reverse transports need it even without a disk snapshot.
+	if h.Active && h.Engine == nil {
+		h.Engine = liveEngineStatus(t.Name)
+	}
 	if snapErr == nil && h.Active && time.Since(snap.Taken) <= 90*time.Second && (snap.Connected == nil || *snap.Connected) {
 		if ip := cardPeerIP(snap.Peer); ip != "" {
 			info.PeerIP = ip
@@ -304,9 +306,6 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 			if reading, err := eztunnelcore.ReadStatus(t.Name); err == nil && reading.Sessions > 0 && reading.RTT() > 0 && reading.RTT() < 60000 {
 				info.Ping = int(reading.RTT() + 0.5)
 			}
-		}
-		if h.Connected && h.Engine != nil && h.Engine.Connected && h.Engine.PeerRTT != nil {
-			info.Ping = *h.Engine.PeerRTT
 		}
 		if info.PeerIP == "" && h.Active && !helperDials(t) && t.Transport != "matrix" {
 			if peers := peersByPort[info.TunnelPort]; len(peers) == 1 {
@@ -329,8 +328,9 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 	}
 	if h.Engine != nil {
 		hasSnapshot = applyLiveTraffic(*h.Engine, &snap) || hasSnapshot
-	} else if h.Active {
-		hasSnapshot = readLiveTraffic(t.Name, &snap) || hasSnapshot
+		if h.Active && h.Engine.Connected && h.Engine.PeerRTT != nil && *h.Engine.PeerRTT >= 0 {
+			info.Ping = *h.Engine.PeerRTT
+		}
 	}
 	if hasSnapshot {
 		fillMetrics(&info, snap)
@@ -348,19 +348,20 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 		info.QuotaHit = q.Reached(info.TotalBytes)
 	}
 	fillConfig(&info, t)
+	if !h.Active || t.Unrunnable != "" || !canShowLatency(info.State) {
+		info.Ping = -1
+	}
 	return info
 }
 
-// readLiveTraffic overrides just the traffic reading. Preserve the richer
-// diagnostics in the periodic snapshot and use it as a fallback for older engines.
-func readLiveTraffic(name string, snap *metrics.Snapshot) bool {
+func liveEngineStatus(name string) *enginectl.Status {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	var status enginectl.Status
 	if err := enginectl.AskContext(ctx, name, enginectl.OpStatus, &status); err != nil {
-		return false
+		return nil
 	}
-	return applyLiveTraffic(status, snap)
+	return &status
 }
 
 func applyLiveTraffic(status enginectl.Status, snap *metrics.Snapshot) bool {
@@ -386,95 +387,36 @@ func observeKernelTunnel(info *TunnelInfo, t manage.Tunnel, h manage.Health) {
 	if peer != "" {
 		locate(info, peer)
 	}
-	if !h.Active || t.Unrunnable != "" {
-		return
-	}
-	if h.Engine != nil && h.Engine.PeerRTT != nil && h.Engine.Connected {
-		info.Ping = *h.Engine.PeerRTT
-		return
-	}
-	// Already-running engines may predate the RTT field. Probe their private
-	// peer on the configured interface instead of pinging its public IP.
-	if cfg, err := manage.LoadTunnelConfig(t.Name); err == nil && cfg.L3.Enabled() {
-		if ping, ready := tunnelPingCached(cfg.L3.Iface, peerHost(cfg.L3.PeerIP)); ready && ping >= 0 {
-			info.Ping, info.State = ping, "online"
-		}
-	}
 }
 
 // observeInbound fills in the far end of a tunnel this side listens on: the
 // peer that dialled in, found in the socket table or, for a datagram listener,
 // in the snapshot.
 func observeInbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, peersByPort map[string][]peerConn, snap metrics.Snapshot, snapErr error) {
-	// Listening side (e.g. the Iran node of a reverse tunnel): we
-	// can't ping our own bind_addr,
-	// but we can detect the connected client(s) â€” the kharej peers
-	// dialing in â€” and measure/geo-locate them. This gives the Iran
-	// web panel real per-tunnel health + latency to each kharej.
 	_, tport := splitHostPort(t.Addr)
 	peers := peersByPort[tport]
-	// A datagram listener has no peers in the socket table â€” the
-	// kernel genuinely does not know. The transport does, and writes
-	// it to the metrics file, so fall back to that rather than
-	// showing a working tunnel with no ping and no location.
-	if len(peers) == 0 && snapErr == nil {
+	// Endpoint discovery is only for location. A listening port can be
+	// shared and an arbitrary socket cannot prove a tunnel round trip.
+	if len(peers) == 1 {
+		locate(info, peers[0].IP)
+	} else if snapErr == nil {
 		if ip := peerHost(snap.Peer); ip != "" {
-			peers = []peerConn{{IP: ip, RTT: -1}}
+			locate(info, ip)
 		}
-	}
-	if len(peers) > 0 {
-		p := peers[0]
-		// Prefer the kernel-measured RTT of the live tunnel socket
-		// (works even where ICMP is blocked); fall back to ping.
-		info.Ping = p.RTT
-		info.LatencySource = "TCP"
-		if info.Ping < 0 {
-			info.LatencySource = "ICMP"
-			info.Ping = icmpPingCached(p.IP)
-		}
-		locate(info, p.IP)
 	}
 	info.State = th.State
 }
 
 // observeOutbound fills in the far end of a tunnel this side dials: the server
-// it dials, probed and located from here, or from the managed server holding
-// it when this machine cannot reach the geo providers.
+// it dials. Health comes from the tunnel, independent of public reachability.
 func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair manage.Pair, paired bool, run node.Runner) {
-	// Client (e.g. the kharej node): measure and geo-locate the
-	// remote server.
-	h, port := splitHostPort(t.Addr)
-	resolvable := h != "" && h != "0.0.0.0" && h != "::" && h != "[::]"
-	datagram := manage.IsDatagram(t.Transport)
-	if resolvable {
-		ip := resolveIPCached(h)
-		// A TCP probe is only meaningful for the TCP-based transports.
-		// KCP and UDP listen on a UDP port, so a TCP connect there
-		// always fails â€” using its result for ping (or worse, for
-		// liveness) reports a working datagram tunnel as dead, with no
-		// ping. ICMP is the only probe left for those, and it is
-		// best-effort: many routes drop it while carrying the tunnel.
-		if datagram {
-			if ip != "" {
-				info.LatencySource = "ICMP"
-				info.Ping = icmpPingCached(ip)
-			}
-		} else {
-			info.LatencySource = "TCP"
-			info.Ping = tcpPingCached(h, port)
-		}
-		if ip != "" {
+	h, _ := splitHostPort(t.Addr)
+	if h != "" && h != "0.0.0.0" && h != "::" && h != "[::]" {
+		if ip := resolveIPCached(h); ip != "" {
 			locate(info, ip)
 		}
 	}
 	info.State = th.State
-	// A failed TCP probe is evidence the tunnel is down; a failed
-	// ICMP one is not (it may simply be filtered), so a datagram
-	// tunnel's liveness rests on the socket check in AllHealth alone,
-	// never on ping.
-	if info.State == "online" && resolvable && !datagram && t.Transport != "gost" && info.Ping < 0 {
-		info.State = "offline"
-	}
 	// Geo is a lookup against providers this machine may not be
 	// able to reach â€” on an Iran server it usually cannot â€” and
 	// when it fails the card shows a dot where a flag belongs and
@@ -637,6 +579,9 @@ func fillConfig(info *TunnelInfo, t manage.Tunnel) {
 	cfg, err := manage.LoadTunnelConfig(t.Name)
 	if err != nil {
 		return
+	}
+	if info.Ping < 0 && info.Unrunnable == "" && info.State != "stopped" {
+		observeConfiguredLatency(info, cfg)
 	}
 	if cfg.KharejSetupPeer != "" && info.State != "stopped" && !info.QuotaHit {
 		peer := cardPeerIP(cfg.KharejSetupPeer)

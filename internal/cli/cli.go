@@ -265,16 +265,16 @@ func tunnelResetUsage(target string) Result {
 // tunnelView is one tunnel as this package reports it. A named type rather than
 // a map so the JSON shape is something a script can rely on across versions.
 type tunnelView struct {
-	TrafficSource string   `json:"traffic_source,omitempty"`
-	LatencySource string   `json:"latency_source,omitempty"`
-	PublicPing    *int     `json:"public_ping_ms,omitempty"`
-	Name          string   `json:"name"`
-	Role          string   `json:"role"`
-	Transport     string   `json:"transport"`
-	Addr          string   `json:"addr"`
-	Ports         []string `json:"ports,omitempty"`
-	State         string   `json:"state"`
-	Detail        string   `json:"detail,omitempty"`
+	TrafficSource string `json:"traffic_source,omitempty"`
+	LatencySource string `json:"latency_source,omitempty"`
+
+	Name      string   `json:"name"`
+	Role      string   `json:"role"`
+	Transport string   `json:"transport"`
+	Addr      string   `json:"addr"`
+	Ports     []string `json:"ports,omitempty"`
+	State     string   `json:"state"`
+	Detail    string   `json:"detail,omitempty"`
 
 	ID        string `json:"id,omitempty"`
 	LatencyMS *int   `json:"latency_ms,omitempty"`
@@ -330,9 +330,6 @@ func viewOf(t manage.Tunnel, h manage.Health) tunnelView {
 		Name: t.Name, Role: t.Role, Transport: t.Transport, Addr: t.Addr,
 		Ports: manage.VisiblePorts(t.Ports, manage.TunnelToken(t.Name)),
 		State: h.State, Detail: h.Detail,
-	}
-	if h.Engine != nil && h.Engine.Connected {
-		v.LatencyMS = h.Engine.PeerRTT
 	}
 	attachTraffic(&v, t.Name)
 	attachUptime(&v, t.Name)
@@ -432,7 +429,7 @@ func routedTunnelView(row webui.TunnelInfo) tunnelView {
 }
 
 func attachReading(v *tunnelView, row webui.TunnelInfo) {
-	v.TrafficSource, v.LatencySource, v.PublicPing = row.TrafficSource, row.LatencySource, row.PublicPing
+	v.TrafficSource, v.LatencySource = row.TrafficSource, row.LatencySource
 	if row.Ping >= 0 {
 		v.LatencyMS = &row.Ping
 	}
@@ -454,8 +451,8 @@ func tunnelStatus(name string, asJSON bool) Result {
 	if t, found := manage.Find(name); found {
 		h := manage.TunnelHealth(t)
 		v = viewOf(t, h)
-		if t.UsesExternalHelper() || t.Transport == "matrix" {
-			attachReading(&v, webui.HelperReadings([]manage.Tunnel{t}, map[string]manage.Health{name: h})[name])
+		if row, ok := webui.HelperReadings([]manage.Tunnel{t}, map[string]manage.Health{name: h})[name]; ok {
+			attachReading(&v, row)
 		}
 	} else {
 		for _, row := range webui.LocalRoutedReadings() {
@@ -485,9 +482,7 @@ func tunnelStatus(name string, asJSON bool) Result {
 			fmt.Fprintf(&b, "ports     %s\n", strings.Join(v.Ports, ", "))
 		}
 		if v.LatencyMS != nil {
-			fmt.Fprintf(&b, "latency   %d ms%s\n", *v.LatencyMS, metricsLabel(v.LatencySource))
-		} else if v.PublicPing != nil {
-			fmt.Fprintf(&b, "peer ping %d ms (ICMP)\n", *v.PublicPing)
+			fmt.Fprintf(&b, "latency   %d ms\n", *v.LatencyMS)
 		}
 		if t := v.Traffic; t != nil {
 			if t.Peer != "" {

@@ -41,9 +41,6 @@ func TestGostPeerStatusHoldsThroughMissedChecksThenExpires(t *testing.T) {
 				info := TunnelInfo{State: "running", Transport: mode, Role: role}
 				applyGostPeerState(&info, role, tc.reading, now)
 				wantPing := -1
-				if tc.want == "online" {
-					wantPing = 38
-				}
 				if info.State != tc.want || info.Ping != wantPing {
 					t.Fatalf("%s %s %s: got %s, %d ms", mode, role, tc.label, info.State, info.Ping)
 				}

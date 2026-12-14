@@ -2,6 +2,16 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.46
+
+- Show tunnel latency in ms across the panel and CLI. Remove public host
+  ping, new TCP connections and GOST TLS handshake time as latency sources.
+- Measure round trips on both ends of the built-in control channel. Use
+  engine measurements, interface-bound replies, authenticated tunnel
+  forwards or the established transport socket where available.
+- Keep missing readings separate from zero and discard expired samples.
+  Update both ends for the new control-channel measurements.
+
 ## v2.0.45
 
 - Open the same MTProxy form from existing TCP-capable tunnels, including
