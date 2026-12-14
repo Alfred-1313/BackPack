@@ -26,6 +26,7 @@ type Tunnel struct {
 	Role               string // "server" or "client"
 	Transport          string
 	Encryption         string // stream encryption (e.g. sudoku, ledger, tide, chameleon)
+	Striped            bool   // reports speed = "stripe" (config.SpeedConfig)
 	MatrixDirection    string
 	EasyTierReverse    bool
 	PenguHealthPort    uint16
@@ -234,6 +235,7 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 		t.Addr = cfg.Server.BindAddr
 		t.Ports = cfg.Server.Ports
 		t.Encryption = cfg.Server.EncryptionMode()
+		t.Striped = cfg.Server.Stripes() > 0
 		if cfg.Server.Gost.Enabled() {
 			t.Transport, t.Addr = "gost", cfg.Server.Gost.Listen
 		} else if cfg.Server.Naive.Mode == "anytls" {
@@ -244,6 +246,7 @@ func tunnelOf(name string, cfg config.Config) (Tunnel, bool) {
 		t.Transport = string(cfg.Client.Transport)
 		t.Addr = cfg.Client.RemoteAddr
 		t.Encryption = cfg.Client.EncryptionMode()
+		t.Striped = cfg.Client.Stripes() > 0
 		if cfg.Client.Gost.Enabled() {
 			t.Transport, t.Addr = "gost", cfg.Client.Gost.Server
 		} else if cfg.Client.Naive.Mode == "anytls" {

@@ -44,7 +44,7 @@ var ctTransportNames = map[string]string{
 	"kcp": "KCP FEC", "quic": "QUIC", "udp": "UDP", "udp-padder": "UDP Padder", "xdi": "xDi", ctXdiFEC: "xDi + FEC", "sni": "SNI", "gre": "GRE",
 	"waterwall-packet": fmt.Sprintf("Packet Tunnel / %d", waterwall.DefaultProtocol), "gretap": "GRETAP", "l2tpv3": "L2TPv3 (IP)", "easytier": easytier.Label + " / TCP",
 	"naive": "Naive / HTTP2", "anytls": "AnyTLS", "xhttp": "XHTTP / TLS", "reality": "REALITY / Vision", "gost": "GOST 3",
-	"sudoku": "Sudoku", "ledger": "Ledger", "tide": "Tide", "chameleon": "Chameleon",
+	"sudoku": "Sudoku", "ledger": "Ledger", "tide": "Tide", "chameleon": "Chameleon", ctStripe: "TCP MUX + Stripe",
 	ctSpoofToKharej: "Iran→Kharej", ctSpoofToIran: "Kharej→Iran",
 }
 

@@ -465,6 +465,9 @@ type ServerConfig struct {
 	// Embedded so encryption, splash and shadow_sni sit at the top level too.
 	// Used by the stream transports only.
 	EncryptionConfig
+	// Embedded so speed and stripe_conns sit at the top level too. Used by
+	// tcp and tcpmux only.
+	SpeedConfig
 }
 
 // ForwardsUDP reports whether the forwarded ports should carry UDP as well as
@@ -703,6 +706,9 @@ type ClientConfig struct {
 	// Embedded so encryption, splash and shadow_sni sit at the top level too.
 	// Used by the stream transports only.
 	EncryptionConfig
+	// Embedded so speed and stripe_conns sit at the top level too. Used by
+	// tcp and tcpmux only.
+	SpeedConfig
 }
 
 // Config represents the complete configuration, including both server and client settings.

@@ -81,7 +81,11 @@ func manageOne(t Tunnel) {
 	for {
 		tui.Clear()
 		tui.Title(fmt.Sprintf("Tunnel: %s", t.Name))
-		fmt.Printf("  %s%s %s%s  %s\n\n", tui.Gray, t.Role, listedTransport(t), tui.Reset, stateLabel(t.Service))
+		shown := listedTransport(t)
+		if t.Striped {
+			shown += " + stripe"
+		}
+		fmt.Printf("  %s%s %s%s  %s\n\n", tui.Gray, t.Role, shown, tui.Reset, stateLabel(t.Service))
 
 		// A tunnel whose other end is on a managed server is one tunnel in two
 		// places, and this menu can only change one of them: the channel to the
@@ -195,6 +199,9 @@ func editPortsMenu(name string) {
 			if encryptionEditable(spec) {
 				tui.Info("Encryption      : " + encryptionLabel(spec.Encryption.EncryptionMode()))
 			}
+			if speedEditable(spec) {
+				tui.Info("Speed           : " + speedLabel(spec.Speed))
+			}
 			if !isDatagram(spec.Transport) {
 				tui.Info("TCP MSS Clamp   : " + mssLabel(spec.MSS))
 			}
@@ -237,6 +244,13 @@ func editPortsMenu(name string) {
 					Desc:  "the other side must match",
 				})
 				actions = append(actions, func() { changeEncryption(name, spec) })
+			}
+			if speedEditable(spec) {
+				opts = append(opts, tui.Option{
+					Title: "Speed: " + speedLabel(spec.Speed),
+					Desc:  "the other side must match",
+				})
+				actions = append(actions, func() { changeSpeed(name, spec) })
 			}
 			opts = append(opts, tui.Option{
 				Title: "Fallback Transports",
@@ -286,6 +300,9 @@ func editPortsMenu(name string) {
 			if encryptionEditable(spec) {
 				tui.Info("Encryption     : " + encryptionLabel(spec.Encryption.EncryptionMode()))
 			}
+			if speedEditable(spec) {
+				tui.Info("Speed          : " + speedLabel(spec.Speed))
+			}
 			if !isDatagram(spec.Transport) {
 				tui.Info("TCP MSS Clamp  : " + mssLabel(spec.MSS))
 			}
@@ -317,6 +334,13 @@ func editPortsMenu(name string) {
 					Desc:  "must match the Iran side",
 				})
 				actions = append(actions, func() { changeEncryption(name, spec) })
+			}
+			if speedEditable(spec) {
+				opts = append(opts, tui.Option{
+					Title: "Speed: " + speedLabel(spec.Speed),
+					Desc:  "must match the Iran side",
+				})
+				actions = append(actions, func() { changeSpeed(name, spec) })
 			}
 			if !isDatagram(spec.Transport) {
 				opts = append(opts, tui.Option{
