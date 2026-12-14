@@ -51,7 +51,7 @@ type LinkApplied struct {
 	External          bool
 	StatusUnavailable bool
 	// AwaitPeer verifies the data path when it is managed outside the engine.
-	AwaitPeer      func(time.Duration) (bool, string)
+	AwaitPeer      func(time.Duration) (bool, string) `json:"-"`
 	RestartHours   int
 	RestartMinute  int
 	ScheduleFailed string // why the restart schedule could not be set, if it could not

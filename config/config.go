@@ -716,13 +716,19 @@ type Config struct {
 	// KharejSetupNode identifies the Matrix peer replaced by authenticated Setup.
 	KharejSetupNode string `toml:"kharej_setup_node,omitempty"`
 	// KharejSetupPeer records the new endpoint after an authenticated Setup.
-	KharejSetupPeer string          `toml:"kharej_setup_peer,omitempty"`
-	Pahlavi         PahlaviConfig   `toml:"pahlavi"`
-	Paqet           PaqetConfig     `toml:"paqet"`
-	CTunnel         CTunnelConfig   `toml:"ctunnel"`
-	WatTunnel       WatTunnelConfig `toml:"wattunnel"`
-	EZTunnel        EZTunnelConfig  `toml:"eztunnel"`
-	UDP2Raw         UDP2RawConfig   `toml:"udp2raw"`
+	KharejSetupPeer string `toml:"kharej_setup_peer,omitempty"`
+	// Pahlavi configures the external Pahlavi reverse TCP core.
+	Pahlavi PahlaviConfig `toml:"pahlavi"`
+	// Paqet configures the external Paqet raw-packet KCP core.
+	Paqet PaqetConfig `toml:"paqet"`
+	// CTunnel configures the external C-Tunnel layer-4 core.
+	CTunnel CTunnelConfig `toml:"ctunnel"`
+	// WatTunnel configures the external WatTunnel core.
+	WatTunnel WatTunnelConfig `toml:"wattunnel"`
+	// EZTunnel configures the external EZ-Tunnel core.
+	EZTunnel EZTunnelConfig `toml:"eztunnel"`
+	// UDP2Raw configures the external udp2raw raw-packet UDP core.
+	UDP2Raw UDP2RawConfig `toml:"udp2raw"`
 	// Server is the reverse tunnel's Iran end: it listens for the client and
 	// exposes the forwarded ports. Present only in a configuration that asks for
 	// one; the three engines are mutually exclusive.

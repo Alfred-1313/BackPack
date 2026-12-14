@@ -10,7 +10,7 @@
  */
 
 import { $$, esc } from '../lib/dom.js';
-import { peerConnected, isStopped, stateLabel, stateTone } from '../lib/tstate.js';
+import { peerConnected, isUp, isStopped, stateLabel, stateTone } from '../lib/tstate.js';
 import { bytes, speed, ago, kindLabel, flag } from '../lib/format.js';
 import * as api from '../api.js';
 import * as store from '../store.js';
@@ -36,7 +36,7 @@ function values(t) {
     'Transport': (t.carrier || t.transport || '').toUpperCase(),
 
     'Peer': t.peerIP || t.addr || '—',
-    'Control channel': peerConnected(t) ? 'Held' : t.state === 'running' ? 'Unverified' : 'Not held',
+    'Control channel': peerConnected(t) ? 'Held' : isUp(t) ? 'Unverified' : 'Not held',
     'Snapshot taken': last ? ago(last.t) : '—',
     'Role': t.role === 'client' ? 'Client — dials out' : 'Server — waits to be dialled',
 

@@ -614,7 +614,7 @@ export function addView(ctx, replaceName = '') {
         // Encryption: offered where the transport carries more than none, with
         // only the modes it carries; a mode it does not falls back to none.
         const modes = (opts.encryption || {})[t] || [];
-        set('#ft-encryption', !setup && modes.length > 1 && !isManaged(t));
+        set('#ft-encryption', !setup && modes.length > 1); // managed helpers get their list from the server
         // Splash needs encrypted traffic: wss, wssmux, or an encryption
         // (config.SplashAllowed); the switch shows where it can be on.
         const encOn = (root.querySelector('input[name="tune.encryption"]')?.value || 'none') !== 'none';
@@ -1441,6 +1441,32 @@ export function addView(ctx, replaceName = '') {
         if (back) back.disabled = at === 0;
         paintNav(at);
         if (at === of - 1) finish();
+      });
+
+      /* A setup link builds this end in one step — the only way a kharej
+         gets an HTTPS tunnel here — so it skips the rest of the wizard. */
+      root.querySelector('#alinkGo')?.addEventListener('click', async () => {
+        const btn = root.querySelector('#alinkGo');
+        const msg = root.querySelector('#alinkMsg');
+        const say = text => {
+          if (!msg) return;
+          msg.hidden = !text;
+          msg.lastElementChild.textContent = text || '';
+        };
+        const link = (root.querySelector('#alink')?.value || '').trim();
+        if (!link) { say('Paste the setup link first.'); return; }
+        say('');
+        btn.disabled = true;
+        try {
+          const out = await api.linkApply(link);
+          toast(`${out.Name} is set up${out.Active ? ' and running' : ''}.`);
+          store.refresh();
+          close();
+        } catch (e) {
+          say(e.message || String(e));
+        } finally {
+          btn.disabled = false;
+        }
       });
 
       root.addEventListener('pick', ev => {

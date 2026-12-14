@@ -178,6 +178,11 @@ func SetupServer() {
 			tui.PressEnter()
 			return
 		}
+		// The helper carries an encryption inside it, asked once the helper
+		// is set; the setup link takes the answer to the kharej.
+		if !chooseEncryption(&s, config.EncNone) {
+			return
+		}
 	} else {
 		if needsTLS(transport) && !setupServerTLS(&s) {
 			return
@@ -291,6 +296,10 @@ func SetupClient() {
 	if managedTransport(transport) {
 		if !setupManagedCarrier(&s, transport, s.RemoteAddr, remoteHost) {
 			tui.PressEnter()
+			return
+		}
+		// Typed by hand, the encryption must be the Iran server's.
+		if !chooseEncryption(&s, config.EncNone) {
 			return
 		}
 	} else {

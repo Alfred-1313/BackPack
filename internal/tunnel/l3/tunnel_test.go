@@ -510,8 +510,14 @@ func TestKnownCarriersValidate(t *testing.T) {
 		}
 		// A kernel GRE link names the other server alone, of its own family.
 		switch name {
-		case CarrierGRE, CarrierGRETAP, CarrierL2TPv3, CarrierWaterWall:
+		case CarrierGRE, CarrierGRETAP, CarrierWaterWall:
 			cfg.Addr = "1.2.3.4"
+		case CarrierL2TPv3:
+			cfg.Addr = "1.2.3.4"
+			cfg.L2TPTunnelID, cfg.L2TPPeerTunnelID = 1, 2
+			cfg.L2TPSessionID, cfg.L2TPPeerSessionID = 1, 2
+		case CarrierEasyTier:
+			cfg.EasyTierNetwork = "mesh-test"
 		case CarrierIP6GRE:
 			cfg.Addr = "2001:db8::4"
 		}

@@ -17,7 +17,7 @@ them both ends have to agree on. This says what exists.
 | Key | Type | Description |
 |---|---|---|
 | `accept_udp` | `bool` | AcceptUDP enables UDP forwarding over the Premium TCP transport. |
-| `cert_file` | `string` | Server certificate and key paths are local to Iran. AnyTLS shares its server name with Kharej as part of the setup link. |
+| `cert_file` | `string` | CertFile is the server PEM certificate path on Iran for TLS-backed modes. |
 | `edge` | `string` | Edge is an optional dial address for WebSocket transports. |
 | `health_port` | `uint16` | HealthPort is the Backhaul TUN health-check port shared by the endpoints. |
 | `http_host` | `string` | HTTPHost sets the host name for a native Dagger HTTP upgrade. |
@@ -25,7 +25,7 @@ them both ends have to agree on. This says what exists.
 | `ipx_profile` | `string` | IPXProfile selects the IPX outer protocol. |
 | `iran_host` | `string` | IranHost is the listener's address, or its local IPv4 address for IPX. |
 | `iran_tunnel` | `string` | IranTunnel is the IPv4/CIDR address inside the tunnel on Iran. |
-| `key_file` | `string` | _(undocumented — add a comment above the field in `config/backhaul.go`)_ |
+| `key_file` | `string` | KeyFile is the server PEM private key path on Iran for TLS-backed modes. |
 | `kharej_ip` | `string` | KharejIP is the Kharej IPv4 endpoint for IPX. |
 | `kharej_tunnel` | `string` | KharejTunnel is the IPv4/CIDR address inside the tunnel on Kharej. |
 | `lanes` | `int` | Lanes sets the number of parallel native stream connections. |
@@ -39,7 +39,7 @@ them both ends have to agree on. This says what exists.
 | `preset` | `string` | Preset records which performance preset supplied the settings. |
 | `role` | `string` | Role selects the Iran server or the Kharej client. |
 | `setup_probe_port` | `uint16` | SetupProbePort is the private TCP health forward for a replaced Premium peer. |
-| `tls_sni` | `string` | _(undocumented — add a comment above the field in `config/backhaul.go`)_ |
+| `tls_sni` | `string` | TLSSNI is the server name shared with Kharej for AnyTLS certificate verification. |
 | `token` | `string` | Token is the shared tunnel secret. IPX uses a base64-encoded 32-byte key. |
 
 ## BackhaulMuxOptions
@@ -58,16 +58,16 @@ them both ends have to agree on. This says what exists.
 
 | Key | Type | Description |
 |---|---|---|
-| `direction` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
-| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
-| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
-| `method` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
-| `port` | `uint16` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
-| `ports` | `[]string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
-| `profile` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
-| `side` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
-| `sni` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
-| `token` | `string` | _(undocumented — add a comment above the field in `config/ctunnel.go`)_ |
+| `direction` | `string` | Direction selects whether the tunnel is "reverse" or "direct". |
+| `iran_host` | `string` | IranHost is the Iran endpoint address. |
+| `kharej_host` | `string` | KharejHost is the Kharej endpoint address when running direct. |
+| `method` | `string` | Method selects the C-Tunnel transport mode. |
+| `port` | `uint16` | Port is the outer C-Tunnel listener port. |
+| `ports` | `[]string` | Ports lists the forwarded port mappings on Iran. |
+| `profile` | `string` | Profile selects the C-Tunnel tuning preset. |
+| `side` | `string` | Side selects the geographic side ("iran" or "kharej"). |
+| `sni` | `string` | SNI is the optional TLS/WebSocket server name. |
+| `token` | `string` | Token is the shared secret between both C-Tunnel ends. |
 
 ## Config
 
@@ -75,20 +75,20 @@ them both ends have to agree on. This says what exists.
 |---|---|---|
 | `backhaul` | `BackhaulConfig` | Backhaul selects the official Backhaul Premium engine. |
 | `client` | `ClientConfig` | Client is the reverse tunnel's kharej end: it dials the server and delivers each connection to the service behind it. |
-| `ctunnel` | `CTunnelConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
+| `ctunnel` | `CTunnelConfig` | CTunnel configures the external C-Tunnel layer-4 core. |
 | `dagger` | `DaggerConfig` | Dagger selects the separately installed DaggerConnect engine. |
 | `direct` | `LegacyDirectConfig` | Direct is the [direct] stream tunnel, removed in v2.0.0. It is read only so that such a file is recognised and refused by name rather than read as empty; see config/legacydirect.go. |
-| `eztunnel` | `EZTunnelConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
+| `eztunnel` | `EZTunnelConfig` | EZTunnel configures the external EZ-Tunnel core. |
 | `kharej_setup_node` | `string` | KharejSetupNode identifies the Matrix peer replaced by authenticated Setup. |
 | `kharej_setup_peer` | `string` | KharejSetupPeer records the new endpoint after an authenticated Setup. |
 | `l3` | `L3Config` | L3 is a direct layer-3 tunnel, and is present only in a configuration that asks for one. It shares nothing with Server and Client: a file without an [l3] table leaves this zero, L3.Enabled() reads false, and the reverse tunnel runs exactly as it always has. See config/l3.go. |
 | `matrix` | `MatrixConfig` | Matrix configures this host as Main or as a node in a private Tinc network. |
-| `pahlavi` | `PahlaviConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
-| `paqet` | `PaqetConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
+| `pahlavi` | `PahlaviConfig` | Pahlavi configures the external Pahlavi reverse TCP core. |
+| `paqet` | `PaqetConfig` | Paqet configures the external Paqet raw-packet KCP core. |
 | `pengu` | `PenguConfig` | Pengu selects the separately installed PenguTunnel engine. |
 | `server` | `ServerConfig` | Server is the reverse tunnel's Iran end: it listens for the client and exposes the forwarded ports. Present only in a configuration that asks for one; the three engines are mutually exclusive. |
-| `udp2raw` | `UDP2RawConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
-| `wattunnel` | `WatTunnelConfig` | _(undocumented — add a comment above the field in `config/config.go`)_ |
+| `udp2raw` | `UDP2RawConfig` | UDP2Raw configures the external udp2raw raw-packet UDP core. |
+| `wattunnel` | `WatTunnelConfig` | WatTunnel configures the external WatTunnel core. |
 
 ## DaggerConfig
 
@@ -124,37 +124,46 @@ them both ends have to agree on. This says what exists.
 
 | Key | Type | Description |
 |---|---|---|
-| `accept_udp` | `bool` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `direction` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `lanes` | `int` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `method` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `port` | `uint16` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `ports` | `[]string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `profile` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `settings` | `EZTunnelSettings` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `side` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `token` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `accept_udp` | `bool` | AcceptUDP enables UDP forwarding alongside TCP where supported. |
+| `direction` | `string` | Direction selects whether the tunnel is "reverse" or "direct". |
+| `iran_host` | `string` | IranHost is the Iran endpoint address. |
+| `kharej_host` | `string` | KharejHost is the Kharej endpoint address when running direct. |
+| `lanes` | `int` | Lanes sets the number of parallel transport lanes. |
+| `method` | `string` | Method selects the EZ-Tunnel transport protocol. |
+| `port` | `uint16` | Port is the outer tunnel port. |
+| `ports` | `[]string` | Ports lists the forwarded port mappings on Iran. |
+| `profile` | `string` | Profile selects the EZ-Tunnel performance profile. |
+| `settings` | `EZTunnelSettings` | Settings holds optional method-specific EZ-Tunnel overrides. |
+| `side` | `string` | Side selects the geographic side ("iran" or "kharej"). |
+| `token` | `string` | Token is the shared secret authenticating both ends. |
 
 ## EZTunnelSettings
 
 | Key | Type | Description |
 |---|---|---|
-| `game_copies` | `int` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `game_port` | `uint16` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `http_host` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `http_path` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `mirage_acknowledged` | `bool` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `mirage_iran` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `mirage_kharej` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `mtu` | `int` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `raw_profile` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `tun_iran` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `tun_kharej` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `tun_mtu` | `int` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `window` | `int` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
-| `xhttp_mode` | `string` | _(undocumented — add a comment above the field in `config/eztunnel.go`)_ |
+| `game_copies` | `int` | GameCopies sets how many redundant packet copies game mode sends. |
+| `game_port` | `uint16` | GamePort is the auxiliary port used by game-mode duplication. |
+| `http_host` | `string` | HTTPHost sets the HTTP Host header or SNI for HTTP-based modes. |
+| `http_path` | `string` | HTTPPath sets the HTTP/WebSocket upgrade request path. |
+| `mirage_acknowledged` | `bool` | MirageAcknowledged records operator confirmation of Mirage network requirements. |
+| `mirage_iran` | `string` | MirageIran is the Iran Mirage endpoint address. |
+| `mirage_kharej` | `string` | MirageKharej is the Kharej Mirage endpoint address. |
+| `mtu` | `int` | MTU overrides the transport packet size in bytes. |
+| `raw_profile` | `string` | RawProfile selects the raw-packet encapsulation profile. |
+| `tun_iran` | `string` | TunIran is the TUN interface CIDR address on Iran. |
+| `tun_kharej` | `string` | TunKharej is the TUN interface CIDR address on Kharej. |
+| `tun_mtu` | `int` | TunMTU overrides the TUN interface MTU in bytes. |
+| `window` | `int` | Window overrides the transport flow-control window. |
+| `xhttp_mode` | `string` | XHTTPMode selects the XHTTP transfer mode when using xhttp. |
+
+## EncryptionConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `chameleon` | `[]string` | Chameleon is the covers "chameleon" picks among, each a cover alone (on the tunnel port) or cover:port (on a port of its own): see ChameleonCovers. Empty is every cover on the tunnel port. |
+| `encryption` | `string` | Encryption is "none" (or empty), "stealth", "stealth+", "shadow", "scrap", "sudoku", "ledger", "tide" or "chameleon". See EncryptionModes for which transport carries which. |
+| `shadow_sni` | `string` | ShadowSNI is the real site whose TLS handshake "shadow" borrows: the kharej names it in its ClientHello, the Iran server relays the handshake to it, so a probe sees that site's own certificate. |
+| `splash` | `bool` | Splash pads the first records of every connection to random sizes, so the handshake of whatever runs inside the tunnel cannot be read off the record lengths. Needs encrypted traffic: wss, wssmux, or an encryption. |
 
 ## KCP tuning
 
@@ -199,57 +208,57 @@ them both ends have to agree on. This says what exists.
 
 | Key | Type | Description |
 |---|---|---|
-| `auto_sync` | `bool` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
-| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
-| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
-| `pool` | `int` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
-| `port` | `uint16` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
-| `ports` | `[]string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
-| `preset` | `string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
-| `role` | `string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
-| `sync_port` | `uint16` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
-| `token` | `string` | _(undocumented — add a comment above the field in `config/pahlavi.go`)_ |
+| `auto_sync` | `bool` | AutoSync enables automatic forwarded-port synchronization with Kharej. |
+| `iran_host` | `string` | IranHost is the Iran listener address. |
+| `kharej_host` | `string` | KharejHost is the optional Kharej peer address for reference. |
+| `pool` | `int` | Pool sets the reverse connection pool size. |
+| `port` | `uint16` | Port is the Pahlavi reverse tunnel port on Iran. |
+| `ports` | `[]string` | Ports lists the forwarded TCP ports on Iran. |
+| `preset` | `string` | Preset records the performance preset used to populate Pahlavi settings. |
+| `role` | `string` | Role selects the Iran server ("server") or the Kharej client ("client"). |
+| `sync_port` | `uint16` | SyncPort is the auxiliary port used for automatic port synchronization. |
+| `token` | `string` | Token identifies the paired panel setup. |
 
 ## PaqetConfig
 
 | Key | Type | Description |
 |---|---|---|
-| `accept_udp` | `bool` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `cipher` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `connections` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `gateway_mac` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `interface` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `key` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `mode` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `mtu` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `options` | `PaqetOptions` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `port` | `uint16` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `ports` | `[]string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `preset` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `side` | `string` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `accept_udp` | `bool` | AcceptUDP enables UDP forwarding alongside TCP. |
+| `cipher` | `string` | Cipher selects the Paqet stream cipher. |
+| `connections` | `int` | Connections sets the number of parallel KCP connections. |
+| `gateway_mac` | `string` | GatewayMAC optionally overrides the detected next-hop gateway MAC address. |
+| `interface` | `string` | Interface optionally pins the egress network interface. |
+| `iran_host` | `string` | IranHost is the Iran endpoint address. |
+| `key` | `string` | Key is the shared encryption key for Paqet. |
+| `kharej_host` | `string` | KharejHost is the Kharej endpoint address. |
+| `mode` | `string` | Mode selects the Paqet KCP speed mode (e.g. normal, fast, fast2, fast3). |
+| `mtu` | `int` | MTU sets the maximum packet size in bytes. |
+| `options` | `PaqetOptions` | Options holds fine-grained KCP and socket buffer overrides for Paqet. |
+| `port` | `uint16` | Port is the outer Paqet raw-packet tunnel port. |
+| `ports` | `[]string` | Ports lists the forwarded port mappings on Iran. |
+| `preset` | `string` | Preset records the tuning preset applied to Paqet. |
+| `side` | `string` | Side selects the geographic side ("iran" or "kharej"). |
 
 ## PaqetOptions
 
 | Key | Type | Description |
 |---|---|---|
-| `acknodelay` | `*bool` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `dshard` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `interval` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `nocongestion` | `*int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `nodelay` | `*int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `pcap_sockbuf` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `acknodelay` | `*bool` | AckNoDelay toggles immediate KCP acknowledgements. |
+| `dshard` | `int` | DataShards sets the Reed-Solomon FEC data shard count. |
+| `interval` | `int` | Interval sets the KCP ARQ tick interval in milliseconds. |
+| `nocongestion` | `*int` | NoCongestion toggles KCP congestion control. |
+| `nodelay` | `*int` | Nodelay toggles KCP low-latency nodelay mode. |
+| `pcap_sockbuf` | `int` | PcapSockbuf overrides the pcap capture socket buffer size in bytes. |
 | `probe_port` | `uint16` | Setup reserves a private loopback forward to verify a new peer. |
-| `pshard` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `rcvwnd` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `resend` | `*int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `smuxbuf` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `sndwnd` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `streambuf` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `tcpbuf` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `udpbuf` | `int` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
-| `wdelay` | `*bool` | _(undocumented — add a comment above the field in `config/paqet.go`)_ |
+| `pshard` | `int` | ParityShards sets the Reed-Solomon FEC parity shard count. |
+| `rcvwnd` | `int` | RcvWnd sets the KCP receive window size in packets. |
+| `resend` | `*int` | Resend sets the KCP fast-retransmit trigger count. |
+| `smuxbuf` | `int` | SMuxBuf sets the smux total buffer size in bytes. |
+| `sndwnd` | `int` | SndWnd sets the KCP send window size in packets. |
+| `streambuf` | `int` | StreamBuf sets the per-stream smux buffer size in bytes. |
+| `tcpbuf` | `int` | TCPBuf overrides the TCP socket buffer size in bytes. |
+| `udpbuf` | `int` | UDPBuf overrides the UDP socket buffer size in bytes. |
+| `wdelay` | `*bool` | WDelay toggles KCP write coalescing delay. |
 
 ## PckConfig
 
@@ -295,6 +304,7 @@ them both ends have to agree on. This says what exists.
 | `easytier_network` | `string` | EasyTierNetwork is the network name shared by the two EasyTier endpoints. |
 | `easytier_protocol` | `string` | EasyTierProtocol selects the outer transport. Empty preserves TCP. |
 | `easytier_reverse` | `bool` | EasyTierReverse makes Iran listen and Kharej initiate the connection. |
+| `gretap_core` | `bool` | GRETAPCore delegates GRETAP provisioning to the installed Gretap core. Older configurations without this field keep the legacy provisioner. |
 | `l2tp_peer_session_id` | `uint32` | L2TPPeerSessionID matches the session ID on the other endpoint. |
 | `l2tp_peer_tunnel_id` | `uint32` | L2TPPeerTunnelID matches the tunnel ID on the other endpoint. |
 | `l2tp_session_id` | `uint32` | L2TPSessionID identifies this endpoint's L2TPv3 Ethernet session. |
@@ -305,42 +315,49 @@ them both ends have to agree on. This says what exists.
 | `waterwall_protocol` | `int` | WaterWallProtocol is the outer IPv4 protocol for Packet Tunnel (default 136). |
 | `waterwall_workers` | `int` | WaterWallWorkers is the core worker count. Zero enables automatic sizing. |
 
+## SpeedConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `speed` | `string` | Speed is "none" (or empty) or "stripe": every tunnel connection is carried over several TCP sockets at once, its bytes cut into numbered pieces each socket takes as it has room for them, and put back in order at the other end. It helps where a route throttles each flow on its own or loses packets; on a clean path it changes little. tcp and tcpmux only, with any encryption but tide. |
+| `stripe_conns` | `int` | StripeConns is how many sockets the kharej opens for each tunnel connection under stripe: 2 to 32, 0 for 8. Iran takes what comes. |
+
 ## UDP2RawConfig
 
 | Key | Type | Description |
 |---|---|---|
-| `buffer_kib` | `int` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `cipher` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `fix_gro` | `bool` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `heartbeat_bytes` | `int` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `listen` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `manual_firewall` | `bool` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `method` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `mtu_warning` | `int` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `sequence_mode` | `*int` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `side` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `target` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `token` | `string` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
-| `tunnel_port` | `uint16` | _(undocumented — add a comment above the field in `config/udp2raw.go`)_ |
+| `buffer_kib` | `int` | BufferKiB overrides the udp2raw socket buffer size in KiB. |
+| `cipher` | `string` | Cipher selects the udp2raw encryption cipher. |
+| `fix_gro` | `bool` | FixGRO adjusts network interface GRO settings to prevent raw-packet issues. |
+| `heartbeat_bytes` | `int` | HeartbeatBytes sets the udp2raw keepalive packet length in bytes. |
+| `iran_host` | `string` | IranHost is the Iran endpoint address. |
+| `kharej_host` | `string` | KharejHost is the Kharej endpoint address. |
+| `listen` | `string` | Listen is the local UDP listen address on Iran. |
+| `manual_firewall` | `bool` | ManualFirewall skips automatic iptables rule management when true. |
+| `method` | `string` | Method selects the udp2raw raw-packet mode (faketcp, udp or icmp). |
+| `mtu_warning` | `int` | MTUWarning sets the payload size threshold in bytes that logs an MTU warning. |
+| `sequence_mode` | `*int` | SequenceMode selects the udp2raw sequence number mode. |
+| `side` | `string` | Side selects the geographic side ("iran" or "kharej"). |
+| `target` | `string` | Target is the local UDP target address on Kharej. |
+| `token` | `string` | Token is the shared authentication key for udp2raw. |
+| `tunnel_port` | `uint16` | TunnelPort is the outer raw-packet tunnel port. |
 
 ## WatTunnelConfig
 
 | Key | Type | Description |
 |---|---|---|
-| `accept_udp` | `bool` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
-| `direction` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
-| `iran_host` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
-| `kharej_host` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
-| `method` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
-| `mtu` | `int` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
-| `port` | `uint16` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
-| `port_end` | `uint16` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
-| `ports` | `[]string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
-| `profile` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
-| `side` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
-| `token` | `string` | _(undocumented — add a comment above the field in `config/wattunnel.go`)_ |
+| `accept_udp` | `bool` | AcceptUDP enables UDP forwarding alongside TCP where supported. |
+| `direction` | `string` | Direction selects whether the tunnel is "reverse" or "direct". |
+| `iran_host` | `string` | IranHost is the Iran endpoint address. |
+| `kharej_host` | `string` | KharejHost is the Kharej endpoint address when running direct. |
+| `method` | `string` | Method selects the WatTunnel transport mode. |
+| `mtu` | `int` | MTU overrides the tunnel packet MTU in bytes. |
+| `port` | `uint16` | Port is the outer WatTunnel listener port. |
+| `port_end` | `uint16` | PortEnd sets the upper bound of a port-hopping range when nonzero. |
+| `ports` | `[]string` | Ports lists the forwarded port mappings on Iran. |
+| `profile` | `string` | Profile selects the WatTunnel tuning profile. |
+| `side` | `string` | Side selects the geographic side ("iran" or "kharej"). |
+| `token` | `string` | Token is the shared secret authenticating both ends. |
 
 ## [client.gost]
 
@@ -406,12 +423,13 @@ them both ends have to agree on. This says what exists.
 | `mux_version` | `int` | MuxVersion is the smux protocol version. Negotiated with the peer, so the two ends may differ and the lower wins. |
 | `naive` | `NaiveClientConfig` | Naive optionally reaches the loopback reverse target through a tunnel-owned official Chromium Naive helper; experimental and disabled when empty. |
 | `nodelay` | `bool` | Nodelay disables Nagle's algorithm on the tunnel's sockets. Off unless set; every preset sets it. It trades a little bandwidth for latency, which is what an interactive session wants and a bulk transfer does not notice. |
+| `peer_auth` | `string` | PeerAuth is "required" to refuse a peer on the handshake before v2.0.0 on the plain transports (tcp, tcpmux, ws, wsmux, udp). That handshake sends the token as it is and lets anything on the path pose as the other end. Empty still accepts such a peer, so a tunnel keeps working while its two servers are upgraded one after the other, until the other end has once proved itself the new way; from then on the old handshake is refused anyway (remembered beside this file). Setup Links from v2.0.0 write "required". Since tcp, tcpmux, ws and wsmux moved to the plain engine it acts on udp, and on v2.0.0's engine where an updated server runs it for a v2.0.0 peer; the plain engine's own handshake does not read it. |
 | `pprof` | `bool` | PPROF exposes Go's profiling endpoint on loopback. Off by default, and loopback-only on purpose: its heap dump contains this tunnel's token. |
 | `preset` | `string` | Preset records which performance profile the tuning values came from — balance, turbo or aggressive. A label: the engine reads the values, never this. |
 | `proxy` | `string` | Proxy routes the connection to the tunnel server through a local or nearby proxy, for a client that cannot open an arbitrary outbound connection itself. One URL: "socks5://127.0.0.1:1080" or "http://user:pass@10.0.0.1:8080". Empty means dial the server directly. |
 | `remote_addr` | `string` | RemoteAddr is the server's address and port, as the client dials it. The port must match the server's bind_addr. |
 | `retry_interval` | `int` | RetryInterval is how many seconds to wait before dialling again after a failed attempt. |
-| `simple_auth` | `bool` | SimpleAuth authorises a wss tunnel by the raw token instead of a proof bound to the TLS session. It exists for one deployment the binding otherwise makes impossible: a TLS-terminating reverse proxy — typically NGINX — in front of the tunnel, which holds a different TLS session from the client so a bound proof can never match. It is off by default because it hands the token to whoever terminates the TLS; turn it on only when a trusted proxy is doing so, and set it on both ends. |
+| `simple_auth` | `bool` | SimpleAuth authorises a wss tunnel by the raw token instead of a proof bound to the TLS session. It exists for one deployment the binding otherwise makes impossible: a TLS-terminating reverse proxy — typically NGINX — in front of the tunnel, which holds a different TLS session from the client so a bound proof can never match. It is off by default because it hands the token to whoever terminates the TLS; turn it on only when a trusted proxy is doing so, and set it on both ends. Only v2.0.0's wss engine (which an updated server runs for a v2.0.0 peer) binds the proof; the plain engine sends a bearer header, which such a proxy passes on, so it needs nothing here. |
 | `skip_optz` | `bool` | SkipOptz stops the engine applying its own socket and sysctl tuning at start, for a machine whose tuning is managed elsewhere. |
 | `sniffer` | `bool` | Sniffer records per-port traffic for the monitor page. Off by default: it costs a write per connection. |
 | `sniffer_log` | `string` | SnifferLog is where the per-port traffic record is written. |
@@ -463,6 +481,7 @@ them both ends have to agree on. This says what exists.
 | `pck_kcp_sndwnd` | `int` | PckKCPSndWnd is the ceiling of KCP's send window in packets. The engine moves the window below it by what it reads of the path's delay, so a larger figure does not queue more on a path that is full, but one that is too small is the speed limit: throughput is at most window x mtu / round-trip time. Zero takes the preset's. |
 | `pck_remote_targets` | `bool` | PckRemoteTargets, on the kharej side, lets the tunnel reach machines other than the kharej server itself. Off (the default), a forwarded port reaches only this server's own services — 127.0.0.1 and its own addresses — which is what the previous PCK's TUN device reached too. Turn it on only for a mapping that names another host ("443=10.0.0.5:443"). |
 | `peer_ip` | `string` | PeerIP is the other end's address on the tunnel. |
+| `port_protocol` | `string` | PortProtocol is what the mapped ports carry: "tcp", "udp" or "both". Empty falls back to accept_udp, as in files written before it. |
 | `ports` | `[]string` | Ports are forwarded port mappings served over the tunnel, in the same syntax as the reverse tunnel's: "443", "443=8443", "10000-10009", and "443=10.0.0.1:80\|10.0.0.2:80" for several backends. A target with no host of its own means PeerIP, which is what almost every mapping wants. |
 | `preset` | `string` | Preset is the name of the tuning profile the two keys below came from. It is a label: the engine reads the values, not this. |
 | `qdisc` | `string` | Qdisc is the queueing discipline on the interface, and is the setting that actually decides jitter. Empty takes fq_codel, which drops when packets start waiting instead of letting the queue grow into delay. |
@@ -563,11 +582,13 @@ them both ends have to agree on. This says what exists.
 | `mux_version` | `int` | MuxVersion is the smux protocol version. Negotiated with the peer, so the two ends may differ and the lower wins. |
 | `naive` | `NaiveServerConfig` | Naive optionally wraps the loopback TCP reverse listener in HTTP/2 with a tunnel-owned sing-box helper; experimental and disabled when empty. |
 | `nodelay` | `bool` | Nodelay disables Nagle's algorithm on the tunnel's sockets. Off unless set; every preset sets it. It trades a little bandwidth for latency, which is what an interactive session wants and what a bulk transfer does not notice. |
+| `peer_auth` | `string` | PeerAuth is "required" to refuse a peer on the handshake before v2.0.0 on the plain transports (tcp, tcpmux, ws, wsmux, udp). That handshake sends the token as it is and lets anything on the path pose as the other end. Empty still accepts such a peer, so a tunnel keeps working while its two servers are upgraded one after the other, until the other end has once proved itself the new way; from then on the old handshake is refused anyway (remembered beside this file). Setup Links from v2.0.0 write "required". Since tcp, tcpmux, ws and wsmux moved to the plain engine it acts on udp, and on v2.0.0's engine where an updated server runs it for a v2.0.0 peer; the plain engine's own handshake does not read it. |
+| `port_protocol` | `string` | PortProtocol is what the forwarded ports carry: "tcp", "udp" or "both". Empty falls back to accept_udp (true = both, otherwise tcp), which is how every file written before this key reads. See ForwardsUDP and ForwardsTCP. |
 | `ports` | `[]string` | Ports are the forwarded ports this server exposes, as "443", "8080=127.0.0.1:80", "443-450" or "10.0.0.5:443". See docs/port-mappings.md for every form. |
 | `pprof` | `bool` | PPROF exposes Go's profiling endpoint on 127.0.0.1:6060. Off by default and loopback-only: its heap dump contains this tunnel's token. |
 | `preset` | `string` | Preset records which performance profile the tuning values came from — balance, turbo or aggressive. A label: the engine reads the values, never this. Set by hand only if you want the menu to stop offering to change them. |
 | `proxy_protocol` | `bool` | ProxyProtocol prefixes each forwarded connection with a PROXY protocol header, so the service behind the tunnel sees the user's real address rather than the tunnel's. The service has to be configured to expect it. |
-| `simple_auth` | `bool` | SimpleAuth authorises a wss tunnel by the raw token instead of a proof bound to the TLS session. It exists for one deployment the binding otherwise makes impossible: a TLS-terminating reverse proxy — typically NGINX — in front of the tunnel, which holds a different TLS session from the client so a bound proof can never match. It is off by default because it hands the token to whoever terminates the TLS; turn it on only when a trusted proxy is doing so, and set it on both ends. |
+| `simple_auth` | `bool` | SimpleAuth authorises a wss tunnel by the raw token instead of a proof bound to the TLS session. It exists for one deployment the binding otherwise makes impossible: a TLS-terminating reverse proxy — typically NGINX — in front of the tunnel, which holds a different TLS session from the client so a bound proof can never match. It is off by default because it hands the token to whoever terminates the TLS; turn it on only when a trusted proxy is doing so, and set it on both ends. Only v2.0.0's wss engine (which an updated server runs for a v2.0.0 peer) binds the proof; the plain engine sends a bearer header, which such a proxy passes on, so it needs nothing here. |
 | `skip_optz` | `bool` | SkipOptz stops the engine applying its own socket and sysctl tuning at start. For a machine whose tuning is managed elsewhere. |
 | `sniffer` | `bool` | Sniffer records per-port traffic for the monitor page. Off by default: it costs a write per connection and the page is reachable over SSH only. |
 | `sniffer_log` | `string` | SnifferLog is where the per-port traffic record is written. |
@@ -606,4 +627,4 @@ them both ends have to agree on. This says what exists.
 
 ---
 
-*Generated from `config/` on 2026-12-11. Last verified against Backpack v2.0.41.*
+*Generated from `config/` on 2026-12-14. Last verified against Backpack v2.0.54.*

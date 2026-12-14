@@ -163,6 +163,9 @@ func managedFromPanel(s *TunnelSpec, f managedForm, probe realitySetupProbe) err
 		return fmt.Errorf("%q is not a managed transport", f.chosen)
 	}
 
+	// Each helper keeps the encryption it can carry inside it, and no splash.
+	n.Encryption.Splash, n.Encryption.ShadowSNI = false, ""
+	n.SetEncryption(n.Encryption.EncryptionMode())
 	if err := validateManagedSpec(n); err != nil {
 		return fmt.Errorf("managed transport configuration: %w", err)
 	}
