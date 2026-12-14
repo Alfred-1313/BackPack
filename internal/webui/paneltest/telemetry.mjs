@@ -24,7 +24,11 @@ row.publicPing = 43;
 assert.equal(dashboard.latencyReading(row).join(' '), '43 ms ICMP');
 Object.assign(row, {trafficSource:'Service IP', ping:24, latencySource:'TCP', inBytes:0, outBytes:23});
 assert.equal(dashboard.latencyReading(row).join(' '), '24 ms TCP');
-assert.match(dashboard.trafficBreakdown(row), /0 B.*\s.*23 B.*Service IP/s);
+for (const trafficSource of ['Service IP', 'Open TCP', 'Server IP']) {
+  const footer = dashboard.trafficBreakdown({...row, trafficSource});
+  assert.equal(footer.replace(/<[^>]+>/g, '').replace(/\s+/g, ' '), '↓ 0 B ↑ 23 B');
+  assert.doesNotMatch(footer, /Service IP|Open TCP|Server IP/);
+}
 assert.equal(metrics.values(row)['Traffic out'], '23 B (Service IP)');
 const box = { querySelector: () => null, outerHTML: '' };
 const root = { querySelector: () => box };

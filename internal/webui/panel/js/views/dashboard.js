@@ -441,7 +441,7 @@ function trafficCaption(t) {
 function trafficBreakdown(t) {
   if (trafficUsed(t) == null) return 'No counters available';
   return `<span title="Download"><i>↓</i> ${esc(bytes(t.inBytes || 0))}</span>
-    <span title="Upload"><i>↑</i> ${esc(bytes(t.outBytes || 0))}</span>${t.trafficSource ? ' (' + esc(t.trafficSource) + ')' : ''}`;
+    <span title="Upload"><i>↑</i> ${esc(bytes(t.outBytes || 0))}</span>`;
 }
 
 function paintReading(el, t) {

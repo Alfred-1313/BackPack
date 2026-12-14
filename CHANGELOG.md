@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.44
+
+- Show only download and upload amounts in the traffic row on tunnel cards.
+  The counter source remains available in Metrics.
+
 ## v2.0.43
 
 - Use the full Tunnels card for every configured Direct and Reverse transport,
