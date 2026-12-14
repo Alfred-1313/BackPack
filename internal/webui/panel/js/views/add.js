@@ -629,6 +629,18 @@ export function addView(ctx, replaceName = '') {
             if (enc.childNodes[0]) enc.childNodes[0].textContent = 'None';
           }
         }
+        // Speed: stripe where the transport carries it (manage.StripeTransports);
+        // elsewhere it falls back to none.
+        const speedOK = !setup && (opts.speed || []).includes(t);
+        set('#ft-speed', speedOK);
+        const spd = root.querySelector('#ft-speed');
+        const spdIn = spd?.nextElementSibling;
+        if (spdIn && spdIn.name === 'tune.speed' && !speedOK && spdIn.value !== 'none') {
+          spdIn.value = 'none';
+          spdIn.dataset.drawn = '1';
+          if (spd.childNodes[0]) spd.childNodes[0].textContent = 'None';
+        }
+        set('[name="tune.stripeConns"]', speedOK && spdIn?.value === 'stripe');
         set('#ft-mss', !isDatagram(t));
         // The pool is the dialling side's; Iran never opens one.
         set('#ft-connectionPool', !iran);
@@ -747,6 +759,8 @@ export function addView(ctx, replaceName = '') {
             return ['debug', 'info', 'warn', 'error'].map(v => ({ value: v, label: v }));
           case 'ft-encryption':
             return (opts.encryptionChoices || []).map(c => ({ value: c.value, label: c.label }));
+          case 'ft-speed':
+            return (opts.speedChoices || []).map(c => ({ value: c.value, label: c.label }));
           case 'ft-portProtocol':
           case 'dt-portProtocol':
             return [{ value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' },
@@ -831,7 +845,7 @@ export function addView(ctx, replaceName = '') {
               sel.childNodes[0].textContent = c.label;
               close4();
               // Splash is offered with an encryption; see transportRows.
-              if (sel.id === 'ft-encryption') transportRows();
+              if (sel.id === 'ft-encryption' || sel.id === 'ft-speed') transportRows();
             });
             menu.append(opt);
           });

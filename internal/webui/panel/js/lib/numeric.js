@@ -16,5 +16,5 @@ export const NUMERIC = new Set([
   'tune.connectionPool', 'tune.muxCon', 'tune.muxVersion', 'tune.muxFrameSize',
   'tune.muxRecvBuffer', 'tune.muxStreamBuffer',
   'tune.kcpMTU', 'tune.kcpInterval', 'tune.kcpSndWnd', 'tune.kcpRcvWnd',
-  'tune.kcpDataShards', 'tune.kcpParityShards',
+  'tune.kcpDataShards', 'tune.kcpParityShards', 'tune.stripeConns',
 ]);

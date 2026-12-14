@@ -2,6 +2,17 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.53
+
+- Port upstream `AminMGMT/BackPack`'s **`Speed: Stripe`** (`speed = "stripe"`,
+  `stripe_conns = 2..32`, default `8`) for built-in BackPack `tcp` and
+  `tcpmux` transports, spreading each tunnel connection across multiple parallel
+  sockets with in-order reassembly, slow-socket retransmission, and dead-socket
+  replacement.
+- Full integration across CLI setup/edit, Web Panel Add/Edit (`#ft-speed`,
+  `tune.stripeConns`), Share Links (`spd`, `stn`), and Connection Test
+  (`TCP MUX + Stripe`, strictly labeled `BackPack`).
+
 ## v2.0.52
 
 - Port upstream `AminMGMT/BackPack`'s **Experimental transport family** as

@@ -390,6 +390,14 @@ function shapeForTransport(root, settings, tunnel) {
   root.querySelectorAll('.sel[data-name="tune.encryption"] .selopt').forEach(b => {
     b.hidden = !encModes.includes(b.dataset.value);
   });
+  // Speed: stripe where the transport carries it (manage.StripeTransports).
+  const speedOK = !direct && ((wireControls.opts || {}).speed || []).includes(t);
+  show(byName('tune.speed'), speedOK);
+  // The sockets are the kharej's to open; Iran takes what comes.
+  show(byName('tune.stripeConns'), speedOK && !server);
+  const sockets = root.querySelector('input[name="tune.stripeConns"]');
+  if (sockets && Number(sockets.value) === 0) sockets.value = ''; // 0 is the default
+
   show(byName('tune.connectionPool'), !server);
   show(byName('tune.aggressivePool'), !server);
 
@@ -433,6 +441,8 @@ async function choicesFor(name, opts, family) {
       return ['debug', 'info', 'warn', 'error'].map(v => ({ value: v, label: v }));
     case 'tune.encryption':
       return (opts.encryptionChoices || []).map(c => ({ value: c.value, label: c.label }));
+    case 'tune.speed':
+      return (opts.speedChoices || []).map(c => ({ value: c.value, label: c.label }));
     case 'tune.portProtocol':
     case 'portProtocol':
       return [{ value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' },

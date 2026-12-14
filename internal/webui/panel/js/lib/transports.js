@@ -12,7 +12,7 @@ const sources = new Map([
 ]);
 
 const builtIn = new Set([
-  'tcp', 'tcpmux', 'stealth', 'pck', 'udp', 'kcp', 'quic', 'ws', 'wss', 'wsmux', 'wssmux',
+  'tcp', 'tcpmux', 'tcpmux+stripe', 'stealth', 'pck', 'udp', 'kcp', 'quic', 'ws', 'wss', 'wsmux', 'wssmux',
   'sudoku', 'ledger', 'tide', 'chameleon',
   'xdi', 'xdi+fec', 'spoof', 'sni', 'gre', 'ip6gre',
 ]);
