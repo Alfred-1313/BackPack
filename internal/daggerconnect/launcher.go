@@ -19,15 +19,17 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/peerprobe"
 )
 
 const (
-	FreeVersion     = "v4.3.1-free"
-	FreeSHA256      = "63100d0c2e168f447c1478b08544dfb145c0c2a6bc84318ed2862c7e4131b25e"
-	FreeCorePath    = freeRoot + "/" + FreeVersion + "-linux-amd64/DaggerConnect"
-	LauncherVersion = "v1.4.1"
-	launcher        = "/usr/local/lib/backpack/helpers/daggerconnect/" + LauncherVersion + "/DaggerLauncher"
+	FreeVersion        = "v4.3.1-free"
+	FreeSHA256         = "63100d0c2e168f447c1478b08544dfb145c0c2a6bc84318ed2862c7e4131b25e"
+	FreeCorePath       = freeRoot + "/" + FreeVersion + "-linux-amd64/DaggerConnect"
+	LauncherVersion    = "v1.4.1"
+	LauncherReleaseTag = "launcher-" + LauncherVersion
+	launcher           = "/usr/local/lib/backpack/helpers/daggerconnect/" + LauncherVersion + "/DaggerLauncher"
 )
 
 func FreeStatus() error {
@@ -70,14 +72,18 @@ type launcherRelease struct {
 
 var launcherReleases = map[string]launcherRelease{
 	"amd64": {"DaggerLauncher", "0de6ce630b92f06cdb7046561bf328b99d621a4e25cccc014e0552a3139ae929", 7245948},
-	"arm64": {"DaggerLauncher-arm64", "81d41e64a5979e13158bf2fa78229d181e1616f869c72d87bf318675dff21eea", 6684796},
+	"arm64": {"DaggerLauncher-arm64", "e02c7b7422d46ec66423c1f75b5be64c890aac417682a03be256d97782edbeaa", 6684796},
+}
+
+func launcherDownloadURL(asset string) string {
+	return releaseURL + "/download/" + LauncherReleaseTag + "/" + asset
 }
 
 // LauncherStatus verifies the pinned executable without running or downloading it.
 func LauncherStatus() error {
 	release, ok := launcherReleases[runtime.GOARCH]
 	if runtime.GOOS != "linux" || !ok {
-		return fmt.Errorf("official DaggerLauncher requires Linux amd64 or arm64")
+		return fmt.Errorf("DaggerLauncher requires Linux amd64 or arm64")
 	}
 	return checkLauncher(launcher, release)
 }
@@ -106,28 +112,34 @@ func checkLauncher(path string, release launcherRelease) error {
 }
 
 func Ensure(ctx context.Context) error {
-	if err := LauncherStatus(); err == nil {
+	release, ok := launcherReleases[runtime.GOARCH]
+	if runtime.GOOS != "linux" || !ok {
+		return fmt.Errorf("DaggerLauncher requires Linux amd64 or arm64")
+	}
+	return ensureLauncherTo(ctx, launcher, release)
+}
+
+func ensureLauncherTo(ctx context.Context, target string, release launcherRelease) error {
+	if err := checkLauncher(target, release); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	release := launcherReleases[runtime.GOARCH]
-	dir := filepath.Dir(launcher)
+	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
-	url := "https://github.com/itsFLoKi/daggerConnect/releases/download/" + LauncherVersion + "/" + release.asset
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, launcherDownloadURL(release.asset), nil)
 	if err != nil {
 		return err
 	}
-	res, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+	res, err := assetfetch.Do(releaseClient, req, release.size+1)
 	if err != nil {
-		return fmt.Errorf("download official DaggerLauncher: %w", err)
+		return fmt.Errorf("download DaggerLauncher from %s: %w", Repository, err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("download official DaggerLauncher: HTTP %d", res.StatusCode)
+		return fmt.Errorf("download DaggerLauncher from %s: HTTP %d", Repository, res.StatusCode)
 	}
 	f, err := os.CreateTemp(dir, ".launcher-*")
 	if err != nil {
@@ -147,7 +159,7 @@ func Ensure(ctx context.Context) error {
 	if err := checkLauncher(f.Name(), release); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), launcher)
+	return os.Rename(f.Name(), target)
 }
 
 func Run(ctx context.Context, name string, c config.DaggerConfig) error {

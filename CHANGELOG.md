@@ -2,6 +2,17 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.49
+
+- Bind the licensed DaggerConnect launcher (`DaggerLauncher` `v1.4.1`, Linux
+  `amd64` and `arm64`) strictly to verified releases mirrored in
+  `Alfred-1313/DaggerConnect` (`launcher-v1.4.1`), removing the remaining
+  hardcoded `itsFLoKi/daggerConnect` download link and fixing the `arm64`
+  launcher checksum mismatch caused by an upstream asset replacement.
+- Report `GitHubRepository` cleanly in Health Check for both `DaggerConnect`
+  (`Alfred-1313/DaggerConnect`) and `UDP Padder` (`Alfred-1313/UDP-Padder`)
+  whether installed or not.
+
 ## v2.0.48
 
 - Bind GRETAP to its own verified `Gretap` core (`Alfred-1313/Gretap` `v1.0.0`,

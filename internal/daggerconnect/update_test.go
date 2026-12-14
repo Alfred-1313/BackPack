@@ -170,3 +170,54 @@ func TestFreeReleaseRedirectRestrictsHosts(t *testing.T) {
 		t.Fatal("redirect to unrelated host was accepted")
 	}
 }
+
+func TestLauncherDownloadsFromDaggerConnectRepository(t *testing.T) {
+	if UpdateCommand(LauncherReleaseTag) != "" {
+		t.Fatalf("launcher tag %q must not be offered as a Free release", LauncherReleaseTag)
+	}
+	for arch, rel := range launcherReleases {
+		url := launcherDownloadURL(rel.asset)
+		want := "https://github.com/" + Repository + "/releases/download/" + LauncherReleaseTag + "/" + rel.asset
+		if url != want {
+			t.Fatalf("%s launcher URL = %q, want %q", arch, url, want)
+		}
+		if strings.Contains(strings.ToLower(url), "itsfloki") {
+			t.Fatalf("%s launcher URL still points outside %s: %q", arch, Repository, url)
+		}
+	}
+
+	body := []byte("verified-dagger-launcher-fixture")
+	digest := fmt.Sprintf("%x", sha256.Sum256(body))
+	fixture := launcherRelease{asset: "DaggerLauncher", digest: digest, size: int64(len(body))}
+	corrupt := false
+	oldClient := releaseClient
+	t.Cleanup(func() { releaseClient = oldClient })
+	releaseClient = &http.Client{Transport: releaseTransportFunc(func(req *http.Request) (*http.Response, error) {
+		wantPath := releasePath + "/download/" + LauncherReleaseTag + "/" + fixture.asset
+		if req.URL.Host != "github.com" || req.URL.Path != wantPath {
+			t.Fatalf("unexpected launcher download request: %s", req.URL)
+		}
+		payload := string(body)
+		if corrupt {
+			payload = "tampered-dagger-launcher-fixture"
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(payload)), Header: make(http.Header)}, nil
+	})}
+
+	target := filepath.Join(t.TempDir(), LauncherVersion, fixture.asset)
+	corrupt = true
+	if err := ensureLauncherTo(context.Background(), target, fixture); err == nil {
+		t.Fatal("tampered DaggerLauncher download was accepted")
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("tampered DaggerLauncher left file behind: %v", err)
+	}
+
+	corrupt = false
+	if err := ensureLauncherTo(context.Background(), target, fixture); err != nil {
+		t.Fatalf("valid DaggerLauncher download failed: %v", err)
+	}
+	if err := checkLauncher(target, fixture); err != nil {
+		t.Fatalf("installed DaggerLauncher failed verification: %v", err)
+	}
+}
