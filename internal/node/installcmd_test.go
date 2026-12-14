@@ -1,6 +1,8 @@
 package node
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,37 +11,34 @@ import (
 	"github.com/backpack/backpack/internal/app"
 )
 
-func installerFixture(t *testing.T, body string) {
+func installerFixture(t *testing.T, body string) string {
 	t.Helper()
-	for _, command := range []string{"git", "bash"} {
+	for _, command := range []string{"sh", "bash"} {
 		if _, err := exec.LookPath(command); err != nil {
 			t.Skipf("%s is not installed", command)
 		}
 	}
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "install.sh"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{
-		{"init", "-b", "main"}, {"add", "install.sh"},
-		{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-m", "installer fixture"},
-	} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
+	if _, err := exec.LookPath("curl"); err != nil {
+		if _, err := exec.LookPath("wget"); err != nil {
+			t.Skip("neither curl nor wget is installed")
 		}
 	}
-	// Only the exact production URL is redirected to the fixture.
-	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "url.file://"+dir+".insteadOf")
-	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/Alfred-1313/BackPack.git")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/install.sh" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("BP_INSTALL_URL", srv.URL+"/install.sh")
+	return srv.URL
 }
 
 func TestTheInstallCommandRunsTheInstaller(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	installerFixture(t, "set -e\n"+
-		`test "$BP_BUILD_FROM_SOURCE" = 1`+"\n"+
+		`test "${BP_BUILD_FROM_SOURCE:-0}" != 1`+"\n"+
 		"read -r line || true\n"+
 		`printf '%s\n' "$line" "$@" > `+quote(marker)+"\n")
 
@@ -80,7 +79,7 @@ func TestTheUpgradeCommandStopsWhenTheInstallerFails(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
 	bin := filepath.Join(dir, "backpack")
-	installerFixture(t, "exit 3\n")
+	base := installerFixture(t, "exit 3\n")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho restarted >> "+quote(log)+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -91,11 +90,11 @@ func TestTheUpgradeCommandStopsWhenTheInstallerFails(t *testing.T) {
 	if _, err := os.Stat(log); err == nil {
 		t.Fatal("the tunnels were restarted after the installer failed")
 	}
-	t.Setenv("GIT_CONFIG_KEY_0", "url.file://"+filepath.Join(dir, "missing")+".insteadOf")
+	t.Setenv("BP_INSTALL_URL", base+"/missing.sh")
 	if err := exec.Command("sh", "-c", upgradeCommand(app.SourceInstallCommand(), bin)).Run(); err == nil {
-		t.Fatal("a failed checkout did not fail the upgrade")
+		t.Fatal("a failed download did not fail the upgrade")
 	}
 	if _, err := os.Stat(log); err == nil {
-		t.Fatal("the tunnels were restarted after the checkout failed")
+		t.Fatal("the tunnels were restarted after the download failed")
 	}
 }

@@ -341,7 +341,7 @@ func TestTheReverseSummaryIsShortAndCarriesTheLink(t *testing.T) {
 		"443 → 127.0.0.1:443", "8080 → 127.0.0.1:2096", "Turbo",
 		"Setup Link (sudo backpack → Setup Kharej → Reverse → Setup Link):",
 		"Install BackPack And Set Up This Tunnel (Kharej Without BackPack, As Root):",
-		"https://github.com/Alfred-1313/BackPack.git", "BP_BUILD_FROM_SOURCE=1 bash ./install.sh", link,
+		"https://github.com/Alfred-1313/BackPack/releases/latest/download/install.sh", `bash "$dir/install.sh" 'link' 'apply'`, link,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("the reverse summary is missing %q:\n%s", want, out)

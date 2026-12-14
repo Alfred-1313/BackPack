@@ -2,6 +2,19 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.55
+
+- Fix **"Install BackPack on Kharej"** one-liner (`internal/app/sourceinstall.go`)
+  so fresh servers without `git` no longer fail with `git: command not found`
+  and no longer try to compile from source (`BP_BUILD_FROM_SOURCE=1`). It now
+  fetches the latest signed release `install.sh` via `curl` or `wget`, installs
+  BackPack and its cores from the published release binary, and immediately
+  applies the setup / peer-join link (`backpack link apply '...'`).
+- Harden `install.sh` for minimal bare servers: automatically install `curl`
+  (or fall back cleanly to `wget`) when missing, and continue running
+  `backpack link apply` even if an unrelated optional core download fails
+  transiently.
+
 ## v2.0.54
 
 - Port upstream `AminMGMT/BackPack` **Connection Test failure diagnostics**

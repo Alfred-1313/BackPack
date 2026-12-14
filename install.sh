@@ -670,7 +670,7 @@ if [[ ${#BP_ARGS[@]} -gt 0 ]]; then
   if [[ "${BP_ARGS[0]}" != "link" || "${BP_ARGS[1]:-}" != "apply" || ${#BP_ARGS[@]} -lt 3 ]]; then
     err "Unrecognized installer arguments."
     err "This script takes no arguments, or a setup link to apply after installing:"
-    err "  BP_BUILD_FROM_SOURCE=1 bash ./install.sh link apply 'backpack://…'"
+    err "  bash ./install.sh link apply 'backpack://…'"
     exit 2
   fi
 fi
@@ -1866,12 +1866,36 @@ complete_install_plan() {
   if [[ -n "${install_lock:-}" ]]; then exec {install_lock}>&-; fi
 }
 
+ensure_curl() {
+  command -v curl >/dev/null 2>&1 && return 0
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update >/dev/null 2>&1 &&
+      NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates >/dev/null 2>&1 || true
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y curl ca-certificates >/dev/null 2>&1 || true
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y curl ca-certificates >/dev/null 2>&1 || true
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache curl ca-certificates >/dev/null 2>&1 || true
+  fi
+  command -v curl >/dev/null 2>&1
+}
+
 # fetch <url> <out> — straight to GitHub, so TLS terminates there.
 fetch() {
   local url="$1" out="$2"
   shift 2
   info "Downloading: ${url}"
-  curl -fsSL --connect-timeout 15 --max-time 300 --speed-limit 1024 --speed-time 30 "$@" "$url" -o "$out"
+  if command -v curl >/dev/null 2>&1 || ensure_curl; then
+    curl -fsSL --connect-timeout 15 --max-time 300 --speed-limit 1024 --speed-time 30 "$@" "$url" -o "$out"
+    return
+  fi
+  if command -v wget >/dev/null 2>&1; then
+    wget -q --timeout=30 -O "$out" "$url"
+    return
+  fi
+  err "curl or wget is required to download BackPack."
+  return 1
 }
 
 fetch_asset() {
@@ -2510,7 +2534,13 @@ else
   fi
   if [[ -n "$resume_dir" ]]; then helper_sha256 "$BIN_PATH" > "$resume_dir/backpack.sha256"; fi
 fi
-install_helpers
+if [[ ${#BP_ARGS[@]} -gt 0 && ! -v BP_HELPERS ]]; then
+  if ! install_helpers; then
+    warn 'Some optional cores could not be downloaded now; continuing to set up the tunnel.'
+  fi
+else
+  install_helpers
+fi
 complete_install_plan
 finish_install 0
 

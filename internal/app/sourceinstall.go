@@ -2,8 +2,13 @@ package app
 
 import "strings"
 
-// SourceInstallCommand installs this fork from a temporary source checkout.
-// Run it on the destination server as root, with git and bash available.
+// ReleaseInstallURL is the published installer script attached to the latest
+// signed GitHub release. Using it installs the prebuilt release binary without
+// requiring git or a Go/C build toolchain on the destination server.
+const ReleaseInstallURL = SourceURL + "/releases/latest/download/install.sh"
+
+// SourceInstallCommand installs the latest signed BackPack release on a server.
+// Run it on the destination server as root, with bash and curl or wget available.
 func SourceInstallCommand(args ...string) string {
 	return sourceInstall("", args)
 }
@@ -37,8 +42,11 @@ func SourceInstallGretapCommand(link string) string {
 
 func sourceInstall(helpers string, args []string) string {
 	command := `(umask 077; dir=$(mktemp -d) || exit 1; trap 'rm -rf -- "$dir"' EXIT; ` +
-		`git clone --depth 1 --branch main ` + SourceURL + `.git "$dir/source" && ` +
-		`cd "$dir/source" && BP_BUILD_FROM_SOURCE=1` + helpers + ` bash ./install.sh`
+		`u="${BP_INSTALL_URL:-` + ReleaseInstallURL + `}"; ` +
+		`if command -v curl >/dev/null 2>&1; then curl -fsSL "$u" -o "$dir/install.sh"; ` +
+		`elif command -v wget >/dev/null 2>&1; then wget -qO "$dir/install.sh" "$u"; ` +
+		`else echo 'curl or wget is required' >&2; exit 1; fi &&` +
+		helpers + ` bash "$dir/install.sh"`
 	for _, arg := range args {
 		command += " '" + strings.ReplaceAll(arg, "'", "'\"'\"'") + "'"
 	}
