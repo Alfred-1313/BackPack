@@ -115,8 +115,9 @@
 ## TR-07 — نمایش تونل، وضعیت و آمار
 
 - Panel and CLI share telemetry for every new transport. Show missing counters
-  separately from measured zero. Identify service IP totals and open TCP
-  sockets when engine counters are unavailable. A TCP RTT or public ICMP
+  separately from measured zero. Keep the counter source in Metrics and
+  the CLI. Show only download and upload amounts in the tunnel card's
+  traffic row for every transport. A TCP RTT or public ICMP
   reply alone cannot confirm a tunnel. Start charts as samples arrive.
 
 - تونل ساخته‌شده یا منتظر خارج در تب Tunnels نمایش داده شود و با Close ناپدید
@@ -273,6 +274,7 @@
 
 | تاریخ | تغییر |
 | --- | --- |
+| ۲۰۲۶-۱۲-۱۴ | در ردیف ترافیک کارت تونل فقط حجم دانلود و آپلود نمایش داده شود. منبع شمارنده در Metrics باقی می‌ماند. |
 | ۲۰۲۶-۱۲-۱۴ | تکمیل TR-07 برای نمایش یکسان کارت همهٔ ترنسمیشن‌ها، حتی پیش از دریافت آمار. |
 | ۲۰۲۶-۱۲-۱۱ | تکمیل TR-09. Setup روی خارج جدید جایگزین اتصال خارج فعلی می‌شود. در صورت قطع مسیر، مقصد جدید حفظ می‌شود و وضعیت تا تأیید مسیر جدید، قطع می‌ماند. |
 | ۲۰۲۶-۱۲-۱۰ | تغییر TR-06 طبق درخواست مالک. محل کلید `Carry UDP as well as TCP` در Add و Edit به Optional منتقل شد. این تصمیم جایگزین قاعدهٔ قبلی نمایش کنار پورت‌های فوروارد است. |
