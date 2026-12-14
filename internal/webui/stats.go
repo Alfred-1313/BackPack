@@ -27,11 +27,12 @@ type TunnelInfo struct {
 	Name string `json:"name"`
 	Role string `json:"role"`
 
-	RoutedID            string `json:"routedID,omitempty"`
-	Interface           string `json:"interface,omitempty"`
-	HasInterfaceTraffic bool   `json:"hasInterfaceTraffic,omitempty"`
-	CanRoutedSetup      bool   `json:"canRoutedSetup,omitempty"`
-	CanRoutedEdit       bool   `json:"canRoutedEdit,omitempty"`
+	RoutedID            string    `json:"routedID,omitempty"`
+	Interface           string    `json:"interface,omitempty"`
+	TrafficTaken        time.Time `json:"-"`
+	HasInterfaceTraffic bool      `json:"hasInterfaceTraffic,omitempty"`
+	CanRoutedSetup      bool      `json:"canRoutedSetup,omitempty"`
+	CanRoutedEdit       bool      `json:"canRoutedEdit,omitempty"`
 
 	// Transport is the raw value the rest of the panel keys off â€” "tcp",
 	// "l3/pck", "direct/wss". Kept exactly as it was, because the edit form and
@@ -299,6 +300,9 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 			if reading, err := eztunnelcore.ReadStatus(t.Name); err == nil && reading.Sessions > 0 && reading.RTT() > 0 && reading.RTT() < 60000 {
 				info.Ping = int(reading.RTT() + 0.5)
 			}
+		}
+		if h.Connected && h.Engine != nil && h.Engine.Connected && h.Engine.PeerRTT != nil {
+			info.Ping = *h.Engine.PeerRTT
 		}
 		if info.PeerIP == "" && h.Active && !manage.DialsOut(t) && t.Transport != "matrix" {
 			if peers := peersByPort[info.TunnelPort]; len(peers) != 0 {

@@ -19,10 +19,15 @@ func stateLabel(service string) string {
 }
 
 // ManageTunnels lists tunnels and lets the user act on a chosen one.
-func ManageTunnels() {
+type AdditionalTunnel struct {
+	Option tui.Option
+	Open   func()
+}
+
+func ManageTunnels(extra func() []AdditionalTunnel) {
 	for {
-		tunnels := List()
-		if len(tunnels) == 0 {
+		tunnels, additional := List(), extra()
+		if len(tunnels)+len(additional) == 0 {
 			tui.Warn("No Tunnels Yet.")
 			tui.PressEnter()
 			return
@@ -48,11 +53,18 @@ func ManageTunnels() {
 			}
 		}
 
+		for _, entry := range additional {
+			opts = append(opts, entry.Option)
+		}
 		idx := tui.ChooseOpt("Select A Tunnel", opts)
 		if idx < 0 {
 			return
 		}
-		manageOne(tunnels[idx])
+		if idx < len(tunnels) {
+			manageOne(tunnels[idx])
+		} else {
+			additional[idx-len(tunnels)].Open()
+		}
 	}
 }
 

@@ -2,12 +2,15 @@ package webui
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/enginectl"
 	"github.com/backpack/backpack/internal/gostdirect"
 )
 
@@ -22,7 +25,39 @@ type gostPeerObservation struct {
 	attempted   bool
 }
 
+type savedGostPeer struct {
+	Generation  string
+	LastSuccess time.Time
+	Ping        int
+	Attempted   bool
+}
+
+func gostPeerPath(name string) string {
+	return filepath.Join(enginectl.Dir, "gost-peer-"+name+".json")
+}
+
+func saveGostPeer(name, generation string, reading gostPeerObservation) {
+	if err := os.MkdirAll(enginectl.Dir, 0700); err != nil {
+		return
+	}
+	body, err := json.Marshal(savedGostPeer{generation, reading.lastSuccess, reading.ping, reading.attempted})
+	if err == nil {
+		_ = app.WriteFileAtomic(gostPeerPath(name), body, 0600)
+	}
+}
+
+func loadGostPeer(name, generation string) gostPeerObservation {
+	var saved savedGostPeer
+	if body, err := os.ReadFile(gostPeerPath(name)); err == nil &&
+		json.Unmarshal(body, &saved) == nil && saved.Generation == generation &&
+		!saved.LastSuccess.After(time.Now()) {
+		return gostPeerObservation{saved.LastSuccess, saved.Ping, saved.Attempted}
+	}
+	return gostPeerObservation{}
+}
+
 type gostPeerWatch struct {
+	name       string
 	generation string
 	cancel     context.CancelFunc
 	done       <-chan struct{}
@@ -37,6 +72,7 @@ func (w *gostPeerWatch) record(ping int) {
 	if ping >= 0 {
 		w.reading.lastSuccess, w.reading.ping = time.Now(), ping
 	}
+	saveGostPeer(w.name, w.generation, w.reading)
 }
 
 var gostPeers = struct {
@@ -82,6 +118,7 @@ func reconcileGostPeers(ctx context.Context, current map[string]gostdirect.Statu
 		if cfg, exists := current[name]; !exists || cfg.Generation != watch.generation {
 			watch.cancel()
 			<-watch.done
+			_ = os.Remove(gostPeerPath(name))
 			delete(gostPeers.watches, name)
 		}
 	}
@@ -91,7 +128,7 @@ func reconcileGostPeers(ctx context.Context, current map[string]gostdirect.Statu
 		}
 		run, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
-		watch := &gostPeerWatch{generation: cfg.Generation, cancel: cancel, done: done}
+		watch := &gostPeerWatch{name: name, generation: cfg.Generation, cancel: cancel, done: done}
 		gostPeers.watches[name] = watch
 		go func() {
 			defer close(done)
@@ -145,7 +182,7 @@ func gostPeerReading(name, generation string) gostPeerObservation {
 	watch := gostPeers.watches[name]
 	gostPeers.RUnlock()
 	if watch == nil || watch.generation != generation {
-		return gostPeerObservation{}
+		return loadGostPeer(name, generation)
 	}
 	watch.mu.Lock()
 	defer watch.mu.Unlock()

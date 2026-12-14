@@ -156,8 +156,7 @@ func fillGostMetrics(info *TunnelInfo, r gostReading) {
 		s.sample("gost-nft/"+r.config.Generation, r.rx, r.tx, time.Now())
 		err = saveRoutedCounters(dir, s)
 	}
-	info.InBytes, info.OutBytes, info.TotalBytes = s.In, s.Out, s.In+s.Out
-	info.Rates = append([]RatePoint(nil), s.Rates...)
+	applyRoutedCounters(info, s)
 	routedMetricsMu.Unlock()
 	fillGostPeerState(info, r.config)
 	if err != nil || r.err != nil {
