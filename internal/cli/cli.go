@@ -44,6 +44,7 @@ import (
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/tunhist"
+	"github.com/backpack/backpack/internal/webui"
 )
 
 // Result is everything a command produced: what to print, what to print on
@@ -264,13 +265,19 @@ func tunnelResetUsage(target string) Result {
 // tunnelView is one tunnel as this package reports it. A named type rather than
 // a map so the JSON shape is something a script can rely on across versions.
 type tunnelView struct {
-	Name      string   `json:"name"`
-	Role      string   `json:"role"`
-	Transport string   `json:"transport"`
-	Addr      string   `json:"addr"`
-	Ports     []string `json:"ports,omitempty"`
-	State     string   `json:"state"`
-	Detail    string   `json:"detail,omitempty"`
+	TrafficSource string   `json:"traffic_source,omitempty"`
+	LatencySource string   `json:"latency_source,omitempty"`
+	PublicPing    *int     `json:"public_ping_ms,omitempty"`
+	Name          string   `json:"name"`
+	Role          string   `json:"role"`
+	Transport     string   `json:"transport"`
+	Addr          string   `json:"addr"`
+	Ports         []string `json:"ports,omitempty"`
+	State         string   `json:"state"`
+	Detail        string   `json:"detail,omitempty"`
+
+	ID        string `json:"id,omitempty"`
+	LatencyMS *int   `json:"latency_ms,omitempty"`
 
 	// Traffic is what the tunnel has actually carried, when the engine has
 	// written a snapshot recently enough to mean anything.
@@ -323,6 +330,9 @@ func viewOf(t manage.Tunnel, h manage.Health) tunnelView {
 		Name: t.Name, Role: t.Role, Transport: t.Transport, Addr: t.Addr,
 		Ports: manage.VisiblePorts(t.Ports, manage.TunnelToken(t.Name)),
 		State: h.State, Detail: h.Detail,
+	}
+	if h.Engine != nil && h.Engine.Connected {
+		v.LatencyMS = h.Engine.PeerRTT
 	}
 	attachTraffic(&v, t.Name)
 	attachUptime(&v, t.Name)
@@ -384,11 +394,19 @@ func tunnelList(asJSON bool) Result {
 	tunnels := manage.List()
 	health := manage.AllHealth()
 
+	helpers := webui.HelperReadings(tunnels, health)
 	views := make([]tunnelView, 0, len(tunnels))
 	for _, t := range tunnels {
-		views = append(views, viewOf(t, health[t.Name]))
+		v := viewOf(t, health[t.Name])
+		if r, ok := helpers[t.Name]; ok {
+			attachReading(&v, r)
+		}
+		views = append(views, v)
 	}
-	sort.Slice(views, func(i, j int) bool { return views[i].Name < views[j].Name })
+	for _, row := range webui.LocalRoutedReadings() {
+		views = append(views, routedTunnelView(row))
+	}
+	sort.SliceStable(views, func(i, j int) bool { return views[i].Name < views[j].Name })
 
 	if asJSON {
 		return jsonResult(views)
@@ -403,12 +421,55 @@ func tunnelList(asJSON bool) Result {
 	return ok(b.String())
 }
 
-func tunnelStatus(name string, asJSON bool) Result {
-	t, found := manage.Find(name)
-	if !found {
-		return fail(CodeNotFound, "no tunnel named %q\n", name)
+func routedTunnelView(row webui.TunnelInfo) tunnelView {
+	v := tunnelView{ID: row.RoutedID, Name: row.Name, Role: row.Role, Transport: row.Transport,
+		Addr: row.Addr, State: row.State, Detail: row.StateDetail}
+	if row.Ports != "" {
+		v.Ports = strings.Split(row.Ports, ", ")
 	}
-	v := viewOf(t, manage.TunnelHealth(t))
+	attachReading(&v, row)
+	return v
+}
+
+func attachReading(v *tunnelView, row webui.TunnelInfo) {
+	v.TrafficSource, v.LatencySource, v.PublicPing = row.TrafficSource, row.LatencySource, row.PublicPing
+	if row.Ping >= 0 {
+		v.LatencyMS = &row.Ping
+	}
+	if row.HasInterfaceTraffic || ((row.TrafficSource != "" || row.BytesTotal != "") && time.Since(row.TrafficTaken) <= trafficWindow) {
+		v.Traffic = &trafficView{BytesIn: row.InBytes, BytesOut: row.OutBytes,
+			Peer: row.PeerIP, Age: max(0, int64(time.Since(row.TrafficTaken).Seconds()))}
+	}
+}
+
+func metricsLabel(s string) string {
+	if s == "" {
+		return ""
+	}
+	return " (" + s + ")"
+}
+
+func tunnelStatus(name string, asJSON bool) Result {
+	var v tunnelView
+	if t, found := manage.Find(name); found {
+		h := manage.TunnelHealth(t)
+		v = viewOf(t, h)
+		if t.UsesExternalHelper() || t.Transport == "matrix" {
+			attachReading(&v, webui.HelperReadings([]manage.Tunnel{t}, map[string]manage.Health{name: h})[name])
+		}
+	} else {
+		for _, row := range webui.LocalRoutedReadings() {
+			if row.RoutedID == name || row.Name == name {
+				if v.ID != "" {
+					return fail(CodeUsage, "multiple routed tunnels named %q; use the ID from tunnel list --json\n", name)
+				}
+				v = routedTunnelView(row)
+			}
+		}
+		if v.ID == "" {
+			return fail(CodeNotFound, "no tunnel named %q\n", name)
+		}
+	}
 
 	r := Result{}
 	if asJSON {
@@ -423,12 +484,17 @@ func tunnelStatus(name string, asJSON bool) Result {
 		if len(v.Ports) > 0 {
 			fmt.Fprintf(&b, "ports     %s\n", strings.Join(v.Ports, ", "))
 		}
+		if v.LatencyMS != nil {
+			fmt.Fprintf(&b, "latency   %d ms%s\n", *v.LatencyMS, metricsLabel(v.LatencySource))
+		} else if v.PublicPing != nil {
+			fmt.Fprintf(&b, "peer ping %d ms (ICMP)\n", *v.PublicPing)
+		}
 		if t := v.Traffic; t != nil {
 			if t.Peer != "" {
 				fmt.Fprintf(&b, "peer      %s\n", t.Peer)
 			}
-			fmt.Fprintf(&b, "carried   %s in, %s out (%ds ago)\n",
-				humanBytes(t.BytesIn), humanBytes(t.BytesOut), t.Age)
+			fmt.Fprintf(&b, "carried   %s in, %s out (%ds ago)%s\n",
+				humanBytes(t.BytesIn), humanBytes(t.BytesOut), t.Age, metricsLabel(v.TrafficSource))
 		}
 		if v.LocalService != "" {
 			fmt.Fprintf(&b, "last hop  %s\n", v.LocalService)

@@ -758,6 +758,7 @@ func prepareUpdatedServer(version string, logf func(string)) {
 	}
 	logf("Bringing this server up to date with " + version + "...")
 	MigrateAfterUpdate(logf)
+	core.UpgradeAccountingUnits()
 }
 
 func restartAndCheckUpdate(snap Snapshot, tunnels []Tunnel, panelActive bool, report updateReporter) ([]string, error) {

@@ -27,11 +27,15 @@ type TunnelInfo struct {
 	Name string `json:"name"`
 	Role string `json:"role"`
 
-	RoutedID            string `json:"routedID,omitempty"`
-	Interface           string `json:"interface,omitempty"`
-	HasInterfaceTraffic bool   `json:"hasInterfaceTraffic,omitempty"`
-	CanRoutedSetup      bool   `json:"canRoutedSetup,omitempty"`
-	CanRoutedEdit       bool   `json:"canRoutedEdit,omitempty"`
+	RoutedID            string    `json:"routedID,omitempty"`
+	Interface           string    `json:"interface,omitempty"`
+	TrafficSource       string    `json:"trafficSource,omitempty"`
+	LatencySource       string    `json:"latencySource,omitempty"`
+	PublicPing          *int      `json:"publicPing,omitempty"`
+	TrafficTaken        time.Time `json:"-"`
+	HasInterfaceTraffic bool      `json:"hasInterfaceTraffic,omitempty"`
+	CanRoutedSetup      bool      `json:"canRoutedSetup,omitempty"`
+	CanRoutedEdit       bool      `json:"canRoutedEdit,omitempty"`
 
 	// Transport is the raw value the rest of the panel keys off â€” "tcp",
 	// "l3/pck", "direct/wss". Kept exactly as it was, because the edit form and
@@ -211,7 +215,7 @@ func gatherTunnels(run node.Runner) []TunnelInfo {
 	// listeningPeers.
 	var listenPorts []string
 	for _, t := range tunnels {
-		if !manage.DialsOut(t) {
+		if !manage.DialsOut(t) || (t.UsesExternalHelper() && !helperDials(t)) {
 			_, p := splitHostPort(t.Addr)
 			listenPorts = append(listenPorts, p)
 		}
@@ -238,6 +242,7 @@ func gatherTunnels(run node.Runner) []TunnelInfo {
 		}(i, t)
 	}
 	wg.Wait()
+	addHelperMetrics(out, tunnels)
 	return out
 }
 
@@ -300,8 +305,11 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 				info.Ping = int(reading.RTT() + 0.5)
 			}
 		}
-		if info.PeerIP == "" && h.Active && !manage.DialsOut(t) && t.Transport != "matrix" {
-			if peers := peersByPort[info.TunnelPort]; len(peers) != 0 {
+		if h.Connected && h.Engine != nil && h.Engine.Connected && h.Engine.PeerRTT != nil {
+			info.Ping = *h.Engine.PeerRTT
+		}
+		if info.PeerIP == "" && h.Active && !helperDials(t) && t.Transport != "matrix" {
+			if peers := peersByPort[info.TunnelPort]; len(peers) == 1 {
 				info.PeerIP = cardPeerIP(peers[0].IP)
 			}
 		}
@@ -316,6 +324,9 @@ func tunnelInfo(t manage.Tunnel, h manage.Health, peersByPort map[string][]peerC
 		observeOutbound(&info, t, h, pair, paired, run)
 	}
 	hasSnapshot := snapErr == nil
+	if h.Active && (t.UsesExternalHelper() || t.Transport == "matrix") && time.Since(snap.Taken) > 90*time.Second {
+		hasSnapshot = false
+	}
 	if h.Engine != nil {
 		hasSnapshot = applyLiveTraffic(*h.Engine, &snap) || hasSnapshot
 	} else if h.Active {
@@ -416,7 +427,9 @@ func observeInbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, peersBy
 		// Prefer the kernel-measured RTT of the live tunnel socket
 		// (works even where ICMP is blocked); fall back to ping.
 		info.Ping = p.RTT
+		info.LatencySource = "TCP"
 		if info.Ping < 0 {
+			info.LatencySource = "ICMP"
 			info.Ping = icmpPingCached(p.IP)
 		}
 		locate(info, p.IP)
@@ -443,9 +456,11 @@ func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair m
 		// best-effort: many routes drop it while carrying the tunnel.
 		if datagram {
 			if ip != "" {
+				info.LatencySource = "ICMP"
 				info.Ping = icmpPingCached(ip)
 			}
 		} else {
+			info.LatencySource = "TCP"
 			info.Ping = tcpPingCached(h, port)
 		}
 		if ip != "" {
@@ -581,6 +596,7 @@ func sampleRates(list func() []manage.Tunnel, read func(name string) (metrics.Sn
 func runRateSampler(stop <-chan struct{}) {
 	read := func(name string) (metrics.Snapshot, error) { return metrics.Read(app.ConfigDir, name) }
 	sampleRates(manage.List, read)
+	sampleHelperRates()
 	sampleRoutedRates()
 	t := time.NewTicker(rateSampleEvery)
 	defer t.Stop()
@@ -590,6 +606,7 @@ func runRateSampler(stop <-chan struct{}) {
 			return
 		case <-t.C:
 			sampleRates(manage.List, read)
+			sampleHelperRates()
 			sampleRoutedRates()
 		}
 	}
@@ -599,6 +616,7 @@ func runRateSampler(stop <-chan struct{}) {
 // metrics snapshot. A tunnel that has never run has no snapshot; that is not
 // an error, the fields just stay empty.
 func fillMetrics(info *TunnelInfo, snap metrics.Snapshot) {
+	info.TrafficTaken = snap.Taken
 	info.Uptime = snap.Uptime
 	info.BytesIn = sysstat.HumanBytes(snap.BytesIn)
 	info.BytesOut = sysstat.HumanBytes(snap.BytesOut)

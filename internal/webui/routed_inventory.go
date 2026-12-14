@@ -244,6 +244,10 @@ func inventoryPort(raw string) string {
 }
 
 func appendRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(...string) (string, error), since func([]string) map[string]time.Time) []TunnelInfo {
+	return collectRoutedTunnels(rows, routed, query, since, true)
+}
+
+func collectRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(...string) (string, error), since func([]string) map[string]time.Time, maintain bool) []TunnelInfo {
 	if len(routed) == 0 {
 		return rows
 	}
@@ -253,7 +257,10 @@ func appendRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(..
 	}
 	states := routedUnitStates(units, query)
 	started := since(units)
-	gost := readGostTraffic(routed)
+	var gost map[string]gostReading
+	if maintain {
+		gost = readGostTraffic(routed)
+	}
 	for _, t := range routed {
 		info := t.info
 		state := states[t.unit]
@@ -279,10 +286,19 @@ func appendRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(..
 		}
 		if info.Interface != "" {
 			body, _ := fs.ReadFile(os.DirFS(app.ConfigDir), "omnitunnel/inst/"+info.Name+"/instance.conf")
-			fillRoutedMetrics(&info, routedValues(string(body)))
+			fillRoutedMetrics(&info, routedValues(string(body)), maintain)
 		}
 		if reading, ok := gost[info.Name]; ok && gostdirect.ModeVersion(info.Transport) != 0 {
 			fillGostMetrics(&info, reading)
+		} else if !maintain && gostdirect.ModeVersion(info.Transport) != 0 {
+			dir := routedMetricsDir(info)
+			counter, err := loadRoutedCounters(dir)
+			if err == nil {
+				applyRoutedCounters(&info, counter)
+			}
+			if cfg, err := gostdirect.ReadStatus(filepath.Dir(dir), info.Name); err == nil {
+				fillGostPeerState(&info, cfg)
+			}
 		}
 		if info.Role == "iran" && (info.State == "running" || info.State == "checking-peer") &&
 			core.FileExists(filepath.Join(routedMetricsDir(info), "kharej-setup")) {
@@ -301,6 +317,7 @@ func appendRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(..
 		}
 		rows = append(rows, info)
 	}
+	addRoutedSamples(rows[len(rows)-len(routed):], routed)
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Name == rows[j].Name {
 			return rows[i].RoutedID < rows[j].RoutedID

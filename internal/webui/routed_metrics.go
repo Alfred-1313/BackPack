@@ -149,6 +149,10 @@ func tunnelPingCached(device, target string) (int, bool) {
 		return -1, true
 	}
 	key := "tunnel-icmp\x00" + device + "\x00" + strings.TrimSpace(string(index)) + "\x00" + target
+	return asyncTunnelProbe(key, func() int { return tunnelPing(device, target) })
+}
+
+func asyncTunnelProbe(key string, probe func() int) (int, bool) {
 	probeMu.Lock()
 	entry := probes[key]
 	if entry == nil {
@@ -162,7 +166,7 @@ func tunnelPingCached(device, target string) (int, bool) {
 			entry.busy = true
 			go func() {
 				defer func() { <-tunnelProbes }()
-				next := tunnelPing(device, target)
+				next := probe()
 				probeMu.Lock()
 				entry.val, entry.at, entry.busy = next, time.Now(), false
 				probeMu.Unlock()
@@ -239,7 +243,13 @@ func kharejPeerOnlineCached(name string, cfg config.Config) bool {
 	return entry.val == 0
 }
 
-func fillRoutedMetrics(info *TunnelInfo, values map[string]string) {
+func applyRoutedCounters(info *TunnelInfo, state routedCounters) {
+	info.InBytes, info.OutBytes, info.TotalBytes = state.In, state.Out, state.In+state.Out
+	info.TrafficTaken = state.Taken
+	info.HasInterfaceTraffic, info.Rates = !state.Taken.IsZero(), append([]RatePoint(nil), state.Rates...)
+}
+
+func fillRoutedMetrics(info *TunnelInfo, values map[string]string, maintain bool) {
 	if info.Interface == "" {
 		return
 	}
@@ -252,26 +262,30 @@ func fillRoutedMetrics(info *TunnelInfo, values map[string]string) {
 		return
 	}
 	running := info.State == "running"
-	if running && time.Since(state.Taken) >= rateSampleEvery {
+	if running && (maintain || !state.Taken.IsZero()) && time.Since(state.Taken) >= rateSampleEvery {
 		rx, tx, ok := routedInterfaceTraffic(os.DirFS("/sys/class/net"), info.Interface)
 		index, _ := os.ReadFile(filepath.Join("/sys/class/net", info.Interface, "ifindex"))
 		boot, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
 		if ok {
 			state.sample(strings.TrimSpace(string(boot))+"/"+strings.TrimSpace(string(index)), rx, tx, time.Now())
-			if err := saveRoutedCounters(dir, state); err != nil {
-				info.ServiceDown = "Could not save this tunnel's traffic counters."
+			if maintain {
+				if err := saveRoutedCounters(dir, state); err != nil {
+					info.ServiceDown = "Could not save this tunnel's traffic counters."
+				}
 			}
 		}
 	}
 	q, quotaErr := quota.Load(dir, "panel-traffic")
-	info.InBytes, info.OutBytes, info.TotalBytes = state.In, state.Out, state.In+state.Out
-	info.HasInterfaceTraffic, info.Rates = !state.Taken.IsZero(), append([]RatePoint(nil), state.Rates...)
+	applyRoutedCounters(info, state)
+	if !maintain && running && !info.HasInterfaceTraffic {
+		readTerminalInterface(info)
+	}
 	info.QuotaSettable, info.QuotaLimit, info.QuotaHit = info.Role == "iran", q.Limit, q.Reached(info.TotalBytes)
 	if quotaErr != nil {
 		info.QuotaSettable = false
 		info.ServiceDown = "Could not read this tunnel's traffic limit."
 	}
-	stop := info.QuotaHit && running
+	stop := maintain && info.QuotaHit && running
 	if stop {
 		state.QuotaStopped = true
 		_ = saveRoutedCounters(dir, state)

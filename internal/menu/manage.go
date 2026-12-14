@@ -31,11 +31,11 @@ func manageMenu() {
 
 		switch idx {
 		case 0:
-			manage.ManageTunnels()
+			manage.ManageTunnels(terminalRoutedOptions)
 		case 1:
 			manage.SetupFromLink()
 		case 2:
-			manage.StatusLive()
+			liveTunnelTelemetry("Live Tunnel Status", false)
 		case 3:
 			manage.HealthCheck()
 		case 4:
@@ -45,7 +45,7 @@ func manageMenu() {
 		case 6:
 			manage.SpoofTest()
 		case 7:
-			manage.TunnelMetrics()
+			liveTunnelTelemetry("Tunnel Metrics", true)
 		case 8:
 			ok, failed := manage.RestartAll()
 			tui.Success(fmt.Sprintf("Restarted %d Tunnels (%d Failed).", ok, failed))
