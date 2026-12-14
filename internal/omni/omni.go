@@ -76,9 +76,7 @@ func Options() []map[string]string {
 			item["secret"] = "1"
 		}
 		item["forward"] = "1"
-		if UsesNATForward(t.value) {
-			item["mtproxy"] = "native"
-		}
+		item["mtproxy"] = "both"
 		if direction == "direct" {
 			item["udp"] = "1"
 		}

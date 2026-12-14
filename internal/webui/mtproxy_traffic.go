@@ -128,6 +128,7 @@ func (m *mtProxyTraffic) refresh(ctx context.Context) error {
 }
 
 type mtProxyTrafficBinding struct {
+	webTLS        bool
 	name, counter string
 	mode, label   string
 	limit         uint64
@@ -158,6 +159,9 @@ func mtProxyTrafficBindings() ([]mtProxyTrafficBinding, map[string]bool, error) 
 		{mtProxyModeDir(mtproxy.ModeNative), mtproxy.ModeNative, ""},
 		{mtProxyModeDir(mtproxy.ModeWeb), mtproxy.ModeWeb, ""},
 		{filepath.Join(mtProxyModeDir(mtproxy.ModeNative), "omni"), mtproxy.ModeNative, "routed:backpack-omni-"},
+		{filepath.Join(mtProxyModeDir(mtproxy.ModeWeb), "omni"), mtproxy.ModeWeb, "routed:backpack-omni-"},
+		{filepath.Join(mtProxyModeDir(mtproxy.ModeNative), "gost"), mtproxy.ModeNative, "routed:bp-gost-direct-"},
+		{filepath.Join(mtProxyModeDir(mtproxy.ModeWeb), "gost"), mtproxy.ModeWeb, "routed:bp-gost-direct-"},
 	} {
 		entries, err := os.ReadDir(sources.dir)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -208,9 +212,9 @@ func mtProxyTrafficBindings() ([]mtProxyTrafficBinding, map[string]bool, error) 
 			host, _ := netip.ParseAddr(port.ingress)
 			binding := mtProxyTrafficBinding{
 				name: key, counter: counter, mode: mode, label: draft.label(mode), limit: draft.Limit,
-				host: host.Unmap(), port: port.Public, setup: draft.Setup, listen: port.listen,
+				host: host.Unmap(), port: port.Public, setup: draft.Setup, listen: port.listen, webTLS: draft.TLSBind != "",
 			}
-			if target.routed {
+			if target.nat() {
 				binding.peer, _ = netip.ParseAddr(target.exit)
 				binding.destination = port.Destination
 			}
@@ -245,7 +249,11 @@ func verifiedMTProxyBindings(ctx context.Context, bindings []mtProxyTrafficBindi
 			continue
 		}
 		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-		err := b.setup.CheckListener(probe, b.listen)
+		verify := b.setup.CheckListener
+		if b.webTLS {
+			verify = b.setup.CheckWebTLSListener
+		}
+		err := verify(probe, b.listen)
 		cancel()
 		if err == nil {
 			ready = append(ready, b)

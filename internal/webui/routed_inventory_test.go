@@ -57,8 +57,7 @@ func TestRoutedInventoryIncludesEveryOmniCarrierAndBothGOSTVersions(t *testing.T
 		if row.Name != option["value"] || row.Role != "iran" || row.Direction != option["direction"] {
 			t.Errorf("%s was not discovered correctly: %+v", id, row)
 		}
-		wantProxy := option["value"] != "hysteria" && option["value"] != "reverse-mux"
-		if row.MTProxy != wantProxy || (option["mtproxy"] == "native") != wantProxy {
+		if !row.MTProxy || option["mtproxy"] != "both" {
 			t.Errorf("%s exposes a different MTProxy capability in Add and Tunnels", id)
 		}
 	}

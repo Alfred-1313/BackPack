@@ -35,6 +35,29 @@ func (s Setup) webCapability() string {
 }
 
 func (s Setup) CheckWeb(ctx context.Context, listen string) (time.Duration, error) {
+	return s.checkWeb(ctx, listen, s.checkWebListener)
+}
+
+// CheckForwardedWeb verifies the HTTPS forward and the public Telegram endpoint.
+func (s Setup) CheckForwardedWeb(ctx context.Context, listen string) (time.Duration, error) {
+	return s.checkWeb(ctx, listen, s.CheckWebTLSListener)
+}
+
+// CheckWebTLSListener connects through the tunnel while retaining public SNI,
+// certificate verification and the secret-specific bootstrap challenge.
+func (s Setup) CheckWebTLSListener(ctx context.Context, listen string) error {
+	if s.Validate() != nil || s.Mode != ModeWeb {
+		return errors.New("invalid WEB proxy")
+	}
+	client := webHTTPClient(func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", listen)
+	})
+	defer client.CloseIdleConnections()
+	_, err := s.webBootstrap(ctx, client, "https://"+s.WebHost, false)
+	return err
+}
+
+func (s Setup) checkWeb(ctx context.Context, listen string, verify func(context.Context, string) error) (time.Duration, error) {
 	if err := s.Validate(); err != nil {
 		return 0, err
 	}
@@ -44,7 +67,7 @@ func (s Setup) CheckWeb(ctx context.Context, listen string) (time.Duration, erro
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	start := time.Now()
-	if err := s.checkWebListener(ctx, listen); err != nil {
+	if err := verify(ctx, listen); err != nil {
 		return 0, fmt.Errorf("through the private WEB forward: %w", err)
 	}
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", s.WebHost)

@@ -115,7 +115,7 @@ func omniTunnelInfo(info TunnelInfo, body []byte, config, services fs.FS, dir st
 		info.CanRoutedSetup = info.Role == "iran" && (mode != "hysteria" && mode != "reverse-mux" || tokenErr == nil)
 		info.CanRoutedEdit = mode == "gre" && info.Role == "iran"
 		privatePeer, _ := netip.ParseAddr(fields["PEER_ADDR"])
-		info.MTProxy = info.Role == "iran" && privatePeer.Is4() && privatePeer.IsPrivate() && omni.UsesNATForward(mode)
+		info.MTProxy = info.Role == "iran" && (mode == "hysteria" || mode == "reverse-mux" || privatePeer.Is4() && privatePeer.IsPrivate() && omni.UsesNATForward(mode))
 		info.Preset = omniCardPreset(info.Name, mode, fields, config, services, dir)
 		return info, true
 	}
@@ -229,6 +229,7 @@ func gostTunnelInfo(info TunnelInfo, body []byte, config, services fs.FS, dir st
 	if err != nil || host == "" || inventoryPort(remotePort) == "" {
 		return info, false
 	}
+	_, info.MTProxy = gostMTProxyMapping(body)
 	info.Addr, info.PeerIP, info.TunnelPort, info.Ports = peer, cardPeerIP(host), remotePort, localPort
 	_, err = fs.Stat(config, path.Join(dir, "setup-token"))
 	info.CanRoutedSetup = err == nil

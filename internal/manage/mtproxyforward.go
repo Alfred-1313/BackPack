@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
@@ -12,7 +13,9 @@ import (
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
+	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/pahlavi"
+	"github.com/backpack/backpack/internal/pengutunnel"
 )
 
 // ApplyMTProxyForward changes one forwarding rule on the Iran endpoint. The
@@ -53,6 +56,16 @@ func mtProxyForwardBody(raw []byte, t Tunnel, rule string, remove bool) (string,
 		table, ports = "pahlavi", cfg.Pahlavi.Ports
 	case t.Role == "server" && cfg.Backhaul.Present():
 		table, ports = "backhaul", cfg.Backhaul.Ports
+	case t.Role == "server" && cfg.Pengu.Present() && cfg.Pengu.Side == "iran":
+		table, ports = "pengu", cfg.Pengu.Ports
+	case t.Role == "server" && cfg.Dagger.Present() && cfg.Dagger.Role == "server" && !cfg.Dagger.LoopbackOnly:
+		table = "dagger"
+		ports = strings.FieldsFunc(cfg.Dagger.Ports, func(r rune) bool { return r == ',' || r == '\n' })
+		for i := range ports {
+			ports[i] = strings.TrimSpace(ports[i])
+		}
+	case cfg.Matrix.Present() && len(cfg.Matrix.Peers) == 1 && (cfg.Matrix.Direction == "direct" && t.Role == "node" || cfg.Matrix.Direction == "reverse" && t.Role == "main"):
+		table, ports = "matrix", cfg.Matrix.Ports
 	case t.Role != "server":
 		return "", fmt.Errorf("MTProxy forwards belong on the Iran endpoint")
 	}
@@ -80,7 +93,22 @@ func mtProxyForwardBody(raw []byte, t Tunnel, rule string, remove bool) (string,
 			return "", err
 		}
 	}
-	settings["ports"] = ports
+	switch table {
+	case "pengu":
+		cfg.Pengu.Ports = ports
+		if err := pengutunnel.Validate(cfg.Pengu); err != nil {
+			return "", err
+		}
+	case "matrix":
+		if err := matrix.ValidatePorts(ports, cfg.Matrix.Local.IP, cfg.Matrix.Peers); err != nil {
+			return "", err
+		}
+	}
+	if table == "dagger" {
+		settings["ports"] = strings.Join(ports, ",")
+	} else {
+		settings["ports"] = ports
+	}
 	var body bytes.Buffer
 	if err := toml.NewEncoder(&body).Encode(doc); err != nil {
 		return "", err
