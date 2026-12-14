@@ -126,11 +126,12 @@ func greModule(carrier string) string {
 
 // greLinkSpec is everything a GRE link is created with.
 type greLinkSpec struct {
-	Name    string
-	Carrier string
-	Local   net.IP
-	Remote  net.IP
-	Key     uint32
+	Name       string
+	Carrier    string
+	Local      net.IP
+	Remote     net.IP
+	Key        uint32
+	GRETAPCore bool
 }
 
 // greLinkAddArgs is the ip(8) command that creates the link, without the "ip".

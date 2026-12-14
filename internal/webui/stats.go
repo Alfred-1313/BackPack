@@ -741,6 +741,12 @@ func fillDirectConfig(info *TunnelInfo, cfg config.Config) {
 			info.Core = "VortexL2"
 		}
 	}
+	if cfg.L3.Carrier == l3.CarrierGRETAP {
+		info.Core = "BackPack"
+		if cfg.L3.GRETAPCore {
+			info.Core = "Gretap"
+		}
+	}
 	info.Interface = cfg.L3.Iface
 	if info.Interface == "" {
 		// Match the layer-3 engine's default for older/manual configs.

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/backpack/backpack/internal/gretapcore"
 	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/tunnel/mssclamp"
 	"github.com/sirupsen/logrus"
@@ -44,7 +45,7 @@ func (t *Tunnel) runKernelGRE(ctx context.Context) error {
 		mtu = greMTUFor(egressMTU(local), t.cfg.Carrier, t.cfg.GREKey)
 	}
 
-	spec := greLinkSpec{Name: t.cfg.Iface, Carrier: t.cfg.Carrier, Local: local, Remote: remote, Key: t.cfg.GREKey}
+	spec := greLinkSpec{Name: t.cfg.Iface, Carrier: t.cfg.Carrier, Local: local, Remote: remote, Key: t.cfg.GREKey, GRETAPCore: t.cfg.GRETAPCore}
 	link, err := openGRELink(spec, mtu, t.cfg.MSSClamp, t.cfg.TxQueueLen,
 		t.cfg.LocalIP, t.cfg.PeerIP, t.log)
 	if err != nil {
@@ -255,7 +256,16 @@ func openGRELink(s greLinkSpec, mtu, mssClamp, txQueueLen int, localIP, peerIP s
 	if err := removeStaleGRE(s.Name, s.Carrier); err != nil {
 		return nil, err
 	}
-	if out, err := exec.Command("ip", greLinkAddArgs(s)...).CombinedOutput(); err != nil {
+	if s.Carrier == CarrierGRETAP && s.GRETAPCore {
+		if out, err := (gretapcore.Endpoint{
+			Local: s.Local.String(), Remote: s.Remote.String(), Interface: s.Name, Key: s.Key,
+		}).Create(); err != nil {
+			if out != "" {
+				return nil, explainGREAddFailure(s, out, err)
+			}
+			return nil, err
+		}
+	} else if out, err := exec.Command("ip", greLinkAddArgs(s)...).CombinedOutput(); err != nil {
 		return nil, explainGREAddFailure(s, string(out), err)
 	}
 	link := &greLink{name: s.Name, mssClamp: mssClamp, log: log, mtu: mtu}

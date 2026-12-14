@@ -2,6 +2,16 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.48
+
+- Bind GRETAP to its own verified `Gretap` core (`Alfred-1313/Gretap` `v1.0.0`,
+  packaged from `evilrezaa/Gretap`) instead of labeling it as built-in BackPack.
+- Add Health Check detection, Download / Check update / Download all support,
+  CLI management (`backpack gretap install|installed|update`), `install.sh`
+  integration, Connection Test core preparation, and Backup/Restore core checks
+  for `Gretap`, while preserving Performance, Optional, MTU, GRE key, Edit,
+  Move On, and MTProxy (Fake TLS + WEB) support.
+
 ## v2.0.47
 
 - Bind all Backhaul (`XTcpMux`, `XWsMux`, `TUN / TCP`) and DaggerConnect (`http`,

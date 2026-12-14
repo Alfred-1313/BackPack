@@ -11,6 +11,7 @@ test('a missing local core blocks its transports in both directions', () => {
     ['Matrix (Tinc)', ['matrix-reverse', 'matrix-direct']],
     ['Easy-Mesh v2', ['easytier-reverse', 'easytier']],
     ['WaterWall', ['waterwall-packet']], ['Pahlavi', ['pahlavi-tcp']],
+    ['Gretap', ['gretap']],
     ['Paqet', ['paqet-kcp']], ['UDP Padder', ['udp-padder']],
     ['GOST 3', ['gost', 'gost-direct']], ['GOST 2', ['gost-direct-v2']],
     ['Xray', ['xhttp', 'reality']], ['sing-box', ['anytls', 'naive']],
@@ -31,7 +32,7 @@ test('the Naive core is required on its client end and sing-box on Iran', () => 
 });
 
 test('native transports stay available without optional cores', () => {
-  for (const transport of ['tcp', 'tcpmux', 'ws', 'wss', 'gre', 'gretap', 'pck']) {
+  for (const transport of ['tcp', 'tcpmux', 'ws', 'wss', 'gre', 'pck']) {
     assert.equal(coreError(transport, {}), '', transport);
   }
 });

@@ -331,6 +331,9 @@ func (s L3Spec) renderGRE() string {
 	// or listens. It is what tells the screens which server this is.
 	writeKV(&b, "mode", quote(mode))
 	writeKV(&b, "carrier", quote(s.Carrier))
+	if s.Carrier == l3.CarrierGRETAP && s.GRETAPCore {
+		writeKV(&b, "gretap_core", "true")
+	}
 	b.WriteString("# The other server's real address. A GRE link has no port.\n")
 	writeKV(&b, "addr", quote(s.Addr))
 	if s.GRELocal != "" {

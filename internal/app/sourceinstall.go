@@ -31,6 +31,10 @@ func SourceInstallVortexL2Command(link string) string {
 	return sourceInstall(" BP_HELPERS=vortexl2", []string{"link", "apply", link})
 }
 
+func SourceInstallGretapCommand(link string) string {
+	return sourceInstall(" BP_HELPERS=gretap", []string{"link", "apply", link})
+}
+
 func sourceInstall(helpers string, args []string) string {
 	command := `(umask 077; dir=$(mktemp -d) || exit 1; trap 'rm -rf -- "$dir"' EXIT; ` +
 		`git clone --depth 1 --branch main ` + SourceURL + `.git "$dir/source" && ` +

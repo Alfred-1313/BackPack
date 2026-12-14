@@ -14,6 +14,7 @@ import (
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/gostcore"
+	"github.com/backpack/backpack/internal/gretapcore"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/omni"
 	"github.com/backpack/backpack/internal/pahlavi"
@@ -134,7 +135,13 @@ func EngineChecks(parent context.Context) []EngineCheck {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		vortex.Detail = err.Error()
 	}
-	checks = append(checks, wt, raw, ez, vortex)
+	gretap := EngineCheck{Group: group, Name: gretapcore.Label, Level: "fail", Detail: "Gretap core not installed", GitHubRepository: gretapcore.Repository}
+	if version, err := gretapcore.InstalledVersion(); err == nil {
+		gretap.Level, gretap.Version, gretap.Detail = "ok", version, "Verified source from "+gretapcore.Repository
+	} else if !errors.Is(err, os.ErrNotExist) {
+		gretap.Detail = err.Error()
+	}
+	checks = append(checks, wt, raw, ez, vortex, gretap)
 	padding := EngineCheck{Group: group, Name: udppadder.Label, Level: "fail", Detail: "Verified UDP Padder binaries missing"}
 	if version, source, err := udppadder.InstalledVersion(); err == nil {
 		padding.Level, padding.Version, padding.Detail = "ok", version, source
