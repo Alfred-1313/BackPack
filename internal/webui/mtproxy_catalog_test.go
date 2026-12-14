@@ -29,7 +29,7 @@ func tcpTransportFixtures() []mtProxyTarget {
 	}
 	const lo = "127.0.0.1"
 	const peer = "10.12.0.2"
-	for _, id := range []string{"tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "pck", "xdi", "quic", "kcp", "gost", "anytls", "stealth", "naive", "xhttp", "reality", "native/xtcpmux", "native/xwsmux", "native/dagger-http", "native/dagger-https", "native/dagger-xhttp", "paqet/kcp", "pahlavi/tcp"} {
+	for _, id := range []string{"tcp", "tcpmux", "sudoku", "ledger", "tide", "chameleon", "ws", "wss", "wsmux", "wssmux", "pck", "xdi", "quic", "kcp", "gost", "anytls", "stealth", "naive", "xhttp", "reality", "native/xtcpmux", "native/xwsmux", "native/dagger-http", "native/dagger-https", "native/dagger-xhttp", "paqet/kcp", "pahlavi/tcp"} {
 		add("server", id, lo)
 	}
 	for _, o := range backhaulpremium.Options() {
