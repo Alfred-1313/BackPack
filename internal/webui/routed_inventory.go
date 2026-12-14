@@ -317,6 +317,7 @@ func collectRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(.
 		}
 		rows = append(rows, info)
 	}
+	addRoutedSamples(rows[len(rows)-len(routed):], routed)
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Name == rows[j].Name {
 			return rows[i].RoutedID < rows[j].RoutedID

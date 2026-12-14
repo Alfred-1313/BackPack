@@ -114,6 +114,11 @@
 
 ## TR-07 — نمایش تونل، وضعیت و آمار
 
+- Panel and CLI share telemetry for every new transport. Show missing counters
+  separately from measured zero. Identify service IP totals and open TCP
+  sockets when engine counters are unavailable. A TCP RTT or public ICMP
+  reply alone cannot confirm a tunnel. Start charts as samples arrive.
+
 - تونل ساخته‌شده یا منتظر خارج در تب Tunnels نمایش داده شود و با Close ناپدید
   نشود. پس از ساخت، Edit، ذخیره و بستن، کاربر در تب Tunnels بماند.
 - کارت‌ها ساختار مشترک قبلی پنل را حفظ کنند؛ وضعیت، پینگ، نمودار، ترافیک،

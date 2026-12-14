@@ -20,29 +20,7 @@ import (
 // LocalTunnelReadings uses the panel's local telemetry without reconciling
 // firewall rules or enforcing quotas from the terminal.
 func LocalTunnelReadings() []TunnelInfo {
-	rows := append(gatherTunnels(nil), LocalRoutedReadings()...)
-	for i := range rows {
-		row := &rows[i]
-		var peer string
-		if row.RoutedID == "" {
-			device, target := terminalExternalDevice(row.Name)
-			if device != "" {
-				row.Interface, peer = device, target
-			}
-		}
-		switch row.State {
-		case "running", "online", "checking-peer", "unknown", "offline":
-			if peer != "" && row.Ping < 0 {
-				if ping, ready := tunnelPingCached(row.Interface, peer); ready && ping >= 0 {
-					row.Ping = ping
-				}
-			}
-			if row.BytesTotal == "" && !row.HasInterfaceTraffic && row.Interface != "" {
-				readTerminalInterface(row)
-			}
-		}
-	}
-	return rows
+	return append(gatherTunnels(nil), LocalRoutedReadings()...)
 }
 
 // LocalRoutedReadings also serves the non-interactive tunnel commands.
@@ -128,7 +106,7 @@ func TerminalRoutedTunnels() []TunnelInfo {
 
 // TerminalPeerPing is a public-path measurement, separate from tunnel RTT.
 func TerminalPeerPing(row TunnelInfo) int {
-	if row.State != "online" || row.PeerIP == "" || row.Interface != "" ||
+	if (row.State != "online" && row.State != "running") || cardPeerIP(row.PeerIP) == "" || cardPeerIP(row.PeerIP) != row.PeerIP || row.Interface != "" ||
 		strings.HasPrefix(row.Transport, "omni-") || strings.HasPrefix(row.Transport, "gost-direct") {
 		return -1
 	}

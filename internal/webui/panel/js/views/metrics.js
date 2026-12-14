@@ -10,7 +10,7 @@
  */
 
 import { $$, esc } from '../lib/dom.js';
-import { isUp, isStopped, stateLabel, stateTone } from '../lib/tstate.js';
+import { peerConnected, isStopped, stateLabel, stateTone } from '../lib/tstate.js';
 import { bytes, speed, ago, kindLabel, flag } from '../lib/format.js';
 import * as api from '../api.js';
 import * as store from '../store.js';
@@ -23,18 +23,20 @@ const num = n => (Number(n) || 0).toLocaleString();
 /* label -> what to put there, or null when this tunnel has no such thing */
 function values(t) {
   const last = t.rates?.[t.rates.length - 1];
+  const counters = t.bytesTotal || t.hasInterfaceTraffic || t.trafficSource || t.inBytes || t.outBytes || t.totalBytes;
+  const traffic = n => counters ? bytes(n || 0) + (t.trafficSource ? ' (' + t.trafficSource + ')' : '') : 'Unavailable';
   const pool = t.pool;
   const k = t.kcp;
   return {
     'State': t.state,
     'Tunnel uptime': t.uptime || '—',
-    'Traffic in': bytes(t.inBytes || 0),
-    'Traffic out': bytes(t.outBytes || 0),
+    'Traffic in': traffic(t.inBytes),
+    'Traffic out': traffic(t.outBytes),
     'Preset': t.preset ? t.preset[0].toUpperCase() + t.preset.slice(1) : '—',
     'Transport': (t.carrier || t.transport || '').toUpperCase(),
 
-    'Peer': t.addr || '—',
-    'Control channel': isUp(t) ? 'Held' : 'Not held',
+    'Peer': t.peerIP || t.addr || '—',
+    'Control channel': peerConnected(t) ? 'Held' : t.state === 'running' ? 'Unverified' : 'Not held',
     'Snapshot taken': last ? ago(last.t) : '—',
     'Role': t.role === 'client' ? 'Client — dials out' : 'Server — waits to be dialled',
 
@@ -267,10 +269,9 @@ function topBlock(root, t) {
     colour: sp.colour,
     pts: (t.rates || []).map(p => ({ t: p.t, v: (i ? p.out : p.in) || 0 })),
   }));
-  const chart = areaChart(rows, null, 'mlive', false);
+  const chart = liveChart(rows);
   box.outerHTML = legend()
-    + (chart || nothing('Not enough samples yet',
-        'The chart appears once there are two readings.'))
+    + chart
     + `<div class="mrows"></div>`;
   /* The preview's key rows named a single series and a colour this does not
      use; the legend above each chart says what is actually drawn. */
@@ -279,15 +280,28 @@ function topBlock(root, t) {
 
 /* Redrawing only the lines, so a poll does not rebuild the block under the
    reader — the same rule the cards follow. */
+function liveChart(rows) {
+  return areaChart(rows, null, 'mlive', false)
+    || '<div data-waiting-chart>' + nothing('Waiting for traffic samples', 'Two readings are needed.') + '</div>';
+}
+
 function spark(root, t) {
-  const svg = root.querySelector('.mbody > .chartbox svg');
-  if (!svg) return;
+  const box = root.querySelector('.mbody > [data-waiting-chart], .mbody > .chartbox');
+  if (!box) return;
+  const svg = box.querySelector('svg');
   const rows = SERIES.map((sp, i) => ({
     colour: sp.colour,
     pts: (t.rates || []).map(p => ({ t: p.t, v: (i ? p.out : p.in) || 0 })),
   }));
   const fresh = areaChart(rows, null, 'mlive', false);
-  if (!fresh) return;
+  if (!fresh) {
+    if (svg) box.outerHTML = liveChart(rows);
+    return;
+  }
+  if (!svg) {
+    box.outerHTML = fresh;
+    return;
+  }
   const tmp = document.createElement('div');
   tmp.innerHTML = fresh;
   svg.innerHTML = tmp.querySelector('svg').innerHTML;

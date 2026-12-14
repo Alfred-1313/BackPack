@@ -4,6 +4,11 @@ All notable changes to Backpack are documented here.
 
 ## v2.0.42
 
+- Share external engine telemetry between CLI and dashboard. Prefer tunnel
+  counters, then service IP totals or open TCP sockets. Label TCP RTT and
+  public ICMP separately. Service totals cover both relay legs and reset
+  on restart. Open TCP readings exclude closed sockets.
+
 - Show routed and built-in tunnels together in terminal Status and Tunnel Metrics.
   Display measured latency, traffic totals and separate receive/transmit graphs.
 - Use the dedicated interface for external TUN traffic when engine counters are

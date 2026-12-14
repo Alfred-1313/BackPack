@@ -208,7 +208,8 @@ function statusBadge(t) {
 }
 
 function latencyReading(t) {
-  if (Number.isFinite(t.ping) && t.ping >= 0) return [String(t.ping), 'ms'];
+  if (Number.isFinite(t.ping) && t.ping >= 0) return [String(t.ping), t.latencySource === 'TCP' ? 'ms TCP' : t.latencySource === 'ICMP' ? 'ms ICMP' : 'ms'];
+  if (Number.isFinite(t.publicPing) && t.publicPing >= 0) return [String(t.publicPing), 'ms ICMP'];
   const text = {
     offline: 'No reply', listening: 'Awaiting peer', stopped: 'Unavailable', starting: 'Starting',
     checking: 'Checking…', 'checking-peer': 'Checking…',
@@ -464,8 +465,9 @@ function trafficCaption(t) {
 }
 
 function trafficBreakdown(t) {
+  if (!t.bytesTotal && !t.hasInterfaceTraffic && !t.trafficSource && !t.inBytes && !t.outBytes && !t.totalBytes) return 'No counters available';
   return `<span title="Download"><i>↓</i> ${esc(bytes(t.inBytes || 0))}</span>
-    <span title="Upload"><i>↑</i> ${esc(bytes(t.outBytes || 0))}</span>`;
+    <span title="Upload"><i>↑</i> ${esc(bytes(t.outBytes || 0))}</span>${t.trafficSource ? ' (' + esc(t.trafficSource) + ')' : ''}`;
 }
 
 function paintReading(el, t) {
@@ -551,7 +553,7 @@ export function dashboard(ctx) {
     let at = null;
     tuns.forEach((t, i) => {
       const sig = cardSig(t);
-      const reading = JSON.stringify([t.ping, t.uptime, t.totalBytes, t.inBytes, t.outBytes, t.quotaHit]);
+      const reading = JSON.stringify([t.ping, t.publicPing, t.latencySource, t.trafficSource, !!t.bytesTotal, t.uptime, t.totalBytes, t.inBytes, t.outBytes, t.quotaHit]);
       const key = t.routedID || t.name;
       let h = held.get(key);
       if (!h || h.sig !== sig) {

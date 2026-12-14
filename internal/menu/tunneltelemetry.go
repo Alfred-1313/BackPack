@@ -30,10 +30,12 @@ func liveTunnelTelemetry(title string, showMetrics bool) {
 			tui.PressEnter()
 			return
 		}
-		fmt.Printf("  Updated %s  ?  Ctrl+C to return\n\n", time.Now().Format("15:04:05"))
+		fmt.Printf("  Updated %s  \u00b7  Ctrl+C to return\n\n", time.Now().Format("15:04:05"))
 		for _, row := range rows {
 			peerPing := -1
-			if showMetrics && row.Ping < 0 {
+			if row.PublicPing != nil {
+				peerPing = *row.PublicPing
+			} else if showMetrics && row.Ping < 0 {
 				peerPing = webui.TerminalPeerPing(row)
 			}
 			fmt.Print(terminalTunnel(row, showMetrics, peerPing))
@@ -56,7 +58,7 @@ func terminalTunnel(row webui.TunnelInfo, showMetrics bool, peerPing int) string
 	if row.Direction != "" {
 		carrier = row.Direction + " / " + carrier
 	}
-	fmt.Fprintf(&out, "  %s  ?  %s / %s  ?  %s\n", row.Name, row.Role, carrier, row.State)
+	fmt.Fprintf(&out, "  %s  \u00b7  %s / %s  \u00b7  %s\n", row.Name, row.Role, carrier, row.State)
 	peer := row.PeerIP
 	if peer == "" {
 		peer = row.Addr
@@ -74,15 +76,16 @@ func terminalTunnel(row webui.TunnelInfo, showMetrics bool, peerPing int) string
 	}
 	switch {
 	case row.Ping >= 0:
-		fmt.Fprintf(&out, "    Latency     %d ms\n", row.Ping)
+		fmt.Fprintf(&out, "    Latency     %d ms%s\n", row.Ping, sourceLabel(row.LatencySource))
 	case showMetrics:
 		fmt.Fprintln(&out, "    Latency     No reading")
 	}
 	if row.Ping < 0 && peerPing >= 0 {
 		fmt.Fprintf(&out, "    Public peer %d ms (ICMP)\n", peerPing)
 	}
-	if row.HasInterfaceTraffic || row.BytesTotal != "" {
-		fmt.Fprintf(&out, "    Traffic     ? %s   ? %s\n", sysstat.HumanBytes(row.InBytes), sysstat.HumanBytes(row.OutBytes))
+	hasTraffic := row.HasInterfaceTraffic || row.BytesTotal != "" || row.TrafficSource != ""
+	if hasTraffic {
+		fmt.Fprintf(&out, "    Traffic     \u2193 %s   \u2191 %s%s\n", sysstat.HumanBytes(row.InBytes), sysstat.HumanBytes(row.OutBytes), sourceLabel(row.TrafficSource))
 	} else if showMetrics {
 		fmt.Fprintln(&out, "    Traffic     No counters available")
 	}
@@ -91,16 +94,16 @@ func terminalTunnel(row webui.TunnelInfo, showMetrics bool, peerPing int) string
 			fmt.Fprintf(&out, "    Uptime      %s\n", row.Uptime)
 		}
 		if len(row.Rates) == 0 {
-			if row.HasInterfaceTraffic || row.BytesTotal != "" {
+			if hasTraffic {
 				fmt.Fprintln(&out, "    Rate        Waiting for samples")
 			}
 		} else {
 			fmt.Fprintf(&out, "    Receive     %s\n    Transmit    %s\n", terminalRate(row.Rates, false), terminalRate(row.Rates, true))
 		}
 		if k := row.KCP; k != nil {
-			fmt.Fprintf(&out, "    KCP         %d packets in / %d out ? %.2f%% needed repair\n", k.PacketsIn, k.PacketsOut, k.LossPercent())
-			fmt.Fprintf(&out, "    Repair      %d resent ? %d lost ? %d duplicated\n", k.Retransmitted, k.Lost, k.Duplicated)
-			fmt.Fprintf(&out, "    FEC         %d rebuilt ? %d damaged groups\n", k.FECRecovered, k.FECErrors)
+			fmt.Fprintf(&out, "    KCP         %d packets in / %d out \u00b7 %.2f%% needed repair\n", k.PacketsIn, k.PacketsOut, k.LossPercent())
+			fmt.Fprintf(&out, "    Repair      %d resent \u00b7 %d lost \u00b7 %d duplicated\n", k.Retransmitted, k.Lost, k.Duplicated)
+			fmt.Fprintf(&out, "    FEC         %d rebuilt \u00b7 %d damaged groups\n", k.FECRecovered, k.FECErrors)
 		}
 	}
 	for _, detail := range []string{row.Unrunnable, row.StateDetail, row.ServiceDown} {
@@ -144,6 +147,13 @@ func terminalRoutedMenu(row webui.TunnelInfo) {
 	}
 }
 
+func sourceLabel(s string) string {
+	if s == "" {
+		return ""
+	}
+	return " (" + s + ")"
+}
+
 func terminalRate(points []webui.RatePoint, send bool) string {
 	const width = 24
 	if len(points) > width {
@@ -160,7 +170,7 @@ func terminalRate(points []webui.RatePoint, send bool) string {
 		peak = max(peak, value(p))
 	}
 	var graph strings.Builder
-	bars := []rune("????????")
+	bars := []rune("\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588")
 	for _, p := range points {
 		level := 0
 		if peak > 0 {
