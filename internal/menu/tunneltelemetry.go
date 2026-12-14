@@ -2,6 +2,7 @@ package menu
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"strings"
@@ -59,6 +60,8 @@ func terminalTunnel(row webui.TunnelInfo, showMetrics bool, peerPing int) string
 	peer := row.PeerIP
 	if peer == "" {
 		peer = row.Addr
+	} else if row.TunnelPort != "" {
+		peer = net.JoinHostPort(peer, row.TunnelPort)
 	}
 	if peer != "" {
 		fmt.Fprintf(&out, "    Endpoint    %s\n", peer)
@@ -66,7 +69,7 @@ func terminalTunnel(row webui.TunnelInfo, showMetrics bool, peerPing int) string
 	if row.Interface != "" {
 		fmt.Fprintf(&out, "    Interface   %s\n", row.Interface)
 	}
-	if row.Ports != "" && showMetrics {
+	if row.Ports != "" {
 		fmt.Fprintf(&out, "    Ports       %s\n", row.Ports)
 	}
 	switch {
