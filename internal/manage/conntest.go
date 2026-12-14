@@ -83,7 +83,7 @@ const connTestKind = "test"
 // ConnTestOptions.SpoofSrc); pck, on either side, and the reverse xdi
 // (xDiRvs) need root on both servers.
 var (
-	connTestReverse = []string{"tcp", "tcpmux", "stealth", "pck", "ws", "wss", "wsmux", "wssmux", "kcp", "quic", "udp", "udp-padder", "xdi", "naive", "anytls", "xhttp", "reality"}
+	connTestReverse = []string{"tcp", "tcpmux", "stealth", "pck", "ws", "wss", "wsmux", "wssmux", "kcp", "quic", "udp", "udp-padder", "xdi", "naive", "anytls", "xhttp", "reality", "sudoku", "ledger", "tide", "chameleon"}
 	// GRE follows the address family of the path. Spoof joins these as above.
 	connTestDirect = []string{
 		l3.CarrierPck, l3.CarrierXdi, ctXdiFEC, "sni", l3.CarrierGRE,
@@ -641,6 +641,9 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			BindAddr: net.JoinHostPort(ctBindHost(host), strconv.Itoa(port)),
 			Ports:    []string{fmt.Sprintf("127.0.0.1:%d=127.0.0.1:%d", c.entry, target)},
 			Token:    ctCaseToken(s.link.Tok, "reverse", tr),
+		}
+		if _, _, ok := experimentalBase(tr); ok {
+			_ = switchTransport(&spec, tr) // its engine transport and encryption
 		}
 		ApplyPreset(&spec, preset)
 		raw := pendingReverseLink(spec, host, linkExtras{})

@@ -13,6 +13,7 @@ const sources = new Map([
 
 const builtIn = new Set([
   'tcp', 'tcpmux', 'stealth', 'pck', 'udp', 'kcp', 'quic', 'ws', 'wss', 'wsmux', 'wssmux',
+  'sudoku', 'ledger', 'tide', 'chameleon',
   'xdi', 'xdi+fec', 'spoof', 'sni', 'gre', 'ip6gre',
 ]);
 
@@ -30,6 +31,10 @@ const cardNames = new Map([
   ['udp-padder', 'UDP Padder'],
   ['xdi', 'xDiRvs'],
   ['l3/xdi', 'xDi'],
+  ['sudoku', 'Sudoku'],
+  ['ledger', 'Ledger'],
+  ['tide', 'Tide'],
+  ['chameleon', 'Chameleon'],
   ['tcpmux', 'TCP Mux'],
   ['wsmux', 'WS Mux'],
   ['wssmux', 'WSS Mux'],

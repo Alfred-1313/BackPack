@@ -142,6 +142,8 @@ type FineTune struct {
 	Encryption string `json:"encryption"`
 	Splash     bool   `json:"splash"`
 	ShadowSNI  string `json:"shadowSni"`
+	// Covers is Chameleon's list, comma separated (config: chameleon).
+	Covers string `json:"covers"`
 
 	// sent is the set of keys a form actually posted, when it came from JSON.
 	// See UnmarshalJSON. Nil means built in code, where every field counts.
@@ -275,6 +277,7 @@ func tuneOf(s TunnelSpec) FineTune {
 		Encryption:      s.Encryption.EncryptionMode(),
 		Splash:          s.Encryption.Splash,
 		ShadowSNI:       s.Encryption.ShadowSNI,
+		Covers:          strings.Join(s.Encryption.Chameleon, ", "),
 	}
 }
 
@@ -320,6 +323,9 @@ func (f FineTune) apply(s *TunnelSpec) {
 		s.SetEncryption(f.Encryption)
 	} else if f.has("splash") {
 		s.SetEncryption(s.Encryption.EncryptionMode())
+	}
+	if f.has("covers") {
+		s.Encryption.Chameleon = splitCovers(f.Covers)
 	}
 	// Heartbeat is the one number whose zero is meaningful — it disables the
 	// heartbeat, which the CLI offers in as many words.
@@ -599,6 +605,10 @@ func specFromNew(n NewTunnel) (TunnelSpec, error) {
 	}
 
 	s.Transport = strings.ToLower(strings.TrimSpace(n.Transport))
+	_, experimentalEnc, experimental := experimentalBase(s.Transport)
+	if experimental {
+		_ = switchTransport(&s, s.Transport) // its engine transport and encryption
+	}
 	// The HTTPS transports are plain TCP inside a helper; managedFromPanel
 	// turns the plain tunnel built below into one, once it is complete.
 	managed := managedTransport(s.Transport)
@@ -691,6 +701,9 @@ func specFromNew(n NewTunnel) (TunnelSpec, error) {
 	ApplyPreset(&s, n.Preset)
 	if n.Tune != nil {
 		n.Tune.changedFrom(tuneOf(s)).apply(&s)
+	}
+	if experimental {
+		s.SetEncryption(experimentalEnc) // the transport is its encryption
 	}
 
 	// A WSS server terminates TLS and cannot start without a certificate. The
@@ -806,7 +819,7 @@ func EditTunnelSettings(name string, e TunnelEdit) error {
 func (e TunnelEdit) editTransport(s *TunnelSpec) (bool, error) {
 	t := strings.ToLower(strings.TrimSpace(e.Transport))
 	current := selectedTransport(*s)
-	if t == "" || t == current || (current != "gost" && t == s.Transport) {
+	if t == "" || t == current {
 		return false, nil
 	}
 	if t == "gost" || current == "gost" {
@@ -1073,10 +1086,14 @@ func TunnelSettingsOf(name string) (TunnelSettings, error) {
 	if err != nil {
 		return TunnelSettings{}, err
 	}
+	transport := s.Transport
+	if name := experimentalOf(s.Transport, s.Encryption.EncryptionMode()); name != "" {
+		transport = name // the form selects the transport the menus name
+	}
 	out := TunnelSettings{
 		Name:          s.Name,
 		Role:          s.Role,
-		Transport:     s.Transport,
+		Transport:     transport,
 		Preset:        s.Preset,
 		PresetName:    presetLabel(s.Preset),
 		Tune:          tuneOf(s),

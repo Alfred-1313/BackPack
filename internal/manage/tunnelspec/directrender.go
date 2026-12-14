@@ -554,6 +554,17 @@ func TunnelCarrier(t Tunnel) string {
 	if t.Transport == "matrix" {
 		return "Tinc"
 	}
+	switch {
+	case t.Transport != "tcpmux":
+	case t.Encryption == config.EncSudoku:
+		return "sudoku" // the Experimental transports, over tcpmux
+	case t.Encryption == config.EncLedger:
+		return "ledger"
+	case t.Encryption == config.EncTide:
+		return "tide"
+	case t.Encryption == config.EncChameleon:
+		return "chameleon"
+	}
 	if _, rest, found := strings.Cut(t.Transport, "/"); found {
 		return rest
 	}

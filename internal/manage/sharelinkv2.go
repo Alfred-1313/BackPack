@@ -55,7 +55,7 @@ var shareFieldIDs = []string{
 	"pgf", "pgc", "pgh", "pgw", "pgs", "pgt", "pgi",
 	"wwp", "www",
 	"dfr", "pqo", "u2r", "portEnd", "ezs", "spp", "spk", "srs",
-	"pv", "uo", "enc", "spl", "ssn",
+	"pv", "uo", "enc", "spl", "ssn", "cv",
 }
 
 // shareWords are the values a link repeats, each written as its index. Never

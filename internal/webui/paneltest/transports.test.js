@@ -7,6 +7,10 @@ test('all tunnel cards use direction, transport/core, and performance in that or
     [{ direction: 'direct', transport: 'omni-gre', carrier: 'GRE (IPv4)', preset: 'Aggressive' }, 'Direct', 'GRE (IPv4)', 'OmniTunnel', 'Aggressive'],
     [{ direction: 'reverse', transport: 'tcp', preset: 'Turbo' }, 'Reverse', 'TCP', 'BackPack', 'Turbo'],
     [{ direction: 'reverse', transport: 'xdi', preset: 'Turbo' }, 'Reverse', 'xDiRvs', 'BackPack', 'Turbo'],
+    [{ direction: 'reverse', transport: 'sudoku', preset: 'Turbo' }, 'Reverse', 'Sudoku', 'BackPack', 'Turbo'],
+    [{ direction: 'reverse', transport: 'ledger', preset: 'Turbo' }, 'Reverse', 'Ledger', 'BackPack', 'Turbo'],
+    [{ direction: 'reverse', transport: 'tide', preset: 'Turbo' }, 'Reverse', 'Tide', 'BackPack', 'Turbo'],
+    [{ direction: 'reverse', transport: 'chameleon', preset: 'Turbo' }, 'Reverse', 'Chameleon', 'BackPack', 'Turbo'],
     [{ direction: 'direct', transport: 'l3/xdi', preset: 'Turbo' }, 'Direct', 'xDi', 'BackPack', 'Turbo'],
     [{ direction: 'direct', transport: 'gost-direct-v2', preset: 'Balance' }, 'Direct', 'GOST 2', 'GOST', 'Balance'],
     [{ direction: 'direct', transport: 'gost-direct' }, 'Direct', 'GOST 3', 'GOST', 'No preset'],
@@ -21,6 +25,7 @@ test('all tunnel cards use direction, transport/core, and performance in that or
 
 test('built-in reverse and direct transports display BackPack', () => {
   for (const id of ['tcp', 'tcpmux', 'stealth', 'pck', 'udp', 'quic', 'kcp', 'ws', 'wss', 'wsmux', 'wssmux',
+    'sudoku', 'ledger', 'tide', 'chameleon',
     'xdi', 'xdi+fec', 'spoof', 'sni', 'gre', 'ip6gre', 'l3/gre', 'native/tun-tcp']) {
     assert.equal(transportDisplay(id).source, 'BackPack', id);
   }

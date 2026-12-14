@@ -166,6 +166,9 @@ type ShareLink struct {
 	Enc       string `json:"enc,omitempty"`
 	Splash    bool   `json:"spl,omitempty"`
 	ShadowSNI string `json:"ssn,omitempty"`
+	// Covers is Chameleon's list (config.EncryptionConfig.Chameleon), comma
+	// separated: which covers, and the ports of those on one of their own.
+	Covers string `json:"cv,omitempty"`
 
 	// Hosts are the producing side's other addresses — a second IP, a domain,
 	// a CDN edge — each a host alone (the tunnel port is Port) or host:port.
@@ -428,6 +431,7 @@ type PeerForm struct {
 	Encryption string `json:"encryption,omitempty"`
 	Splash     bool   `json:"splash,omitempty"`
 	ShadowSNI  string `json:"shadowSni,omitempty"`
+	Covers     string `json:"covers,omitempty"`
 
 	// Paired names the form fields that came from the link. Changing one of
 	// them breaks the tunnel unless the other end is changed to match, which is
@@ -514,7 +518,10 @@ func MirrorForPeer(l ShareLink) PeerForm {
 		if l.MuxVer > 0 {
 			paired = append(paired, "muxVersion")
 		}
-		f.Encryption, f.Splash, f.ShadowSNI = l.Enc, l.Splash, l.ShadowSNI
+		f.Encryption, f.Splash, f.ShadowSNI, f.Covers = l.Enc, l.Splash, l.ShadowSNI, l.Covers
+		if l.Covers != "" {
+			paired = append(paired, "covers")
+		}
 		if l.Enc != "" {
 			paired = append(paired, "encryption")
 		}
@@ -879,6 +886,9 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 		l.Kind, l.From = "reverse", "iran" // the reverse server is the Iran side
 		l.Tok = cfg.Server.Token
 		l.Tr = string(cfg.Server.Transport)
+		if name := experimentalOf(l.Tr, cfg.Server.EncryptionMode()); name != "" {
+			l.Tr = name // named as the menus name it; the kharej builds it the same way
+		}
 		l.Port = addrPort(cfg.Server.BindAddr)
 		l.Preset = cfg.Server.Preset
 		l.Ports = strings.Join(cfg.Server.Ports, ", ")
@@ -1135,9 +1145,23 @@ func (l *ShareLink) setEncryption(e config.EncryptionConfig) {
 	if e.EncryptionMode() == config.EncShadow {
 		l.ShadowSNI = e.ShadowSNI
 	}
+	if e.EncryptionMode() == config.EncChameleon {
+		l.Covers = strings.Join(e.Chameleon, ",")
+	}
 }
 
 // encryptionOf is the link's encryption as a config value.
 func (l ShareLink) encryptionOf() config.EncryptionConfig {
-	return config.EncryptionConfig{Encryption: l.Enc, Splash: l.Splash, ShadowSNI: l.ShadowSNI}
+	return config.EncryptionConfig{Encryption: l.Enc, Splash: l.Splash, ShadowSNI: l.ShadowSNI, Chameleon: splitCovers(l.Covers)}
+}
+
+// splitCovers is a comma-separated Chameleon list as the config has it.
+func splitCovers(list string) []string {
+	var out []string
+	for _, c := range strings.Split(list, ",") {
+		if c = strings.TrimSpace(c); c != "" {
+			out = append(out, c)
+		}
+	}
+	return out
 }

@@ -2,6 +2,24 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.52
+
+- Port upstream `AminMGMT/BackPack`'s **Experimental transport family** as
+  built-in **`BackPack`** transports (zero external cores required):
+  - **`Sudoku`** (`tcpmux` + `encryption = "sudoku"`): printable ASCII/text
+    encoding for paths that flag high-entropy encrypted traffic.
+  - **`Ledger`** (`tcpmux` + `encryption = "ledger"`): NDJSON log-shipper HTTP
+    POST cover with Stealth inside log lines and ingest-API responses for
+    unauthenticated probes.
+  - **`Tide`** (`tcpmux` + `encryption = "tide"`): split-direction Ledger with
+    separate uplink and downlink pooled connections.
+  - **`Chameleon`** (`tcpmux` + `encryption = "chameleon"`): rotates across
+    Sudoku, low-entropy Sudoku, Ledger, and Stealth+ per connection (single
+    port or per-cover ports via `tune.covers`) with connection rotation.
+- Full support across CLI, Web Panel Add/Edit, Share Links (`cv` field),
+  Connection Test, Performance/Optional tuning, PROXY protocol, and **MTProxy
+  (`Fake TLS` + `WEB`)**, with all 4 transports labeled `BackPack`.
+
 ## v2.0.51
 
 - Port upstream `AminMGMT/BackPack`'s new **`internal/plain` stream engine**
