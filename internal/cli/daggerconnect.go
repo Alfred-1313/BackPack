@@ -22,7 +22,7 @@ func runDaggerConnect(args []string) Result {
 		}
 		source := "Supplied core"
 		if managed {
-			source = "Installed from Alfred-1313/DaggerConnect"
+			source = "Installed from " + daggerconnect.Repository
 		}
 		return ok(fmt.Sprintf("%s Â· %s\n", version, source))
 	}
@@ -36,7 +36,7 @@ func runDaggerConnect(args []string) Result {
 	switch {
 	case len(args) == 1 && args[0] == "install":
 		if _, managed := daggerconnect.InstalledFreeVersion(); managed {
-			return ok("DaggerConnect is already installed from Alfred-1313/DaggerConnect.\n")
+			return ok("DaggerConnect is already installed from " + daggerconnect.Repository + ".\n")
 		}
 		release, err := daggerconnect.CheckUpdate(ctx)
 		if err != nil {
@@ -51,5 +51,5 @@ func runDaggerConnect(args []string) Result {
 	if err := daggerconnect.InstallUpdate(ctx, version); err != nil {
 		return fail(CodeFailed, "%v\n", err)
 	}
-	return ok(fmt.Sprintf("DaggerConnect %s installed from Alfred-1313/DaggerConnect.\nTunnels use this release the next time they start.\n", version))
+	return ok(fmt.Sprintf("DaggerConnect %s installed from %s.\nTunnels use this release the next time they start.\n", version, daggerconnect.Repository))
 }

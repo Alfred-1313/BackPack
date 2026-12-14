@@ -74,19 +74,17 @@ func EngineChecks(parent context.Context) []EngineCheck {
 		water.Detail += ". Protocol 17 helper not installed."
 	}
 	checks = append(checks, water)
-	dagger := EngineCheck{Group: group, Name: "DaggerConnect", Level: "ok",
-		Version: daggerconnect.CoreVersion,
-		Detail:  "Configured core version. Official launcher " + daggerconnect.LauncherVersion + " verified."}
+	dagger := EngineCheck{Group: group, Name: "DaggerConnect", Level: "fail", Detail: "DaggerConnect core not installed", GitHubRepository: daggerconnect.Repository}
 	if version, managed := daggerconnect.InstalledFreeVersion(); version != "" {
-		dagger.Version, dagger.Detail = version, "Verified supplied Free core Â· 30 Mbit/s"
+		dagger.Level, dagger.Version, dagger.Detail = "ok", version, "Verified supplied Free core · 30 Mbit/s"
 		if managed {
-			dagger.Detail = "Verified Free core from Alfred-1313/DaggerConnect"
+			dagger.Detail = "Verified core from " + daggerconnect.Repository
 		}
-	} else if err := daggerconnect.LauncherStatus(); err != nil {
-		dagger.Level, dagger.Version, dagger.Detail = "fail", "", "Official launcher missing or unusable"
-		if !os.IsNotExist(err) {
-			dagger.Detail += ". " + err.Error()
-		}
+	} else if err := daggerconnect.LauncherStatus(); err == nil {
+		dagger.Level, dagger.Version, dagger.Detail = "ok", daggerconnect.CoreVersion,
+			"Configured core version. Launcher "+daggerconnect.LauncherVersion+" from "+daggerconnect.Repository+" verified."
+	} else if !os.IsNotExist(err) {
+		dagger.Detail += ". " + err.Error()
 	}
 	checks = append(checks, dagger)
 	pengu := EngineCheck{Group: group, Name: pengutunnel.Label, Level: "fail", Detail: "Verified PenguTunnel core missing"}
@@ -142,7 +140,7 @@ func EngineChecks(parent context.Context) []EngineCheck {
 		gretap.Detail = err.Error()
 	}
 	checks = append(checks, wt, raw, ez, vortex, gretap)
-	padding := EngineCheck{Group: group, Name: udppadder.Label, Level: "fail", Detail: "Verified UDP Padder binaries missing"}
+	padding := EngineCheck{Group: group, Name: udppadder.Label, Level: "fail", Detail: "Verified UDP Padder binaries missing", GitHubRepository: udppadder.Repository}
 	if version, source, err := udppadder.InstalledVersion(); err == nil {
 		padding.Level, padding.Version, padding.Detail = "ok", version, source
 	} else if !errors.Is(err, os.ErrNotExist) {

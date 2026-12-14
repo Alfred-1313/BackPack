@@ -18,7 +18,9 @@ for Kharej.
 
 Running Free tunnels switch to the selected core the next time they start.
 BackPack retains each signed release in its own directory. The licensed
-DaggerConnect launcher has its own installation and configuration path.
+DaggerConnect launcher (`launcher-v1.4.1`) is also mirrored and verified from
+[Alfred-1313/DaggerConnect](https://github.com/Alfred-1313/DaggerConnect/releases/tag/launcher-v1.4.1)
+with its own installation and configuration path.
 
 A signed release can be selected directly with
 `sudo backpack daggerconnect update v4.3.1-free`. Verify the tag shown in the

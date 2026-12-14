@@ -24,8 +24,9 @@ import (
 )
 
 const (
+	Repository  = "Alfred-1313/DaggerConnect"
 	freeRoot    = "/usr/local/lib/backpack/helpers/daggerconnect"
-	releasePath = "/Alfred-1313/DaggerConnect/releases"
+	releasePath = "/" + Repository + "/releases"
 	releaseURL  = "https://github.com" + releasePath
 	freeAsset   = "DaggerConnect-free-linux-amd64"
 )
@@ -81,7 +82,7 @@ func CheckUpdate(ctx context.Context) (UpdateCheck, error) {
 	u := res.Request.URL
 	tag, ok := strings.CutPrefix(u.Path, releasePath+"/tag/")
 	if res.StatusCode != http.StatusOK || u.Scheme != "https" || u.Host != "github.com" || !ok || !freeTag.MatchString(tag) {
-		return UpdateCheck{}, errors.New("could not find a stable DaggerConnect release in Alfred-1313/DaggerConnect")
+		return UpdateCheck{}, errors.New("could not find a stable DaggerConnect release in " + Repository)
 	}
 	version, managed := InstalledFreeVersion()
 	return UpdateCheck{version, tag, freeAsset, !managed}, nil
