@@ -373,8 +373,26 @@ type ServerConfig struct {
 	// NGINX — in front of the tunnel, which holds a different TLS session from
 	// the client so a bound proof can never match. It is off by default because
 	// it hands the token to whoever terminates the TLS; turn it on only when a
-	// trusted proxy is doing so, and set it on both ends.
+	// trusted proxy is doing so, and set it on both ends. Only v2.0.0's wss
+	// engine (which an updated server runs for a v2.0.0 peer) binds the proof;
+	// the plain engine sends a bearer header, which such a proxy passes on, so
+	// it needs nothing here.
 	SimpleAuth bool `toml:"simple_auth"`
+	// PeerAuth is "required" to refuse a peer on the handshake before v2.0.0
+	// on the plain transports (tcp, tcpmux, ws, wsmux, udp). That handshake
+	// sends the token as it is and lets anything on the path pose as the other
+	// end. Empty still accepts such a peer, so a tunnel keeps working while
+	// its two servers are upgraded one after the other, until the other end
+	// has once proved itself the new way; from then on the old handshake is
+	// refused anyway (remembered beside this file). Setup Links from v2.0.0
+	// write "required". Since tcp, tcpmux, ws and wsmux moved to the plain
+	// engine it acts on udp, and on v2.0.0's engine where an updated server
+	// runs it for a v2.0.0 peer; the plain engine's own handshake does not
+	// read it.
+	PeerAuth string `toml:"peer_auth"`
+	// PeerPinPath is where the engine remembers that the other end has proved
+	// itself; set from the config file's path at start, never from the file.
+	PeerPinPath string `toml:"-"`
 	// Heartbeat is how often, in seconds, the server sends a liveness byte down
 	// the control channel. It is how a client notices a server that has gone
 	// away without closing the socket. The control channel beats at least every
@@ -392,6 +410,11 @@ type ServerConfig struct {
 	// well. The pointer distinguishes "not set" (off) from an explicit
 	// accept_udp = true, so a config with no line does not forward UDP.
 	AcceptUDP *bool `toml:"accept_udp"`
+	// PortProtocol is what the forwarded ports carry: "tcp", "udp" or "both".
+	// Empty falls back to accept_udp (true = both, otherwise tcp), which is
+	// how every file written before this key reads. See ForwardsUDP and
+	// ForwardsTCP.
+	PortProtocol string `toml:"port_protocol"`
 	// SkipOptz stops the engine applying its own socket and sysctl tuning at
 	// start. For a machine whose tuning is managed elsewhere.
 	SkipOptz bool `toml:"skip_optz"`
@@ -439,6 +462,9 @@ type ServerConfig struct {
 	// Embedded so the pck_* keys sit at the top level too. Only used when
 	// transport = "pck".
 	PckConfig
+	// Embedded so encryption, splash and shadow_sni sit at the top level too.
+	// Used by the stream transports only.
+	EncryptionConfig
 }
 
 // ForwardsUDP reports whether the forwarded ports should carry UDP as well as
@@ -456,7 +482,34 @@ type ServerConfig struct {
 // an Xray inbound — turn it on, and a plain web or proxy tunnel is not made to
 // carry traffic nobody asked it to.
 func (s ServerConfig) ForwardsUDP() bool {
+	switch s.PortProtocol {
+	case PortsUDP, PortsBoth:
+		return true
+	case PortsTCP:
+		return false
+	}
 	return s.AcceptUDP != nil && *s.AcceptUDP
+}
+
+// ForwardsTCP reports whether the forwarded ports listen for TCP: always,
+// unless the tunnel was set up to carry UDP only.
+func (s ServerConfig) ForwardsTCP() bool { return s.PortProtocol != PortsUDP }
+
+// What a tunnel's forwarded ports carry (port_protocol).
+const (
+	PortsTCP  = "tcp"
+	PortsUDP  = "udp"
+	PortsBoth = "both"
+)
+
+// ValidPortProtocol reports whether v is a port_protocol value; empty is
+// valid and means "decided by accept_udp".
+func ValidPortProtocol(v string) bool {
+	switch v {
+	case "", PortsTCP, PortsUDP, PortsBoth:
+		return true
+	}
+	return false
 }
 
 // ClientConfig represents the configuration for the client.
@@ -556,8 +609,26 @@ type ClientConfig struct {
 	// NGINX — in front of the tunnel, which holds a different TLS session from
 	// the client so a bound proof can never match. It is off by default because
 	// it hands the token to whoever terminates the TLS; turn it on only when a
-	// trusted proxy is doing so, and set it on both ends.
+	// trusted proxy is doing so, and set it on both ends. Only v2.0.0's wss
+	// engine (which an updated server runs for a v2.0.0 peer) binds the proof;
+	// the plain engine sends a bearer header, which such a proxy passes on, so
+	// it needs nothing here.
 	SimpleAuth bool `toml:"simple_auth"`
+	// PeerAuth is "required" to refuse a peer on the handshake before v2.0.0
+	// on the plain transports (tcp, tcpmux, ws, wsmux, udp). That handshake
+	// sends the token as it is and lets anything on the path pose as the other
+	// end. Empty still accepts such a peer, so a tunnel keeps working while
+	// its two servers are upgraded one after the other, until the other end
+	// has once proved itself the new way; from then on the old handshake is
+	// refused anyway (remembered beside this file). Setup Links from v2.0.0
+	// write "required". Since tcp, tcpmux, ws and wsmux moved to the plain
+	// engine it acts on udp, and on v2.0.0's engine where an updated server
+	// runs it for a v2.0.0 peer; the plain engine's own handshake does not
+	// read it.
+	PeerAuth string `toml:"peer_auth"`
+	// PeerPinPath is where the engine remembers that the other end has proved
+	// itself; set from the config file's path at start, never from the file.
+	PeerPinPath string `toml:"-"`
 	// SkipOptz stops the engine applying its own socket and sysctl tuning at
 	// start, for a machine whose tuning is managed elsewhere.
 	SkipOptz bool `toml:"skip_optz"`
@@ -629,6 +700,9 @@ type ClientConfig struct {
 	// Embedded so the pck_* keys sit at the top level too. Only used when
 	// transport = "pck".
 	PckConfig
+	// Embedded so encryption, splash and shadow_sni sit at the top level too.
+	// Used by the stream transports only.
+	EncryptionConfig
 }
 
 // Config represents the complete configuration, including both server and client settings.

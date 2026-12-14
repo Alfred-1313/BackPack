@@ -70,6 +70,10 @@ func (s *server) handleTunnelOptions(w http.ResponseWriter, r *http.Request) {
 			"xdi": manage.DirectSetupFamilies("xdi"), "sni": manage.DirectSetupFamilies("sni"),
 			"easytier": manage.DirectSetupFamilies("easytier"),
 		},
+		// The stream transports' encryption: every mode, and which
+		// transport carries which.
+		"encryptionChoices": manage.EncryptionChoices(),
+		"encryption":        manage.EncryptionByTransport(),
 	})
 }
 

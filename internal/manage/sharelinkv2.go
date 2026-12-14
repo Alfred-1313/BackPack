@@ -55,6 +55,7 @@ var shareFieldIDs = []string{
 	"pgf", "pgc", "pgh", "pgw", "pgs", "pgt", "pgi",
 	"wwp", "www",
 	"dfr", "pqo", "u2r", "portEnd", "ezs", "spp", "spk", "srs",
+	"pv", "uo", "enc", "spl", "ssn",
 }
 
 // shareWords are the values a link repeats, each written as its index. Never
@@ -69,6 +70,7 @@ var shareWords = []string{
 	"backhaul-xtcpmux", "backhaul-xwsmux", "backhaul-tun-tcp", "backhaul-tun-ipx",
 	"pengu-tcpfwd", "pengu-tls", "pengu-num1", "pengu-num2", "pengu-num3", "pengu-icmp", "pengu-ipip", "pengu-ospf", "pengu-gre", "pengu-ah", "pengu-esp",
 	"pengu-xhttp", "pengu-xhttps", "udp-padder", "waterwall-packet",
+	"stealth+", "shadow", "scrap",
 }
 
 // How a string value is written.

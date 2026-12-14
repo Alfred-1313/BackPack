@@ -240,6 +240,9 @@ func validateConfig(cfg *config.Config) error {
 		checkPck,
 		checkGRE,
 		checkFallbackChain,
+		checkPeerAuth,
+		checkPortProtocol,
+		checkEncryption,
 		// Last: the specific checks above explain a refusal better than the
 		// engine's own validation of the same field would.
 		checkEngine,
@@ -247,6 +250,50 @@ func validateConfig(cfg *config.Config) error {
 		if err := check(cfg); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkEncryption refuses an encryption the transport does not carry, rather
+// than starting a tunnel that silently runs without it.
+func checkEncryption(cfg *config.Config) error {
+	for _, side := range []struct {
+		name    string
+		tr      config.TransportType
+		enc     config.EncryptionConfig
+		managed bool
+	}{
+		{"server", cfg.Server.Transport, cfg.Server.EncryptionConfig, cfg.Server.Naive.Enabled() || cfg.Server.Xray.Enabled()},
+		{"client", cfg.Client.Transport, cfg.Client.EncryptionConfig, cfg.Client.Naive.Enabled() || cfg.Client.Xray.Enabled()},
+	} {
+		mode := side.enc.EncryptionMode()
+		if !config.ValidEncryption(side.enc.Encryption) {
+			return fmt.Errorf("[%s] encryption = %q: use one of %q", side.name, side.enc.Encryption,
+				[]string{config.EncNone, config.EncStealth, config.EncStealthPlus, config.EncShadow, config.EncScrap})
+		}
+		if mode != config.EncNone && side.managed {
+			return fmt.Errorf("[%s] encryption = %q: a tunnel under a managed HTTPS helper is already encrypted by it — leave encryption out", side.name, mode)
+		}
+		if !config.EncryptionAllowed(side.tr, mode) {
+			if modes := config.EncryptionModes(side.tr); modes != nil {
+				return fmt.Errorf("[%s] encryption = %q: the %s transport carries %q", side.name, mode, side.tr, modes)
+			}
+			return fmt.Errorf("[%s] encryption = %q: only tcp, tcpmux, ws, wss, wsmux and wssmux take an encryption", side.name, mode)
+		}
+		if side.enc.Splash && !config.SplashAllowed(side.tr, mode) {
+			return fmt.Errorf("[%s] splash = true: padding in the clear hides nothing — use wss/wssmux or set an encryption", side.name)
+		}
+	}
+	return nil
+}
+
+// checkPortProtocol refuses a port_protocol that is not one. Every reverse
+// transport forwards all three: the plain engine's mux and websocket ones carry
+// UDP too since it was added to them.
+func checkPortProtocol(cfg *config.Config) error {
+	s := cfg.Server
+	if !config.ValidPortProtocol(s.PortProtocol) {
+		return fmt.Errorf("port_protocol = %q: use \"tcp\", \"udp\" or \"both\"", s.PortProtocol)
 	}
 	return nil
 }
@@ -273,6 +320,17 @@ func checkXray(cfg *config.Config) error {
 	}
 	if err := naive.ValidateXray(cfg); err != nil {
 		return fmt.Errorf("Xray configuration: %w", err)
+	}
+	return nil
+}
+
+// checkPeerAuth refuses a peer_auth this engine does not know. A typo would
+// otherwise read as "accept the old handshake" — the weaker of the two.
+func checkPeerAuth(cfg *config.Config) error {
+	for _, side := range []struct{ name, v string }{{"server", cfg.Server.PeerAuth}, {"client", cfg.Client.PeerAuth}} {
+		if side.v != "" && side.v != network.PeerAuthRequired {
+			return fmt.Errorf("[%s] peer_auth = %q: the only value is %q (or leave it out)", side.name, side.v, network.PeerAuthRequired)
+		}
 	}
 	return nil
 }
@@ -650,7 +708,7 @@ func transportIgnoresOutbound(t config.TransportType) bool {
 // the server, and the answer is 2 whenever both ends are new enough to be
 // asked — so the setting will be applied unless the peer is too old, which is
 // reported on the control channel instead.
-const unusedStreamBufferWarning = "mux_streambuffer has no effect while mux_version is pinned to 1: smux only applies a per-stream window on version 2. Remove mux_version to let the two ends agree on it, or set it to 2 on both."
+const unusedStreamBufferWarning = "mux_streambuffer has no effect while mux_version is pinned to 1: smux only applies a per-stream window on version 2. Set mux_version = 2 on both servers to use it."
 
 func warnUnusedStreamBuffer(cfg *config.Config) {
 	if cfg.Server.MaxStreamBuffer > 0 && cfg.Server.MuxVersion == 1 && cfg.Server.BindAddr != "" {

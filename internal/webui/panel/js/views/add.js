@@ -604,9 +604,30 @@ export function addView(ctx, replaceName = '') {
         const iran = chosen.side === 'server';
         const row = sel => root.querySelector(sel)?.closest('.f3, .tg3');
         const set = (sel, yes) => { const r = row(sel); if (r) r.hidden = !yes; };
+        const setup = reverseSetup();
         const proxyOK = ['tcp', 'tcpmux', 'kcp', 'wsmux', 'wssmux', 'stealth', 'quic', 'pck', 'xdi'].includes(t);
-        set('[data-name="proxyProtocol"]', iran && proxyOK);
-        set('#ft-zeroCopy', t === 'tcp');
+        set('[data-name="proxyProtocol"]', iran && !setup && proxyOK);
+        // udp and udp-padder forward UDP ports by nature; the managed helpers carry TCP only.
+        set('#ft-portProtocol', iran && !setup && t !== 'udp' && t !== 'udp-padder' && !isManaged(t));
+        set('#ft-zeroCopy', !setup && t === 'tcp');
+        // Encryption: offered where the transport carries more than none, with
+        // only the modes it carries; a mode it does not falls back to none.
+        const modes = (opts.encryption || {})[t] || [];
+        set('#ft-encryption', !setup && modes.length > 1 && !isManaged(t));
+        // Splash needs encrypted traffic: wss, wssmux, or an encryption
+        // (config.SplashAllowed); the switch shows where it can be on.
+        const encOn = (root.querySelector('input[name="tune.encryption"]')?.value || 'none') !== 'none';
+        set('#ft-splash', !setup && !isManaged(t) && (['wss', 'wssmux'].includes(t) || (modes.length > 1 && encOn)));
+        const enc = root.querySelector('#ft-encryption');
+        if (enc) {
+          enc.querySelectorAll('.sel4opt').forEach(b => { b.hidden = !modes.includes(b.dataset.value); });
+          const inp = enc.nextElementSibling;
+          if (inp && inp.name === 'tune.encryption' && !modes.includes(inp.value)) {
+            inp.value = 'none';
+            inp.dataset.drawn = '1';
+            if (enc.childNodes[0]) enc.childNodes[0].textContent = 'None';
+          }
+        }
         set('#ft-mss', !isDatagram(t));
         // The pool is the dialling side's; Iran never opens one.
         set('#ft-connectionPool', !iran);
@@ -723,6 +744,12 @@ export function addView(ctx, replaceName = '') {
         switch (id) {
           case 'ft-logLevel':
             return ['debug', 'info', 'warn', 'error'].map(v => ({ value: v, label: v }));
+          case 'ft-encryption':
+            return (opts.encryptionChoices || []).map(c => ({ value: c.value, label: c.label }));
+          case 'ft-portProtocol':
+          case 'dt-portProtocol':
+            return [{ value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' },
+              { value: 'both', label: 'TCP + UDP' }];
           case 'sp-profile':
             return (opts.spoofProfiles || []).map(v => ({ value: v, label: v }));
           case 'sp-uplink':
@@ -795,12 +822,15 @@ export function addView(ctx, replaceName = '') {
           const menu = el('div', { class: 'sel4menu', hidden: true });
           choices.forEach(c => {
             const opt = el('button', { type: 'button', class: 'sel4opt', text: c.label });
+            opt.dataset.value = c.value;
             opt.addEventListener('click', ev => {
               ev.stopPropagation();
               input.value = c.value;
               delete input.dataset.drawn;
               sel.childNodes[0].textContent = c.label;
               close4();
+              // Splash is offered with an encryption; see transportRows.
+              if (sel.id === 'ft-encryption') transportRows();
             });
             menu.append(opt);
           });
@@ -1083,12 +1113,16 @@ export function addView(ctx, replaceName = '') {
         const forward = direct ? routed : setup;
         const canToggleUDP = forward
           ? !!(forward.udp || forward.ezTunnel || forward.backhaul && forward.mode === 'tcp')
-          : direct ? !!chosen.carrier && !isWaterWall
-            : !!chosen.transport && !isManaged(chosen.transport) && !['udp', 'udp-padder'].includes(chosen.transport);
+          : false;
+        const canPortProto = !forward && (direct
+          ? !!chosen.carrier && !isWaterWall
+          : !!chosen.transport && !isManaged(chosen.transport) && !['udp', 'udp-padder'].includes(chosen.transport));
         const udpAnchor = (direct ? directForward : reverseForward).closest('.f3');
         forwardUDP.row.hidden = chosen.side !== 'server' || !canToggleUDP || udpAnchor.hidden;
         forwardUDPGroup.hidden = forwardUDP.row.hidden;
-        if (canToggleUDP) udpAnchor.querySelector('label').textContent = 'Forwarded ports';
+        const dtProtoRow = root.querySelector('#dt-portProtocol')?.closest('.f3');
+        if (dtProtoRow) dtProtoRow.hidden = !direct || chosen.side !== 'server' || !canPortProto || udpAnchor.hidden;
+        if (canToggleUDP || canPortProto) udpAnchor.querySelector('label').textContent = 'Forwarded ports';
         // The token and the far end's address are the panel's business now.
         root.querySelectorAll('.tokgone, .addrgone').forEach(n => { n.hidden = true; });
         paintMTProxyOptional();
@@ -2873,14 +2907,19 @@ export function addView(ctx, replaceName = '') {
         const localCarrier = matrixSelected() || ['omni-fou', 'omni-vxlan'].includes(transport) ||
           (direct ? !localForward : localForward) && !setup?.udp2raw;
         const fields = { name, tunnelPort: port, ports: forward, proxy: mtEntry };
+        const protoInput = direct
+          ? root.querySelector('#dt-portProtocol')?.nextElementSibling
+          : root.querySelector('#ft-portProtocol')?.nextElementSibling;
+        const protoVisible = protoInput && !protoInput.closest('.f3')?.hidden;
+        const protoVal = protoVisible ? (protoInput.value || 'tcp') : '';
         const body = {
           name: relevant(name) ? name.value.trim() : '',
           editing: replacement?.name || '',
           editingID: replaceName?.startsWith('routed:') ? replaceName : undefined,
           ports: localForward && relevant(forward) ? forward.value.trim() : '',
           proxy: localForward ? mtProxyMapping() : '',
-          tcp: !udpOnly,
-          udp: udpOnly || !!setup?.ctunnel || acceptForwardUDP(),
+          tcp: protoVal ? protoVal !== 'udp' : !udpOnly,
+          udp: protoVal ? protoVal !== 'tcp' : (udpOnly || !!setup?.ctunnel || acceptForwardUDP()),
           tunnelPort: relevant(port) ? port.value.trim() : '',
           tunnelTransport: transport || '',
           tunnelNetwork: matrixSelected() ? 'both' : easyTierSelected() ? easyTierProtocol.value === 'udp' ? 'udp' : 'tcp'
