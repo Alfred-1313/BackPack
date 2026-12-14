@@ -2,16 +2,19 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import * as state from '../panel/js/lib/tstate.js';
+import * as trend from '../panel/js/lib/trend.js';
+import { tunnelCardBadges } from '../panel/js/lib/transports.js';
 
 function view(file, names) {
   const src = readFileSync(new URL('../panel/js/views/' + file + '.js', import.meta.url), 'utf8');
   return runInNewContext(src.replace(/^import .*$/gm, '').replace(/^export /gm, '')
     + '\n;({' + names + '})', {
     onFix: {}, esc: String, bytes: n => n + ' B', speed: String, svg: () => '',
-    peerConnected: t => t.state === 'online', ago: String,
+    ...state, ...trend, tunnelCardBadges, flag: () => '', ago: String,
   });
 }
-const dashboard = view('dashboard', 'trafficBreakdown,latencyReading,seriesOf');
+const dashboard = view('dashboard', 'trafficBreakdown,latencyReading,seriesOf,card,cardSig');
 const metrics = view('metrics', 'values,spark');
 const row = {name: 'TEST', transport: 'backhaul/tcp', role: 'server', state: 'running', ping: -1};
 assert.match(dashboard.trafficBreakdown(row), /No counters/);
@@ -31,4 +34,38 @@ row.rates = [{t:1,in:1,out:3},{t:2,in:5,out:2}];
 metrics.spark(root, row);
 assert.match(box.outerHTML, /<svg/);
 assert.equal(dashboard.seriesOf(row)[1].v, 7);
+// Every configured transport starts with the full card. Only the plotted
+// data and readings change when the first counters and rates arrive.
+const variants = [
+  'tcp', 'l3/gre', 'l3/l2tpv3', 'backhaul/tcp', 'waterwall-packet', 'dagger/ws',
+  'pengu/xhttp', 'pahlavi-tcp', 'paqet-kcp', 'udp-padder', 'omni-gre',
+  'gost-direct', 'gost-direct-v2', 'xhttp', 'anytls', 'naive', 'matrix',
+  'easytier-reverse', 'ctunnel-tcp', 'wattunnel-tcp', 'udp2raw-faketcp', 'eztunnel-tcp',
+];
+for (const transport of variants) {
+  for (const direction of ['direct', 'reverse']) {
+    const cold = {name:'TEST', state:'running', transport, direction, ports:'2053', ping:-1,
+      peerIP:'192.0.2.7', tunnelPort:4262, preset:'Turbo'};
+    const base = dashboard.cardSig(cold);
+    for (const count of [0, 1, 2]) {
+      const t = {...cold, rates:row.rates.slice(0, count), hasInterfaceTraffic:count > 0};
+      const html = dashboard.card(t, 1);
+      assert.equal(dashboard.cardSig(t), base, transport);
+      assert.doesNotMatch(html, /card-details|c7 compact|data-act="quota"/);
+      for (const part of ['mgrid', 'mchart', 'data-view="curve"', 'data-view="bars"', 'Live',
+        'Running ports', 'No reading', '192.0.2.7', 'port 4262', 'No limit', 'data-act="edit"',
+        'data-act="logs"', 'data-act="detail"', 'data-act="more"']) assert.ok(html.includes(part), part);
+      assert.equal(html.includes('fill="url(#L1)"'), count === 2);
+      assert.equal(html.includes('class="chart-empty" hidden'), count === 2);
+      assert.equal(html.includes('No counters available'), count === 0);
+      assert.equal(html.includes('<b>0 B</b>'), count > 0);
+    }
+  }
+}
+const routed = {...row, transport:'omni-gre', routedID:'omni-test', interface:'bpo-TEST', quotaSettable:true};
+assert.match(dashboard.card(routed, 0), /iface bpo-TEST[\s\S]*data-act="quota"/);
+assert.doesNotMatch(dashboard.card(routed, 0), /data-act="edit"/);
+assert.match(dashboard.card({...routed, canRoutedEdit:true}, 0), /data-act="edit"/);
+assert.match(dashboard.card({...row, state:'waiting-peer'}, 0), /data-act="share"/);
+assert.doesNotMatch(dashboard.card({...row, state:'setup-failed'}, 0), /data-act="edit"/);
 console.log('Dashboard and Metrics telemetry passed');

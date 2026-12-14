@@ -20,7 +20,7 @@
 .c7.warn{border-color:color-mix(in srgb,var(--wr) 34%,transparent)}
 .c7.compact{min-height:0;align-self:start}
 .c7 .inner{position:relative;z-index:1;display:flex;flex-direction:column;flex:1;
-  padding:19px 22px 16px;pointer-events:none;overflow:hidden}
+  padding:19px 22px 16px;pointer-events:none;overflow:hidden;container:card / inline-size}
 /* Only the controls take the pointer; the rest of the content lets the card
    through, so it reads as one surface rather than a panel with a picture on it. */
 .c7 .inner button,.c7 .inner a{pointer-events:auto}
@@ -62,7 +62,7 @@
   background-size:14px 14px;
   -webkit-mask-image:linear-gradient(to right,transparent,#000 55%);
   mask-image:linear-gradient(to right,transparent,#000 55%)}
-.c7 .mchart{position:absolute;inset:auto 0 0;width:100%;height:62%;display:block;overflow:visible}
+.c7 .mchart{position:absolute;inset:auto 0 0;width:100%;height:min(62%,150px);display:block;overflow:visible}
 
 /* Nothing in the chart is stroked on its own account.
  *
@@ -88,7 +88,7 @@
   font-variant-numeric:tabular-nums;color:var(--tx)}
 .c7 .headline em{font-style:normal;font-size:14px;font-weight:560;letter-spacing:0;
   color:var(--mu)}
-.c7 .ping-value:empty{display:none}
+.c7 .ping-value:empty::before{content:"—";color:var(--faint)}
 /* Vibrancy: over a translucent surface, flat grey at normal weight goes soft.
    A little more colour and a little more weight is what keeps it readable. */
 .c7 .hcap{height:17px;margin-top:6px;font-size:11.5px;color:var(--mu);font-weight:520;
@@ -104,20 +104,13 @@
   stroke-linecap:round;stroke-linejoin:round}
 .c7 .vw button[data-view="bars"] .iB{fill:currentColor;stroke:none}
 
-/* ---- the footer band ----------------------------------------------------
- * Opaque, so the chart never runs under the text: what changed on the left,
- * the shape of the window on the right. */
+/* Usage and limits stay below the chart. */
 .c7 .mfoot{position:relative;z-index:1;display:flex;align-items:center;gap:10px;
   min-height:38px;padding:9px 22px;background:var(--glass-solid);
   border-top:1px solid color-mix(in srgb,var(--tx) 6%,transparent);
   font-size:12px;color:var(--mu)}
-.c7 .mfoot .sp2{flex:1}
 .c7 .mtp-usage{min-height:0;border-top:0;padding-block:0 6px}
 .c7 .mtp-label{max-width:28%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.c7 .mstats{display:flex;align-items:center;gap:7px;font-size:11px;flex:none}
-.c7 .mstats b{color:var(--tx2);font-weight:600;font-variant-numeric:tabular-nums}
-.c7 .mstats i{font-style:normal;opacity:.4}
-@container pg (max-width:520px){ .c7 .mstats{display:none} }
 
 /* The traffic limit in the band: used / limit, the line under it, and the
    pencil that changes it. The line is the tunnel's state colour until it is
@@ -148,19 +141,20 @@ body:not([data-accent]) .c7 .qm.ok .qm-bar i{background:var(--tx2)}
  * in the accent colour: the accent is the tunnel's state and nothing else, so
  * a card cannot be allowed to go green because traffic rose while it was down.
  * The arrow carries the direction; the colour stays out of it. */
-.c7 .trend{display:inline-flex;align-items:center;gap:3px;flex:none;
+.c7 .trend{pointer-events:auto;display:inline-flex;align-items:center;gap:3px;flex:none;
   font-size:11px;font-weight:620;color:var(--mu);font-variant-numeric:tabular-nums}
 .c7 .trend svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.6;
   stroke-linecap:round;stroke-linejoin:round}
-@container pg (max-width:430px){ .c7 .trend{display:none} }
+@container card (max-width:395px){
+  .c7 .trend{display:none}
+  .c7 .hd{flex-wrap:wrap;gap:6px 8px}
+  .c7 .hd .id{min-width:80px}
+  .c7 .hd .stt{margin-left:auto}
+  .c7 .headline{font-size:38px;align-items:center}
+  .c7 .headline em{font-size:12px}
+}
 
-/* The window sits at the end of the kind row, which is the one line on the
-   card with space to spare. It was in the footer band first, and that was
-   wrong for a reason worth keeping written down: the band already held
-   peak/low/avg, and the extra control pushed all three off the card — the
-   page-level container query that would have hidden them measures the page,
-   not the card, so a wide window full of narrow cards never triggered it.
-   Running ports sits below the chart window and uses the same controls. */
+/* Running ports sits below the chart window and uses the same controls. */
 .c7 .card-controls{position:relative;display:flex;flex:none;flex-direction:column;align-items:flex-end;margin-left:auto}
 .c7 .chart-window{display:flex}
 .c7 .running-ports{position:relative}
@@ -285,25 +279,22 @@ body[data-accent="signal"] .c7 .kind span.pr{background:color-mix(in srgb,var(--
 .emptybox code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;
   background:var(--sunk);border-radius:5px;padding:1px 6px}
 
-/* Cards without enough samples use the space for the assigned endpoint and
-   the latest reading. The live chart returns with the next complete series. */
-.c7 .headline.none{align-items:center}
+/* Keep the same frame during startup and gaps in the sample history. */
 .c7 .headline.none em{color:var(--mu)}
-.c7 .card-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));gap:8px 16px;
-  margin:15px 0 0;padding:10px 12px;border:1px solid var(--ln);border-radius:12px;background:var(--s2)}
-.c7 .card-details > div{min-width:0}
-.c7 .card-details dt{font-size:11px;font-weight:550;color:var(--mu)}
-.c7 .card-details dd{margin:4px 0 0;color:var(--tx2);font-size:13px;font-weight:600;
-  font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.c7 .card-details .headline{height:auto;margin:0;gap:4px;font-size:inherit;font-weight:inherit;line-height:inherit;letter-spacing:0}
-.c7 .card-details .headline em{font-size:inherit}
+.c7 .chart-empty{position:absolute;inset:auto 8% 54px auto;max-width:85%;text-align:center;font-size:12px;color:var(--mu)}
+.c7 .trend[hidden]{display:none}
+/* Keep the plot clear of wrapping badges, diagnostics and long endpoints. */
+.c7 .mfield{max-width:calc(100% - 190px)}
+.c7 .lines,.c7:not(.compact) .hcap{max-width:max(158px,calc(38% - 12px))}
+.c7 .nosvc{overflow-wrap:anywhere}
+.c7 .inner:has(.nosvc) .mchart{height:118px}
+@container card (max-width:455px){
+  .c7 .mchart{height:118px}
+  .c7 .chart-empty{font-size:11px}
+}
 .c7.compact .hcap{height:auto;white-space:normal;line-height:1.55;margin-top:10px}
 .c7.compact .foot{border-top:1px solid var(--ln)}
-.c7.compact .mfoot{min-height:0;padding-block:7px}
 @container pg (max-width:440px){
   .c7 .inner,.wide .c7 .inner{padding:14px}
   .c7 .foot,.c7 .mfoot{padding-inline:14px}
-  .c7 .hd{flex-wrap:wrap;gap:6px 8px}
-  .c7 .hd .id{min-width:100px}
-  .c7 .hd .stt{margin-left:auto}
 }
