@@ -4,8 +4,8 @@ import { coreError, coreInventory } from '../panel/js/lib/core-availability.js';
 
 test('a missing local core blocks its transports in both directions', () => {
   for (const [core, transports] of [
-    ['Backhaul', ['backhaul-xtcpmux', 'backhaul-tun-ipx']],
-    ['DaggerConnect', ['dagger-quantum', 'dagger-tun']],
+    ['Backhaul', ['backhaul-xtcpmux', 'backhaul-xwsmux', 'backhaul-tun-tcp', 'backhaul-tun-ipx']],
+    ['DaggerConnect', ['dagger-http', 'dagger-https', 'dagger-xhttp', 'dagger-quantum', 'dagger-tun']],
     ['PenguTunnel', ['pengu-tls', 'pengu-gre']],
     ['OmniTunnel', ['omni-reverse-mux', 'omni-icmp']],
     ['Matrix (Tinc)', ['matrix-reverse', 'matrix-direct']],
@@ -31,7 +31,7 @@ test('the Naive core is required on its client end and sing-box on Iran', () => 
 });
 
 test('native transports stay available without optional cores', () => {
-  for (const transport of ['tcp', 'tcpmux', 'ws', 'wss', 'gre', 'gretap', 'pck', 'native-dagger-http', 'native-dagger-https', 'native-dagger-xhttp']) {
+  for (const transport of ['tcp', 'tcpmux', 'ws', 'wss', 'gre', 'gretap', 'pck']) {
     assert.equal(coreError(transport, {}), '', transport);
   }
 });

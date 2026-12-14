@@ -1,11 +1,13 @@
-// Dependencies are local to the server displaying the form. Native BackPack
-// transports, including the native Dagger HTTP variants, need no extra core.
+// Dependencies are local to the server displaying the form. Only built-in
+// BackPack transports stay available without an external core.
 function requiredCores(transport, side = 'server') {
   if (transport.startsWith('ctunnel-')) return ['C-Tunnel'];
   if (transport.startsWith('udp2raw-')) return ['udp2raw'];
   if (transport.startsWith('eztunnel-')) return ['EZTunnel'];
   if (transport.startsWith('wattunnel-')) return ['WatTunnel'];
   if (transport.startsWith('backhaul-')) return ['Backhaul'];
+  if (transport.startsWith('native-dagger-')) return ['DaggerConnect'];
+  if (transport.startsWith('native-')) return ['Backhaul'];
   if (transport.startsWith('dagger-')) return ['DaggerConnect'];
   if (transport.startsWith('pengu-')) return ['PenguTunnel'];
   if (transport.startsWith('omni-')) return ['OmniTunnel'];
