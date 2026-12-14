@@ -94,11 +94,6 @@ async function loadPeriod(name, key) {
   histCache.set(ck, { at: Date.now(), points });
 }
 
-/* Rates are quoted in bits the way a link is sold; totals are bytes the way a
-   quota is. The window decides which, so the footer figures and the chart can
-   never disagree about what they are counting. */
-const fmtOf = name => (periodOf(name).unit === 'total' ? bytes : speed);
-
 /* The series a card draws: what the tunnel was carrying across the chosen
    window. A window whose history has not arrived — or has nothing in it yet —
    falls back to the live samples rather than blanking the chart, because an
@@ -150,14 +145,13 @@ function chartSVG(series, view, id) {
          `stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
 }
 
-function field(t, idx) {
-  const series = seriesOf(t);
-  if (series.length < 2) return '';
+function field(t, idx, series) {
   const id = 'L' + idx;
   const view = cardView.get(tunnelKey(t)) || 'curve';
   return `<div class="mfield" style="width:${REGION_W}%">
     <div class="mgrid"></div>
     <div class="mwash"></div>
+    <span class="chart-empty"${series.length >= 2 ? ' hidden' : ''}>Waiting for samples</span>
     <svg class="mchart" viewBox="0 0 340 150" preserveAspectRatio="none" aria-hidden="true">
       <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="var(--mc)" stop-opacity=".22"/>
@@ -180,11 +174,16 @@ const TREND = {
 };
 const CHEV = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
 
+function trendTitle(st, unit) {
+  const fmt = unit === 'total' ? bytes : speed;
+  return `Peak ${fmt(st.peak)} · Low ${fmt(st.low)} · Average ${fmt(st.avg)}`;
+}
+
 function trendHTML(st, unit) {
-  if (!st) return '';
+  if (!st) return '<span class="trend" hidden></span>';
   const flat = Math.abs(st.pct) < NEUTRAL_PCT;
   const icon = flat ? TREND.flat : st.net >= 0 ? TREND.up : TREND.down;
-  return `<span class="trend" title="Change across the window drawn">` +
+  return `<span class="trend" title="${esc(trendTitle(st, unit))}">` +
          `${icon}${trendText(st, unit)}</span>`;
 }
 
@@ -220,16 +219,6 @@ function latencyReading(t) {
 function latencyHTML(t) {
   const [value, unit] = latencyReading(t);
   return `<div class="headline${value ? '' : ' none'}"><span class="ping-value">${value}</span><em>${unit}</em></div>`;
-}
-
-function compactDetails(t, endpointLabel, endpointValue) {
-  const detail = (label, value) => value ? `<div><dt>${label}</dt><dd>${value}</dd></div>` : '';
-  return `<dl class="card-details">
-    <div><dt>Latency</dt><dd>${latencyHTML(t)}</dd></div>
-    ${detail('Peer IP', esc(t.peerIP).replaceAll(':', ':<wbr>'))}
-    ${detail(endpointLabel, esc(endpointValue))}
-    <div class="card-uptime"${t.uptime ? '' : ' hidden'}><dt>Uptime</dt><dd>${esc(t.uptime)}</dd></div>
-  </dl>`;
 }
 
 function pendingCard(t) {
@@ -271,41 +260,41 @@ function card(t, idx) {
   const series = seriesOf(t);
   const st = series.length >= 2 ? statsOf(series.map(p => p.v)) : null;
   const side = ['client', 'kharej'].includes(t.role) ? 'Kharej' : 'Iran';
-  const subtitle = [t.peerLocation, t.peerISP].filter(Boolean).join(' · ')
-    || (st ? ip || side : ip ? '' : side);
+  const subtitle = [t.peerLocation, t.peerISP].filter(Boolean).join(' · ') || side;
   const view = cardView.get(tunnelKey(t)) || 'curve';
   const per = periodOf(tunnelKey(t));
-  const fmt = fmtOf(tunnelKey(t));
+  const ready = periodReady(t);
+  const unit = ready ? per.unit : 'rate';
 
-  return `<div class="c7${st ? '' : ' compact'} st-${up ? 'online' : esc(t.state || 'unknown')}" data-name="${esc(t.routedID || t.name)}">
+  return `<div class="c7 st-${serviceDown(t) ? 'offline' : up ? 'online' : esc(t.state || 'unknown')}" data-name="${esc(t.routedID || t.name)}">
 <div class="inner">
-${field(t, idx)}
+${field(t, idx, series)}
   <div class="hd">
     <div class="fl">${flag(t.peerCountry) || flag(t.country) || '·'}</div>
     <div class="id">
       <b>${esc(t.name)}</b>
-      ${subtitle ? `<small title="${esc(subtitle)}">${esc(subtitle)}</small>` : ''}
+      <small title="${esc(subtitle)}">${esc(subtitle)}</small>
     </div>
-    ${st ? `<div class="vw" role="group" aria-label="Chart shape">
-      <button data-view="curve" class="${view === 'curve' ? 'on' : ''}" title="Line">${VIEW.curve}</button>
-      <button data-view="bars"  class="${view === 'bars'  ? 'on' : ''}" title="Bars">${VIEW.bars}</button>
-    </div>` : ''}
-    ${trendHTML(st, per.unit)}
+    <div class="vw" role="group" aria-label="Chart shape">
+      <button type="button" data-view="curve" aria-pressed="${view === 'curve'}" class="${view === 'curve' ? 'on' : ''}" title="Line">${VIEW.curve}</button>
+      <button type="button" data-view="bars" aria-pressed="${view === 'bars'}" class="${view === 'bars' ? 'on' : ''}" title="Bars">${VIEW.bars}</button>
+    </div>
+    ${trendHTML(st, unit)}
     ${statusBadge(t)}
   </div>
 
   <div class="kind">
     ${tunnelCardBadges(t)}
     <div class="card-controls">
-      ${st ? `<div class="chart-window">
+      <div class="chart-window">
         <button type="button" class="per" data-per-open aria-haspopup="true"
-          title="What the chart covers">${esc(per.label)}${CHEV}</button>
+          title="What the chart covers">${esc(per.label)}${ready ? '' : ' ·'}${CHEV}</button>
         <div class="permenu">
           <i>Chart window</i>
           ${PERIODS.map(o => `<button data-per="${o.key}" class="${o.key === per.key ? 'on' : ''}"
             title="${esc(o.note)}">${esc(o.label)}</button>`).join('')}
         </div>
-      </div>` : ''}
+      </div>
       ${runningPorts(t.ports)}
     </div>
   </div>
@@ -320,23 +309,17 @@ ${field(t, idx)}
   ${stateDetailVisible(t) && !t.unrunnable
     ? `<div class="nosvc">${esc(t.stateDetail)}</div>` : ''}
 
-  ${st ? `
   ${latencyHTML(t)}
   <div class="hcap">${esc(trafficCaption(t))}</div>
-  ${endpoint ? `<div class="lines">${endpoint}</div>` : ''}` : compactDetails(t, endpointLabel, endpointValue)}
+  ${endpoint ? `<div class="lines">${endpoint}</div>` : ''}
 </div>
 
 <!-- The bottom band: flush with the card's edge, opaque, and the chart above
      stops where it starts. -->
-${t.quotaSettable || t.botRelay || st ? `<div class="mfoot">
+<div class="mfoot">
   ${t.botRelay ? `<span class="relay" title="Bot Relay">${RELAY_SVG}</span>` : ''}
-  ${t.quotaSettable ? quotaMeter(t) : `<span class="sp2"></span>
-  ${st ? `<span class="mstats">
-      <span><b>${esc(fmt(st.peak))}</b> peak</span><i>·</i>
-      <span><b>${esc(fmt(st.low))}</b> low</span><i>·</i>
-      <span><b>${esc(fmt(st.avg))}</b> avg</span>
-    </span>` : ''}`}
-</div>` : ''}
+  ${quotaMeter(t)}
+</div>
 
 <div class="mtp-usages">${proxyMeters(t.mtproxyUsage)}</div>
 
@@ -367,57 +350,38 @@ ${t.quotaSettable || t.botRelay || st ? `<div class="mfoot">
 </div>`;
 }
 
-/* New points into the line that is already there, rather than a new line.
- *
- * Setting d on an existing path moves it; replacing the path element restarts
- * the draw animation attached to it. Only one of those is what a fresh reading
- * means. */
-/* The chart moves on every poll and the rest of the card does not, so it is
-   redrawn into the element that is already there. Rebuilding the card for it
-   would restart the entrance animation four times a minute — the fault the
-   signature exists to avoid. */
+/* Keep the card and open controls mounted while samples arrive or expire. */
 function updateSpark(el, t, idx) {
   const series = seriesOf(t);
   const svg = el.querySelector('.mfield .mchart');
-  if (series.length < 2) { el.querySelector('.mfield')?.remove(); return; }
   if (!svg) return;
+  el.querySelector('.chart-empty').hidden = series.length >= 2;
   const id = svg.querySelector('linearGradient')?.id || ('L' + idx);
   const defs = svg.querySelector('defs');
   svg.innerHTML = (defs ? defs.outerHTML : '') +
     chartSVG(series, cardView.get(tunnelKey(t)) || 'curve', id);
-  paintTrend(el, t);
+  paintTrend(el, t, series);
 }
 
-/* The footer figures come from the same window as the chart, so they are
-   written whenever it is.
- *
- * The card's colour is its state and nothing else — green connected, red
- * offline, plain white stopped or still trying. It used to be the direction of
- * the traffic, which meant the same green stood for "up" on a tunnel that was
- * down; one colour has to mean one thing. */
-function paintTrend(el, t) {
-  el.classList.remove('st-online', 'st-offline', 'st-stopped', 'st-unknown');
-  el.classList.add('st-' + (serviceDown(t) ? 'offline' : isUp(t) ? 'online' : (t.state || 'unknown')));
-  const st = statsOf(seriesOf(t).map(p => p.v));
-  if (!st) return;
-  const fmt = fmtOf(tunnelKey(t));
-  const cells = el.querySelectorAll('.mstats b');
-  [st.peak, st.low, st.avg].forEach((v, i) => { if (cells[i]) cells[i].textContent = fmt(v); });
-
-  /* The trend moves with the chart, so it is written here rather than left to
-     the next rebuild — a percentage describing a window the card has already
-     stopped drawing is worse than none. */
-  const tr = el.querySelector('.trend');
-  if (tr) {
-    const flat = Math.abs(st.pct) < NEUTRAL_PCT;
-    tr.innerHTML = (flat ? TREND.flat : st.net >= 0 ? TREND.up : TREND.down) +
-                   trendText(st, periodOf(tunnelKey(t)).unit);
-  }
+function paintTrend(el, t, series) {
+  const period = periodOf(tunnelKey(t));
+  const ready = periodReady(t);
   const lbl = el.querySelector('[data-per-open]');
-  if (lbl) {
-    const p = periodOf(tunnelKey(t));
-    lbl.innerHTML = esc(p.label) + (periodReady(t) ? '' : ' ·') + CHEV;
+  lbl.innerHTML = esc(period.label) + (ready ? '' : ' ·') + CHEV;
+
+  const tr = el.querySelector('.trend');
+  tr.hidden = series.length < 2;
+  if (tr.hidden) {
+    tr.textContent = '';
+    tr.removeAttribute('title');
+    return;
   }
+  const st = statsOf(series.map(p => p.v));
+  const unit = ready ? period.unit : 'rate';
+  tr.title = trendTitle(st, unit);
+  const flat = Math.abs(st.pct) < NEUTRAL_PCT;
+  tr.innerHTML = (flat ? TREND.flat : st.net >= 0 ? TREND.up : TREND.down) +
+                 trendText(st, unit);
 }
 
 const EMPTY = `<div class="emptybox">
@@ -430,12 +394,11 @@ const ACTION_DONE = {
   restart: 'Tunnel restarted.', delete: 'Tunnel deleted.',
 };
 
-/* The traffic limit, in the card's bottom band: what has been used of it, as
- * a figure and a line, and the button that changes it. On the Iran end only —
- * the one a limit is set on. With none set it says so, with the same button. */
+/* Both ends show usage. Only the end that enforces the limit can edit it. */
 const PEN = '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
 function quotaMeter(t) {
-  return trafficMeter(t.totalBytes || 0, t.quotaLimit || 0, t.quotaHit);
+  const meter = t.quotaSettable ? trafficMeter : trafficMeterReading;
+  return meter(trafficUsed(t), t.quotaLimit || 0, t.quotaHit);
 }
 
 function proxyMeters(usage = []) {
@@ -451,6 +414,11 @@ function trafficMeter(used, lim, hit, mode) {
 }
 
 function trafficMeterReading(used, lim, hit) {
+  if (used == null) {
+    return `<span class="qm none" title="No counters available">
+      <span class="qm-tx"><b>—</b><i>/</i>${lim ? esc(bytes(lim)) : 'No limit'}</span>
+    </span>`;
+  }
   const pct = lim ? Math.min(100, (used / lim) * 100) : 0;
   const tone = !lim ? 'none' : hit || pct >= 90 ? 'er' : pct >= 70 ? 'wr' : 'ok';
   return `<span class="qm ${tone}" title="${lim ? `${pct.toFixed(1)}% of the traffic limit used` : 'No traffic limit'}">
@@ -460,12 +428,18 @@ function trafficMeterReading(used, lim, hit) {
   </span>`;
 }
 
+function trafficUsed(t) {
+  if (!t.bytesTotal && !t.hasInterfaceTraffic && !t.trafficSource && !t.inBytes && !t.outBytes && !t.totalBytes) return null;
+  return t.totalBytes ?? ((t.inBytes || 0) + (t.outBytes || 0));
+}
+
 function trafficCaption(t) {
-  return bytes(t.totalBytes || 0) + (t.uptime ? ` · up ${t.uptime}` : '');
+  const used = trafficUsed(t);
+  return (used == null ? '—' : bytes(used)) + (t.uptime ? ` · up ${t.uptime}` : '');
 }
 
 function trafficBreakdown(t) {
-  if (!t.bytesTotal && !t.hasInterfaceTraffic && !t.trafficSource && !t.inBytes && !t.outBytes && !t.totalBytes) return 'No counters available';
+  if (trafficUsed(t) == null) return 'No counters available';
   return `<span title="Download"><i>↓</i> ${esc(bytes(t.inBytes || 0))}</span>
     <span title="Upload"><i>↑</i> ${esc(bytes(t.outBytes || 0))}</span>${t.trafficSource ? ' (' + esc(t.trafficSource) + ')' : ''}`;
 }
@@ -479,14 +453,9 @@ function paintReading(el, t) {
   ping.querySelector('em').textContent = unit;
   const caption = el.querySelector('.hcap');
   if (caption) caption.textContent = trafficCaption(t);
-  const uptime = el.querySelector('.card-uptime');
-  if (uptime) {
-    uptime.hidden = !t.uptime;
-    uptime.querySelector('dd').textContent = t.uptime || '';
-  }
   el.querySelector('.tot').innerHTML = trafficBreakdown(t);
   const gauge = el.querySelector('.mfoot > .qm');
-  if (gauge) gauge.outerHTML = trafficMeterReading(t.totalBytes || 0, t.quotaLimit || 0, t.quotaHit);
+  if (gauge) gauge.outerHTML = trafficMeterReading(trafficUsed(t), t.quotaLimit || 0, t.quotaHit);
 }
 
 /* Keep readings and chart changes out of the card's structural signature. */
@@ -494,7 +463,7 @@ function cardSig(t) {
   return JSON.stringify([
     t.state, t.stateDetail, t.quotaHit, t.kcpLossPercent > 2, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.peerIP,
     t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort, t.interface, t.ports,
-    t.preset, t.core, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.canRoutedSetup, t.canRoutedEdit, t.hasInterfaceTraffic, seriesOf(t).length >= 2,
+    t.preset, t.core, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.canRoutedSetup, t.canRoutedEdit,
   ]);
 }
 
@@ -513,6 +482,8 @@ export function dashboard(ctx) {
 
   const grid = $('#tGrid', view);
   const held = new Map();
+  // A poll can reorder the cards. SVG fill references must stay unique.
+  let nextChartId = 0;
   let lastRows, lastError, lastLoaded;
 
   /* Painting without rebuilding.
@@ -553,12 +524,12 @@ export function dashboard(ctx) {
     let at = null;
     tuns.forEach((t, i) => {
       const sig = cardSig(t);
-      const reading = JSON.stringify([t.ping, t.publicPing, t.latencySource, t.trafficSource, !!t.bytesTotal, t.uptime, t.totalBytes, t.inBytes, t.outBytes, t.quotaHit]);
+      const reading = JSON.stringify([t.ping, t.publicPing, t.latencySource, t.trafficSource, t.hasInterfaceTraffic, !!t.bytesTotal, t.uptime, t.totalBytes, t.inBytes, t.outBytes, t.quotaHit]);
       const key = t.routedID || t.name;
       let h = held.get(key);
       if (!h || h.sig !== sig) {
         const box = document.createElement('div');
-        box.innerHTML = card(t, i);
+        box.innerHTML = card(t, nextChartId++);
         const fresh = box.firstElementChild;
         if (h) h.el.replaceWith(fresh); else if (at) at.after(fresh); else grid.prepend(fresh);
         h = { el: fresh, sig, reading, proxyUsage: proxyMeters(t.mtproxyUsage) };
@@ -594,7 +565,10 @@ export function dashboard(ctx) {
     const name = card?.dataset.name;
     if (!name) return;
     cardView.set(name, btn.dataset.view);
-    card.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b === btn));
+    card.querySelectorAll('[data-view]').forEach(b => {
+      b.classList.toggle('on', b === btn);
+      b.setAttribute('aria-pressed', String(b === btn));
+    });
     const t = store.tunnel(name);
     if (t) updateSpark(card, t, 0);
   });

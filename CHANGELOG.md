@@ -2,6 +2,16 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.43
+
+- Use the full Tunnels card for every configured Direct and Reverse transport,
+  including Backhaul and OmniTunnel. Keep the latency, peer, live chart
+  controls, running ports and traffic totals in place from the first poll.
+- Draw the chart after two real samples. Keep the selected chart style and
+  open controls when readings arrive or disappear. Distinguish missing counters
+  from zero usage and show limits read-only on ends without quota controls.
+- Keep peak, low and average traffic available on the trend indicator.
+
 ## v2.0.42
 
 - Share external engine telemetry between CLI and dashboard. Prefer tunnel
