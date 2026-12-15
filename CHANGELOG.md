@@ -2,6 +2,13 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.57
+
+- **New independent core — `CP-Tunnel` (`Alfred-1313/CP-Tunnel` `v1.0.2`, Split XHTTP)**:
+  - Integrated the standalone `CP-Tunnel` v1.0.2 core (`cptunnel-xhttp` / **Split XHTTP**) bound strictly to its own repository (`Alfred-1313/CP-Tunnel`) with Ed25519-signed Linux `amd64`/`arm64` releases (`SHA256SUMS` + `SHA256SUMS.sig`), CLI management (`backpack cptunnel install|installed|update`), `install.sh` support, and Health Check / core updater integration.
+  - Carries TCP and UDP port forwards over CP-Tunnel's split-path VLESS/XHTTP architecture (mTLS HTTP/2 upload backhaul + separate TLS HTTP/2 download path) using deterministic per-tunnel ECDSA P-256 CA/mTLS/TLS certificates derived from the shared 64-hex token.
+  - Full feature parity across BackPack: Performance presets (`Balance` / `Turbo` / `Aggressive`), Optionals (Download TLS port, Download TLS SNI, Max concurrent streams, Backhaul rotation, Carry UDP), **MTProxy** (`Fake TLS` & `WEB`), Setup Link + fresh Kharej no-`git` install (`BP_HELPERS=cptunnel,xray`), **`Move On Iran`**, **`Move On Kharej`**, Edit/Rebuild, Health Check, and Connection Test.
+
 ## v2.0.56
 
 - **Move On Iran across all cores and transports**:

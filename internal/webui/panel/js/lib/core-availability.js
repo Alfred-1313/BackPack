@@ -1,6 +1,7 @@
 // Dependencies are local to the server displaying the form. Only built-in
 // BackPack transports stay available without an external core.
 function requiredCores(transport, side = 'server') {
+  if (transport.startsWith('cptunnel-')) return ['CP-Tunnel'];
   if (transport.startsWith('ctunnel-')) return ['C-Tunnel'];
   if (transport.startsWith('udp2raw-')) return ['udp2raw'];
   if (transport.startsWith('eztunnel-')) return ['EZTunnel'];

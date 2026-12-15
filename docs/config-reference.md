@@ -54,6 +54,24 @@ them both ends have to agree on. This says what exists.
 | `proxy_protocol` | `bool` | ProxyProtocol sends the original client address to the forwarded service. |
 | `timeout_seconds` | `int` | TimeoutSeconds sets the SMUX keepalive timeout. |
 
+## CPTunnelConfig
+
+| Key | Type | Description |
+|---|---|---|
+| `accept_udp` | `bool` | AcceptUDP forwards UDP alongside TCP on Iran's forwarded ports. |
+| `backhaul_max_age` | `int` | BackhaulMaxAge rotates upload backhaul HTTP/2 connections every N seconds (0 uses the preset default; explicit values must be 30..86400). |
+| `download_port` | `uint16` | DownloadPort is the separate TLS HTTP/2 download port on Kharej. Zero defaults to Port+1 (or Port-1 when Port is 65535). |
+| `iran_host` | `string` | IranHost is the Iran endpoint IP address. |
+| `kharej_host` | `string` | KharejHost is the Kharej endpoint IP address. |
+| `max_streams` | `int` | MaxStreams limits concurrent CP-Tunnel streams (0 = unlimited). |
+| `method` | `string` | Method selects the CP-Tunnel transport mode ("xhttp"). |
+| `port` | `uint16` | Port is the mTLS HTTP/2 backhaul port on Kharej (upload path). |
+| `ports` | `[]string` | Ports lists the forwarded port mappings on Iran. |
+| `profile` | `string` | Profile selects the tuning preset ("balance", "turbo" or "aggressive"). |
+| `side` | `string` | Side selects the geographic side ("iran" or "kharej"). |
+| `sni` | `string` | SNI is the optional TLS server name / DownloadTLSName (empty uses "cp-tunnel.local"). |
+| `token` | `string` | Token is the 64-character hexadecimal shared secret deriving mTLS CA, TLS certificates, VLESS UUID and XHTTP path deterministically on both ends. |
+
 ## CTunnelConfig
 
 | Key | Type | Description |
@@ -75,6 +93,7 @@ them both ends have to agree on. This says what exists.
 |---|---|---|
 | `backhaul` | `BackhaulConfig` | Backhaul selects the official Backhaul Premium engine. |
 | `client` | `ClientConfig` | Client is the reverse tunnel's kharej end: it dials the server and delivers each connection to the service behind it. |
+| `cptunnel` | `CPTunnelConfig` | CPTunnel configures the external CP-Tunnel split-path VLESS/XHTTP core. |
 | `ctunnel` | `CTunnelConfig` | CTunnel configures the external C-Tunnel layer-4 core. |
 | `dagger` | `DaggerConfig` | Dagger selects the separately installed DaggerConnect engine. |
 | `direct` | `LegacyDirectConfig` | Direct is the [direct] stream tunnel, removed in v2.0.0. It is read only so that such a file is recognised and refused by name rather than read as empty; see config/legacydirect.go. |
@@ -627,4 +646,4 @@ them both ends have to agree on. This says what exists.
 
 ---
 
-*Generated from `config/` on 2026-12-14. Last verified against Backpack v2.0.54.*
+*Generated from `config/` on 2026-12-15. Last verified against Backpack v2.0.57.*

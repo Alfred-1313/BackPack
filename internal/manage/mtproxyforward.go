@@ -10,6 +10,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
@@ -50,6 +51,8 @@ func mtProxyForwardBody(raw []byte, t Tunnel, rule string, remove bool) (string,
 		table, ports = "l3", cfg.L3.Ports
 	case t.Role == "server" && cfg.Paqet.Present():
 		table, ports = "paqet", cfg.Paqet.Ports
+	case t.Role == "server" && cfg.CPTunnel.Present() && cfg.CPTunnel.Side == "iran":
+		table, ports = "cptunnel", cfg.CPTunnel.Ports
 	case t.Role == "server" && cfg.CTunnel.Present() && cfg.CTunnel.Side == "iran":
 		table, ports = "ctunnel", cfg.CTunnel.Ports
 	case t.Role == "server" && cfg.Pahlavi.Present():
@@ -86,6 +89,12 @@ func mtProxyForwardBody(raw []byte, t Tunnel, rule string, remove bool) (string,
 		ports = slices.Delete(ports, at, at+1)
 	} else {
 		ports = append(ports, rule)
+	}
+	if table == "cptunnel" {
+		cfg.CPTunnel.Ports = ports
+		if err := cptunnelcore.Validate(cfg.CPTunnel); err != nil {
+			return "", err
+		}
 	}
 	if table == "ctunnel" {
 		cfg.CTunnel.Ports = ports

@@ -11,6 +11,7 @@ import (
 	"github.com/backpack/backpack/internal/alerthist"
 	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/control"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
@@ -110,6 +111,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			}
 			if engines[i].Name == ctunnelcore.Label && ctunnelcore.Supported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "ctunnel"
+			}
+			if engines[i].Name == cptunnelcore.Label && cptunnelcore.Supported() {
+				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "cptunnel"
 			}
 			if engines[i].Name == udp2rawcore.Label && udp2rawcore.Supported() {
 				engines[i].CoreCheckUpdate, engines[i].CoreUpdateID = true, "udp2raw"

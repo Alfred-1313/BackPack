@@ -16,6 +16,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/enginectl"
 	"github.com/backpack/backpack/internal/eztunnelcore"
@@ -513,6 +514,17 @@ func configureHelperPeerMove(body string, link ShareLink, address netip.Addr) (s
 			return body, true, nil
 		}
 		document["udp2raw"].(map[string]any)["iran_host"] = newHost
+
+	case cfg.CPTunnel.Present():
+		c := cfg.CPTunnel
+		if c.Side != "kharej" || cptunnelcore.Prefix+c.Method != link.Tr || link.Kind != "direct" ||
+			c.Token != link.Tok || linkPort(c.Port) != link.Port {
+			return "", false, nil
+		}
+		if sameGREEndpoint(c.IranHost, newHost) {
+			return body, true, nil
+		}
+		document["cptunnel"].(map[string]any)["iran_host"] = newHost
 
 	case cfg.CTunnel.Present():
 		c := cfg.CTunnel

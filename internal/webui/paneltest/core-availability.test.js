@@ -12,6 +12,7 @@ test('a missing local core blocks its transports in both directions', () => {
     ['Easy-Mesh v2', ['easytier-reverse', 'easytier']],
     ['WaterWall', ['waterwall-packet']], ['Pahlavi', ['pahlavi-tcp']],
     ['Gretap', ['gretap']],
+    ['CP-Tunnel', ['cptunnel-xhttp']],
     ['Paqet', ['paqet-kcp']], ['UDP Padder', ['udp-padder']],
     ['GOST 3', ['gost', 'gost-direct']], ['GOST 2', ['gost-direct-v2']],
     ['Xray', ['xhttp', 'reality']], ['sing-box', ['anytls', 'naive']],

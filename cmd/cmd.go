@@ -12,6 +12,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/client"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/eztunnelcore"
@@ -112,6 +113,17 @@ func Run(configPath string, ctx context.Context) {
 		logger.Fatalf("%v", err)
 	}
 
+	if cfg.CPTunnel.Present() {
+		metrics.ClearPeer()
+		stopMetrics := startMetrics(ctx, configPath, cptunnelcore.Prefix+cfg.CPTunnel.Method, cfg.CPTunnel.Side)
+		defer stopMetrics()
+		serveEngineControl(ctx, &engineControl{name: tunnelNameFromPath(configPath), role: cfg.CPTunnel.Side, transport: cptunnelcore.Prefix + cfg.CPTunnel.Method})
+		if err := cptunnelcore.Run(ctx, tunnelNameFromPath(configPath), cfg.CPTunnel); err != nil {
+			logger.Errorf("CP-Tunnel stopped: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if cfg.CTunnel.Present() {
 		if err := ctunnelcore.Run(ctx, tunnelNameFromPath(configPath), cfg.CTunnel); err != nil {
 			logger.Errorf("C-Tunnel stopped: %v", err)

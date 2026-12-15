@@ -16,6 +16,7 @@ test('all tunnel cards use direction, transport/core, and performance in that or
     [{ direction: 'direct', transport: 'gost-direct' }, 'Direct', 'GOST 3', 'GOST', 'No preset'],
     [{ direction: 'direct', transport: 'l3/l2tpv3', core: 'BackPack', preset: 'Custom' }, 'Direct', 'L2TPv3 (IP)', 'BackPack', 'Custom'],
     [{ direction: 'direct', transport: 'pengu-tls', preset: 'Turbo', state: 'waiting-peer' }, 'Direct', 'TLS', 'PenguTunnel', 'Turbo'],
+    [{ direction: 'direct', transport: 'cptunnel/xhttp', preset: 'Turbo' }, 'Direct', 'Split XHTTP', 'CP-Tunnel', 'Turbo'],
   ];
   for (const [tunnel, ...expected] of rows) {
     const badges = tunnelCardBadges({ ...tunnel, ports: '48103=48104' });
@@ -43,6 +44,7 @@ test('same-name transports identify the actual core in lists and on saved tunnel
     ['Gretap', ['gretap', 'l3/gretap']],
     ['OmniTunnel', ['omni-icmp', 'omni/icmp']], ['UDP Padder', ['udp-padder']],
     ['WatTunnel', ['wattunnel-tcp', 'wattunnel/gre', 'wattunnel-xfrm-ipsec', 'wattunnel-dnscrypt-udp']],
+    ['CP-Tunnel', ['cptunnel-xhttp', 'cptunnel/xhttp']],
   ]) {
     for (const id of ids) assert.equal(transportDisplay(id).source, source, id);
   }

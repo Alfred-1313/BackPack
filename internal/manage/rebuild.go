@@ -100,6 +100,7 @@ type RebuildInfo struct {
 	EZTunnelUDP      bool                    `json:"ezTunnelUDP,omitempty"`
 	CTunnelProfile   string                  `json:"ctunnelProfile,omitempty"`
 	CTunnelSNI       string                  `json:"ctunnelSNI,omitempty"`
+	CPTunnel         *config.CPTunnelConfig  `json:"cpTunnel,omitempty"`
 	Direct           *DirectRebuild          `json:"direct,omitempty"`
 	Reverse          *TunnelSettings         `json:"reverse,omitempty"`
 	Tuning           *SetupTuning            `json:"tuning,omitempty"`
@@ -141,6 +142,14 @@ func readRebuild(name string) (RebuildInfo, error) {
 			info.Direction, info.Port = "direct", linkPort(c.TunnelPort)
 			info.UDP2RawSettings = &udp2rawSettings{Cipher: c.Cipher, BufferKiB: c.BufferKiB, MTUWarning: c.MTUWarning,
 				HeartbeatBytes: c.HeartbeatBytes, SequenceMode: c.SequenceMode, ManualFirewall: c.ManualFirewall, FixGRO: c.FixGRO}
+		case cfg.CPTunnel.Present():
+			c := cfg.CPTunnel
+			info.Direction, info.Port = "direct", linkPort(c.Port)
+			info.Preset, info.AcceptUDP = c.Profile, c.AcceptUDP
+			info.CPTunnel = &config.CPTunnelConfig{
+				DownloadPort: c.DownloadPort, Profile: c.Profile, SNI: c.SNI,
+				MaxStreams: c.MaxStreams, BackhaulMaxAge: c.BackhaulMaxAge, AcceptUDP: c.AcceptUDP,
+			}
 		case cfg.CTunnel.Present():
 			info.Direction, info.Port = cfg.CTunnel.Direction, linkPort(cfg.CTunnel.Port)
 			info.CTunnelProfile, info.CTunnelSNI = cfg.CTunnel.Profile, cfg.CTunnel.SNI

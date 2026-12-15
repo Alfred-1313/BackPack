@@ -9,6 +9,7 @@ import (
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
@@ -111,6 +112,13 @@ func EngineChecks(parent context.Context) []EngineCheck {
 		ct.Detail = err.Error()
 	}
 	checks = append(checks, ct)
+	cp := EngineCheck{Group: group, Name: cptunnelcore.Label, Level: "fail", Detail: "CP-Tunnel core not installed", GitHubRepository: cptunnelcore.Repository}
+	if version, err := cptunnelcore.InstalledVersion(); err == nil {
+		cp.Level, cp.Version, cp.Detail = "ok", version, "Installed from "+cptunnelcore.Repository
+	} else if !errors.Is(err, os.ErrNotExist) {
+		cp.Detail = err.Error()
+	}
+	checks = append(checks, cp)
 	wt := EngineCheck{Group: group, Name: wattunnelcore.Label, Level: "fail", Detail: "WatTunnel core not installed", GitHubRepository: wattunnelcore.Repository}
 	if version, err := wattunnelcore.InstalledVersion(); err == nil {
 		wt.Level, wt.Version, wt.Detail = "ok", version, "Installed from "+wattunnelcore.Repository

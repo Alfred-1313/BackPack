@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/eztunnelcore"
@@ -39,6 +40,14 @@ func helperBinds(cfg config.Config) (map[helperBind]bool, error) {
 	acceptUDP := false
 	binds := make(map[helperBind]bool)
 	switch {
+	case cfg.CPTunnel.Present():
+		c := cfg.CPTunnel
+		if c.Side == "iran" {
+			rules, acceptUDP = c.Ports, c.AcceptUDP
+		} else {
+			binds[helperBind{"tcp", ":" + linkPort(c.Port)}] = true
+			binds[helperBind{"tcp", ":" + linkPort(cptunnelcore.EffectiveDownloadPort(c))}] = true
+		}
 	case cfg.CTunnel.Present():
 		c := cfg.CTunnel
 		rules, acceptUDP = c.Ports, true

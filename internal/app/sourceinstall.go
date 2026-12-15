@@ -45,6 +45,10 @@ func SourceInstallGretapCommand(link string) string {
 	return sourceInstall(" BP_HELPERS=gretap", []string{"link", "apply", link})
 }
 
+func SourceInstallCPTunnelCommand(link string) string {
+	return sourceInstall(" BP_HELPERS=cptunnel,xray", []string{"link", "apply", link})
+}
+
 func sourceInstall(helpers string, args []string) string {
 	command := `(umask 077; dir=$(mktemp -d) || exit 1; trap 'rm -rf -- "$dir"' EXIT; ` +
 		`u="${BP_INSTALL_URL:-` + ReleaseInstallURL + `}"; ` +

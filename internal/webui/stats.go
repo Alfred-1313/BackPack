@@ -607,6 +607,9 @@ func fillConfig(info *TunnelInfo, t manage.Tunnel) {
 		}
 	}
 	switch {
+	case cfg.CPTunnel.Present():
+		info.Preset = manage.PresetValueLabel(cfg.CPTunnel.Profile)
+		return
 	case cfg.CTunnel.Present():
 		profile := cfg.CTunnel.Profile
 		if profile == "eco" || profile == "hyper" {

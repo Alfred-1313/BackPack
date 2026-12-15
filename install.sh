@@ -65,12 +65,12 @@ fi
 
 if [[ $EUID -ne 0 ]]; then err "Please run as root (sudo)."; exit 1; fi
 
-report_order=(backpack backhaul waterwall dagger-free pengutunnel pahlavi paqet udp-padder omni gost gost-v2 xray sing-box naive matrix easytier ctunnel wattunnel udp2raw eztunnel vortexl2 gretap)
+report_order=(backpack backhaul waterwall dagger-free pengutunnel pahlavi paqet udp-padder omni gost gost-v2 xray sing-box naive matrix easytier ctunnel cptunnel wattunnel udp2raw eztunnel vortexl2 gretap)
 declare -A report_names=(
   [backpack]=BackPack [backhaul]=Backhaul [waterwall]=WaterWall
   [dagger-free]=DaggerConnect [pahlavi]=Pahlavi [paqet]=Paqet [pengutunnel]=PenguTunnel [udp-padder]='UDP Padder' [omni]=OmniTunnel [gost]='GOST 3' [gost-v2]='GOST 2' [xray]=Xray
   [sing-box]=sing-box [naive]=NaiveProxy [matrix]='Matrix (Tinc)' [easytier]='Easy-Mesh v2'
-  [ctunnel]='C-Tunnel' [wattunnel]=WatTunnel [udp2raw]=udp2raw [eztunnel]=EZTunnel [vortexl2]=VortexL2 [gretap]=Gretap
+  [ctunnel]='C-Tunnel' [cptunnel]='CP-Tunnel' [wattunnel]=WatTunnel [udp2raw]=udp2raw [eztunnel]=EZTunnel [vortexl2]=VortexL2 [gretap]=Gretap
 )
 declare -A report_repositories=(
   [backpack]=Alfred-1313/BackPack [backhaul]=Alfred-1313/Backhaul
@@ -81,7 +81,7 @@ declare -A report_repositories=(
   [gost]=Alfred-1313/GOST-3 [gost-v2]=Alfred-1313/GOST-2
   [xray]=XTLS/Xray-core [sing-box]=SagerNet/sing-box [naive]=klzgrad/naiveproxy
   [matrix]=Alfred-1313/Matrix-Network [easytier]=Alfred-1313/Easy-Mesh
-  [ctunnel]=Alfred-1313/C-Tunnel [wattunnel]=Alfred-1313/WatTunnel [udp2raw]=Alfred-1313/udp2raw [eztunnel]=Alfred-1313/EZTunnel [vortexl2]=Alfred-1313/VortexL2 [gretap]=Alfred-1313/Gretap
+  [ctunnel]=Alfred-1313/C-Tunnel [cptunnel]=Alfred-1313/CP-Tunnel [wattunnel]=Alfred-1313/WatTunnel [udp2raw]=Alfred-1313/udp2raw [eztunnel]=Alfred-1313/EZTunnel [vortexl2]=Alfred-1313/VortexL2 [gretap]=Alfred-1313/Gretap
 )
 declare -A report_status=() report_detail=()
 declare -A picker_installed=()
@@ -736,6 +736,7 @@ helper_platform_supported() {
   [[ "$INSTALL_OS" == Linux ]] || return 1
   case "$1" in
     backhaul|waterwall|dagger-free|pengutunnel|pahlavi|paqet|udp-padder|ctunnel|wattunnel|udp2raw|eztunnel) [[ "$ARCH" == amd64 ]] || return 1 ;;
+    cptunnel) [[ "$ARCH" == amd64 || "$ARCH" == arm64 ]] || return 1 ;;
     naive) getconf GNU_LIBC_VERSION >/dev/null 2>&1 || return 1 ;;
   esac
   [[ "$1" == matrix || "$ARCH" == amd64 || "$ARCH" == arm64 ]]
@@ -1044,7 +1045,7 @@ helper_present() (
     easytier)
       "$BIN_PATH" easy-mesh installed >/dev/null 2>&1
       ;;
-    backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder|ctunnel|wattunnel|udp2raw|eztunnel|vortexl2|gretap) "$BIN_PATH" "$1" installed >/dev/null 2>&1 ;;
+    backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder|ctunnel|cptunnel|wattunnel|udp2raw|eztunnel|vortexl2|gretap) "$BIN_PATH" "$1" installed >/dev/null 2>&1 ;;
     dagger-free) "$BIN_PATH" daggerconnect installed >/dev/null 2>&1 ;;
     omni)
       if "$BIN_PATH" omni installed >/dev/null 2>&1; then return 0; fi
@@ -1249,7 +1250,7 @@ install_requested_helper() {
     "$BIN_PATH" udp-padder install
     return
   fi
-  if [[ "$tool" == backhaul || "$tool" == waterwall || "$tool" == pengutunnel || "$tool" == pahlavi || "$tool" == paqet || "$tool" == ctunnel || "$tool" == wattunnel || "$tool" == udp2raw || "$tool" == eztunnel || "$tool" == vortexl2 || "$tool" == gretap ]]; then
+  if [[ "$tool" == backhaul || "$tool" == waterwall || "$tool" == pengutunnel || "$tool" == pahlavi || "$tool" == paqet || "$tool" == ctunnel || "$tool" == cptunnel || "$tool" == wattunnel || "$tool" == udp2raw || "$tool" == eztunnel || "$tool" == vortexl2 || "$tool" == gretap ]]; then
     "$BIN_PATH" "$tool" install
     return
   fi
@@ -1342,7 +1343,7 @@ install_helpers() {
       report_detail[$tool]='Not selected'
     else
       case "$tool" in
-        xray|sing-box|gost|gost-v2|matrix|easytier|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder|ctunnel|wattunnel|udp2raw|eztunnel|vortexl2|gretap) report_status[$tool]='On demand' ;;
+        xray|sing-box|gost|gost-v2|matrix|easytier|dagger-free|backhaul|waterwall|pengutunnel|pahlavi|paqet|udp-padder|ctunnel|cptunnel|wattunnel|udp2raw|eztunnel|vortexl2|gretap) report_status[$tool]='On demand' ;;
         *) report_status[$tool]='Not selected' ;;
       esac
     fi
@@ -1366,7 +1367,7 @@ install_helpers() {
   elif [[ "${report_status[pengutunnel]}" == 'On demand' && "$ARCH" == amd64 ]]; then
     report_detail[pengutunnel]='Signed releases from Alfred-1313/PenguTunnel.'
   fi
-  for tool in xray sing-box ctunnel wattunnel udp2raw eztunnel vortexl2 gretap; do
+  for tool in xray sing-box ctunnel cptunnel wattunnel udp2raw eztunnel vortexl2 gretap; do
     if [[ "${report_status[$tool]}" == Installed || "${report_status[$tool]}" == Present ]] &&
        core_version="$("$BIN_PATH" "$tool" installed </dev/null 2>/dev/null)" &&
        [[ "$core_version" == v[0-9]* && "$core_version" != *$'\n'* ]]; then
