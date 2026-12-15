@@ -317,17 +317,19 @@ const rowPhase = {
 };
 
 const statusWord = st => ({ ok: 'Held', unstable: 'Unstable', down: 'Down', skipped: 'Skipped', stopped: 'Stopped', testing: 'Testing' }[st] || st);
-const failureWord = { timeout: 'Timeout', setup: 'Setup failed' };
+const failureWord = { timeout: 'Timeout', setup: 'Setup failed', 'missing-core': 'Missing core' };
 const keyOf = r => `${r.kind}:${r.tr}`;
 const setupPhase = new Set(['transport-queued', 'transport-setup', 'stability-ready']);
 
 function setupLogRows(rows) {
-  return rows.filter(r => r.failure === 'setup' || (r.status === 'skipped' && r.detail)).map(r => {
+  return rows.filter(r => r.failure === 'setup' || r.failure === 'missing-core' || (r.status === 'skipped' && r.detail)).map(r => {
     const { name, source } = transportDisplay(r.tr, r.name);
     const kind = KINDS.find(group => group.k === r.kind)?.label || r.kind;
+    const isErr = r.failure === 'setup' || r.failure === 'missing-core';
+    const pill = r.failure === 'missing-core' ? 'Core not installed' : r.failure === 'setup' ? 'Setup failed' : 'Skipped';
     return `<li>
       <div class="ct-setup-log-meta"><b>${esc(name)}</b> ${transportKey(source)} <small>${esc(kind)}</small>
-        <span class="tl-pill ${r.failure === 'setup' ? 'er' : ''}">${r.failure === 'setup' ? 'Setup failed' : 'Skipped'}</span></div>
+        <span class="tl-pill ${isErr ? 'er' : ''}">${pill}</span></div>
       <p>${esc(r.detail || 'The server did not provide a setup reason.')}</p>
     </li>`;
   }).join('');
@@ -358,7 +360,8 @@ function fillRow(n, r) {
     'transport-retry', 'transport-setup', 'transport-connect'].includes(r.phase);
   const share = Math.max(0, Math.min(1, done / total));
   const failed = !r.phase && failureWord[r.failure];
-  n.className = `ct-row ${waiting ? 'queued' : failed ? 'er' : tone(r.status)}${r.uploadMbps ? ' has-speed' : ''}`;
+  const missingCore = !r.phase && r.failure === 'missing-core';
+  n.className = `ct-row ${waiting ? 'queued' : failed ? 'er' : tone(r.status)}${missingCore ? ' core-er' : ''}${r.uploadMbps ? ' has-speed' : ''}`;
   const nb = n.querySelector('.nm b');
   const { name, source } = transportDisplay(r.tr, r.name);
   nb.textContent = name;
@@ -507,6 +510,7 @@ export function connTestView(ctx) {
     }
 
     const failures = final ? [
+      [all.filter(r => r.failure === 'missing-core').length, 'missing core', 'er'],
       [all.filter(r => r.failure === 'timeout').length, 'timeout', 'er'],
       [all.filter(r => r.failure === 'setup').length, 'setup failed', 'er'],
       [all.filter(r => r.status === 'down' && !r.failure).length, 'down', 'er'],

@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.61
+
+- **Clear missing-core red badge & Setup log in Connection Test**:
+  - **Dedicated `missing-core` failure status (`internal/manage/conntest.go`, `conntestcores.go`, `conntestextra.go`, `conntestrouted.go`, `conntestpengu.go`)**: when a required external core is not installed on Iran or Kharej, Connection Test first attempts to auto-download it; if the download fails and the core remains uninstalled, every affected transport row now gets `failure: "missing-core"` with an explicit server-tagged log message (`Iran: <Core> core is not installed (auto-download failed: ...)` or `Kharej: <Core> core is not installed (auto-download failed: ...)`), covering all external cores (`Gretap`, `VortexL2`, `CP-Tunnel`, `C-Tunnel`, `udp2raw`, `WatTunnel`, `EZTunnel`, `Paqet`, `Pahlavi`, `Easy-Mesh v2`, `Matrix (Tinc)`, `Backhaul`, `PenguTunnel`, `DaggerConnect`, `WaterWall`, `OmniTunnel`, `GOST 2/3`, `UDP Padder`, `Xray`, `sing-box`, `NaiveProxy`).
+  - **Short red badge next to transmissions & Setup log pill (`internal/webui/panel/js/views/conntest.js`, `tools.css`, `conntestboard.go`, `conntestterminal.go`)**: renders a compact red **`Missing core`** badge beside each affected transmission row (with red error detail underneath), adds a red `missing core` summary pill, shows **`Core not installed`** in `Setup log` with the full reason, and prints red **`Missing core`** in the CLI Connection Test table.
+
 ## v2.0.60
 
 - **Fix Connection Test setup for `L2TPv3 (IP)`, `GRETAP`, `REALITY / Vision`, `EZTunnel`, and auto-core preparation**:

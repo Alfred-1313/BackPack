@@ -450,6 +450,7 @@ const ctPhaseStageQueued = "stage-queued"
 const (
 	ctFailureTimeout = "timeout"
 	ctFailureSetup   = "setup"
+	ctFailureCore    = "missing-core"
 )
 
 var ctTestKinds = [...]string{"reverse", "direct", "spoof"}
@@ -488,21 +489,22 @@ type connTestCase struct {
 	peerIP                    string // direct: the kharej's tunnel address, where its echo listens
 	l3                        l3Spec // direct: this side's spec, finished once the kharej's address is known
 	link                      ShareLink
-	skip                      string
-	setupFailed               bool
-	peerFailure               func() string
+	skip        string
+	failure     string
+	peerFailure func() string
 	httpsProbe                string          // frozen from the authenticated coordinator before measurements start
 	rtts                      []time.Duration // every echo's round trip, for the recommendation
 }
 
 func (c *connTestCase) failSetup(err error) {
-	c.skip, c.setupFailed = ctExtraError(err), true
+	c.skip = ctCoreFailureDetail("Iran", ctExtraError(err))
+	c.failure = ctSetupFailureCode(c.skip)
 }
 
 func (c *connTestCase) skippedResult(r ConnTestResult) ConnTestResult {
 	r.Status, r.Detail, r.Phase = ctSkipped, c.skip, ""
-	if c.setupFailed {
-		r.Failure = ctFailureSetup
+	if c.failure != "" {
+		r.Failure = c.failure
 	}
 	return r
 }
@@ -729,7 +731,8 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 				continue
 			}
 			if carrier == l3.CarrierWaterWall {
-				if c.skip = ctWaterWallCore(ctx, true); c.skip != "" {
+				if why := ctWaterWallCore(ctx, true); why != "" {
+					c.failSetup(errors.New(why))
 					continue
 				}
 			}
@@ -1526,7 +1529,7 @@ func (s *ConnTestIran) runStability(ctx context.Context, kharej string, workers 
 				case ctx.Err() != nil:
 					r.Status, r.Phase, r.Detail = ctStopped, "", "stopped during tunnel setup"
 				case detail != "":
-					r.Status, r.Phase, r.Detail, r.Failure = ctSkipped, "", detail, ctFailureSetup
+					r.Status, r.Phase, r.Detail, r.Failure = ctSkipped, "", detail, ctSetupFailureCode(detail)
 				default:
 					r.Phase, r.Detail = ctPhaseStabilityReady, "setup complete"
 					ready[i] = true
@@ -1840,7 +1843,7 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 		}
 	}
 	setupFailed := func(detail string) ConnTestResult {
-		r.Status, r.Phase, r.Detail, r.Failure = ctSkipped, "", detail, ctFailureSetup
+		r.Status, r.Phase, r.Detail, r.Failure = ctSkipped, "", detail, ctSetupFailureCode(detail)
 		say("")
 		return r
 	}

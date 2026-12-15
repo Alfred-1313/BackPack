@@ -3,6 +3,7 @@ package manage
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -305,6 +306,101 @@ func ctInstallTestCore(ctx context.Context, id, version string) error {
 // Injectable to verify preparation without downloading releases in unit tests.
 var connTestInstallCore = ctInstallTestCore
 
+func ctCoreLabel(id string) string {
+	switch id {
+	case "gretap":
+		return "Gretap"
+	case "vortexl2":
+		return "VortexL2"
+	case "cptunnel":
+		return "CP-Tunnel"
+	case "ctunnel":
+		return "C-Tunnel"
+	case "udp2raw":
+		return "udp2raw"
+	case "wattunnel":
+		return "WatTunnel"
+	case "eztunnel":
+		return "EZTunnel"
+	case "paqet":
+		return "Paqet"
+	case "pahlavi":
+		return "Pahlavi"
+	case "xray":
+		return "Xray"
+	case "sing-box":
+		return "sing-box"
+	case "naive":
+		return "NaiveProxy"
+	case "udp-padder":
+		return "UDP Padder"
+	case "easy-mesh":
+		return "Easy-Mesh v2"
+	case "matrix":
+		return "Matrix (Tinc)"
+	case "pengutunnel":
+		return "PenguTunnel"
+	case "backhaul":
+		return "Backhaul"
+	case "dagger-free":
+		return "DaggerConnect"
+	case "gost-2":
+		return "GOST 2"
+	case "gost-3", "gost":
+		return "GOST 3"
+	case "waterwall":
+		return "WaterWall"
+	case "omnitunnel":
+		return "OmniTunnel"
+	default:
+		return id
+	}
+}
+
+type ctMissingCoreError struct {
+	Core   string
+	Reason error
+}
+
+func (e *ctMissingCoreError) Error() string {
+	if e.Reason == nil {
+		return fmt.Sprintf("%s core is not installed (auto-download failed)", e.Core)
+	}
+	return fmt.Sprintf("%s core is not installed (auto-download failed: %v)", e.Core, e.Reason)
+}
+
+func (e *ctMissingCoreError) Unwrap() error { return e.Reason }
+
+func ctIsMissingCoreDetail(detail string) bool {
+	return strings.Contains(strings.ToLower(detail), "core is not installed")
+}
+
+func ctSetupFailureCode(detail string) string {
+	if ctIsMissingCoreDetail(detail) {
+		return ctFailureCore
+	}
+	return ctFailureSetup
+}
+
+func ctCoreFailureDetail(side, detail string) string {
+	if !ctIsMissingCoreDetail(detail) {
+		return detail
+	}
+	if strings.HasPrefix(detail, "Iran:") || strings.HasPrefix(detail, "Kharej:") || strings.HasPrefix(detail, "Kharej setup:") {
+		return detail
+	}
+	return side + ": " + detail
+}
+
+func ctCorePresent(ctx context.Context, id string) bool {
+	switch id {
+	case "xray", "sing-box", "naive", "gost":
+		_, err := connTestHelperBinary(id)
+		return err == nil
+	}
+	return ctInstalledTestCore(ctx, id) != ""
+}
+
 // A present helper is kept unless the coordinator explicitly selected a release.
 func ctPreparedHelper(ctx context.Context, cores *ctCorePreparation, tool string, versions map[string]string) (string, error) {
 	if versions[tool] == "" {
@@ -318,7 +414,11 @@ func ctPreparedHelper(ctx context.Context, cores *ctCorePreparation, tool string
 			return "", err
 		}
 	}
-	return connTestHelperBinary(tool)
+	binary, err := connTestHelperBinary(tool)
+	if err != nil {
+		return "", &ctMissingCoreError{Core: ctCoreLabel(tool), Reason: err}
+	}
+	return binary, nil
 }
 
 type ctCorePreparation struct {
@@ -357,6 +457,9 @@ func (p *ctCorePreparation) prepareCore(ctx context.Context, id string, versions
 			return nil
 		}
 		if err := connTestInstallCore(ctx, id, version); err != nil {
+			if !ctCorePresent(ctx, id) {
+				return &ctMissingCoreError{Core: ctCoreLabel(id), Reason: err}
+			}
 			return fmt.Errorf("prepare %s core: %w", id, err)
 		}
 		return nil

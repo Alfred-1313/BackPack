@@ -166,3 +166,33 @@ func TestConnTestPreparesTheNaiveClientBeforePeerSetup(t *testing.T) {
 		t.Fatalf("client preparation: %s %v", binary, err)
 	}
 }
+
+func TestConnTestMissingCoreReportsDistinctFailureAndClearLog(t *testing.T) {
+	err := &ctMissingCoreError{Core: ctCoreLabel("gretap"), Reason: errors.New("network unreachable")}
+	c := &connTestCase{kind: "direct", tr: "gretap"}
+	c.failSetup(err)
+	if c.failure != ctFailureCore {
+		t.Fatalf("expected failure=%q, got %q", ctFailureCore, c.failure)
+	}
+	if !strings.HasPrefix(c.skip, "Iran: Gretap core is not installed") {
+		t.Fatalf("unexpected Iran missing-core log detail: %q", c.skip)
+	}
+	row := c.skippedResult(ConnTestResult{Kind: "direct", Transport: "gretap", Total: 60})
+	if row.Failure != ctFailureCore || ctStatusLabel(row) != "Missing core" {
+		t.Fatalf("unexpected row status: failure=%q label=%q", row.Failure, ctStatusLabel(row))
+	}
+	if line := ctTerminalColumns(&row, 120); strings.Contains(line, "0/60") || !strings.Contains(line, "Missing core") {
+		t.Fatalf("unexpected terminal line: %q", line)
+	}
+
+	kharejDetail := "Kharej: VortexL2 core is not installed (auto-download failed: timeout)"
+	if got := ctCoreFailureDetail("Iran", kharejDetail); got != kharejDetail {
+		t.Fatalf("should preserve Kharej prefix, got %q", got)
+	}
+	if got := ctSetupFailureCode(kharejDetail); got != ctFailureCore {
+		t.Fatalf("expected %q for Kharej missing core, got %q", ctFailureCore, got)
+	}
+	if got := ctSetupFailureCode("Iran: missing l2tp_netlink kernel module"); got != ctFailureSetup {
+		t.Fatalf("kernel module error should stay %q, got %q", ctFailureSetup, got)
+	}
+}

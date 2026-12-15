@@ -62,6 +62,9 @@ func (p *ctHelperProcess) startPengu(ctx context.Context, name string, cfg confi
 }
 
 func (s *ConnTestIran) setupPengu(ctx context.Context, c *connTestCase, mode pengutunnel.Mode, direction string) error {
+	if err := s.cores.prepare(ctx, c.tr, s.link.CoreVersions); err != nil {
+		return err
+	}
 	key, err := backhaulToken()
 	if err != nil {
 		return err

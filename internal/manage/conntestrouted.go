@@ -91,7 +91,7 @@ func ctWaterWallCore(ctx context.Context, iran bool) string {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	if err := waterwall.Ensure(ctx, iran, waterwall.DefaultProtocol); err != nil {
-		return err.Error()
+		return (&ctMissingCoreError{Core: ctCoreLabel("waterwall"), Reason: err}).Error()
 	}
 	return ""
 }
