@@ -708,7 +708,9 @@ func TestRealityCoverSelectionAuthenticatesWithThePinnedHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	leaf.ExtraExtensions = []pkix.Extension{{Id: []int{1, 3, 6, 1, 4, 1, 55555, 1}, Value: make([]byte, 9000)}}
+	// Exceed a single 16 KiB TLS 1.3 plaintext record so both older (8 KiB) and
+	// current Xray REALITY builds reject this cover while ordinary TLS accepts it.
+	leaf.ExtraExtensions = []pkix.Extension{{Id: []int{1, 3, 6, 1, 4, 1, 55555, 1}, Value: make([]byte, 17000)}}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, leaf, pair.PrivateKey.(crypto.Signer).Public(), pair.PrivateKey)
 	if err != nil {
 		t.Fatal(err)

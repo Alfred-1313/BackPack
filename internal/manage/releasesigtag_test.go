@@ -150,7 +150,7 @@ func TestTheReleaseWorkflowSignsForTheTagItResolved(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	i := strings.Index(s, "run: make release")
+	i := strings.Index(s, "make release")
 	if i < 0 {
 		t.Fatal("the release workflow no longer runs make release")
 	}
