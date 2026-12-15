@@ -2,6 +2,16 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.60
+
+- **Fix Connection Test setup for `L2TPv3 (IP)`, `GRETAP`, `REALITY / Vision`, `EZTunnel`, and auto-core preparation**:
+  - **Auto-prepare direct & extra cores on Iran (`internal/manage/conntest.go`, `internal/manage/conntestextra.go`)**: `StartConnTestIran` now prepares required cores (`gretap`, `vortexl2`, `easy-mesh`, `matrix`, `backhaul`) before running prerequisite checks on Iran — matching Kharej's behavior so `GRETAP` and `L2TPv3 (IP)` no longer fail setup on Iran when their cores have not been manually pre-installed — and Kharej pre-prepares all extra cores (`cptunnel`, `ctunnel`, `udp2raw`, `wattunnel`, `eztunnel`, `pahlavi`, etc.) upfront outside individual tunnel setup deadlines.
+  - **Automatic kernel module detection & `linux-modules-extra` installation for `L2TPv3 (IP)` and `GRETAP` (`internal/manage/directroutedlink.go`, `internal/manage/conntestcores.go`)**: check `/sys/module/<mod>` alongside `modprobe -n` (supporting built-in kernel modules), automatically install `linux-modules-extra-$(uname -r)` (or `kernel-modules-extra-$(uname -r)` via `dnf`/`yum`) + `depmod -a` when `l2tp_netlink`/`l2tp_ip`/`l2tp_eth` or `gre`/`ip_gre` are missing on Linux cloud kernels (such as Ubuntu `linux-image-virtual`), and verify kernel modules even when the `vortexl2`/`gretap` helper script is already installed.
+  - **Reclaim stale `bpt*` L2TPv3 test interfaces (`internal/tunnel/l3/routedlink_linux.go`)**: clean up leftover temporary `bpt*` L2TPv3 sessions left by a previously interrupted/crashed Connection Test even when the new run generates fresh random L2TP tunnel/session IDs.
+  - **Fix `REALITY / Vision` cover probe timeout on `Xray 26.11.9` (`internal/manage/conntest.go`)**: raised `connTestCoverWait` from `8s` to `15s` and added fast cover `www.cloudflare.com:443` ahead of `www.apple.com:443`, `www.microsoft.com:443`, and `www.bing.com:443` so Xray 26.x's startup `DetectPostHandshakeRecordsLens` completes reliably instead of timing out and skipping REALITY.
+  - **Cleanly skip `eztunnel-tcp6` (on IPv4 paths) and `eztunnel-mirage` (`internal/manage/conntest.go`)**: report them as informational `Skipped` instead of `Setup failed` (`failure=setup`), and allow non-raw EZTunnel (`tcp6`) on IPv6 paths.
+  - **Extend WebUI `POST /api/conntest` (`action=start`) write deadline (`internal/webui/handlers_conntest.go`)**: prevent the panel's 30s default HTTP write timeout from aborting Connection Test startup while downloading cores/kernel modules or probing REALITY covers on first run.
+
 ## v2.0.59
 
 - **CP-Tunnel upload-only Connection Test & MTProxy removal**:

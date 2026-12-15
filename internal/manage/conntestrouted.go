@@ -11,13 +11,20 @@ import (
 	"github.com/backpack/backpack/internal/waterwall"
 )
 
-func ctDirectPrerequisite(carrier, host string) string {
+func ctDirectFamilySkip(carrier, host string) string {
 	if ctFamily(host) == "IPv6" {
 		switch carrier {
 		case l3.CarrierGRE, l3.CarrierIP6GRE, l3.CarrierEasyTier, l3.CarrierXdi:
 		default:
 			return ctName(carrier) + " requires an IPv4 path; IPv6 is not supported"
 		}
+	}
+	return ""
+}
+
+func ctDirectPrerequisite(carrier, host string) string {
+	if why := ctDirectFamilySkip(carrier, host); why != "" {
+		return why
 	}
 	switch carrier {
 	case l3.CarrierGRETAP, l3.CarrierL2TPv3:
