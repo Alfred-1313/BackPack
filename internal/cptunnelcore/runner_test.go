@@ -171,8 +171,8 @@ func TestBuildConfigs(t *testing.T) {
 			} `json:"streamSettings"`
 		} `json:"outbounds"`
 	}
-	if err := json.Unmarshal(iranXray, &iranDoc); err != nil || len(iranDoc.Outbounds) == 0 || iranDoc.Outbounds[0].StreamSettings.XHTTPSettings.Extra.XMux["maxConcurrency"] != "1" {
-		t.Fatalf("expected extra.xmux.maxConcurrency=1 in iran xray JSON: %s", iranXray)
+	if err := json.Unmarshal(iranXray, &iranDoc); err != nil || len(iranDoc.Outbounds) == 0 || iranDoc.Outbounds[0].StreamSettings.XHTTPSettings.Extra.XMux["maxConcurrency"] != "2" {
+		t.Fatalf("expected extra.xmux.maxConcurrency=2 in iran xray JSON: %s", iranXray)
 	}
 	exitXray, err := BuildExitXrayJSON(bundle, 41004)
 	if err != nil {
