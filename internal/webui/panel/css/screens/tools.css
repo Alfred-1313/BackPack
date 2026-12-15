@@ -243,9 +243,15 @@ body[data-accent]:not([data-accent="signal"]) .panel .ct-steps li.on .n{backgrou
 .panel .ct-row .fg .mx b{color:var(--tx2)}
 .panel .ct-row .st{font-size:12px;font-weight:600;letter-spacing:0;color:var(--mu);text-align:right}
 .panel .ct-row.ok .st{color:var(--ok)} .panel .ct-row.wr .st{color:var(--wr)} .panel .ct-row.er .st{color:var(--er)}
+.panel .ct-row.core-er .nm small{color:var(--er)}
+.panel .ct-row.core-er .fg{display:none}
+.panel .ct-row.core-er .st{grid-column:5/7;display:inline-flex;align-items:center;justify-content:center;justify-self:end;
+  padding:2px 8px;border-radius:999px;font-size:11px;font-weight:620;white-space:nowrap;color:var(--er);
+  background:color-mix(in srgb,var(--er) 14%,transparent)}
 .panel .ct-row.sk{opacity:.55}
 @container (max-width:470px){
   .panel .ct-row{grid-template-columns:10px minmax(0,1fr) auto 62px;row-gap:6px}
+  .panel .ct-row.core-er .st{grid-column:3/5}
   .panel .ct-row .bar{grid-column:2/4;grid-row:2}
   .panel .ct-row .ec{grid-column:4;grid-row:2}
 }

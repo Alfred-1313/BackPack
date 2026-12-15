@@ -184,8 +184,8 @@ func TestConnTestEZTunnelSkipsUnsupportedFamilyAndMirageCleanly(t *testing.T) {
 	defer s.Close()
 
 	for _, c := range s.cases {
-		if c.setupFailed {
-			t.Errorf("%s/%s should skip cleanly without Setup failed, got: %s", c.kind, c.tr, c.skip)
+		if c.failure != "" {
+			t.Errorf("%s/%s should skip cleanly without setup failure, got %q: %s", c.kind, c.tr, c.failure, c.skip)
 		}
 		if c.skip == "" {
 			t.Errorf("%s/%s should be skipped on IPv4/Mirage without manual config", c.kind, c.tr)

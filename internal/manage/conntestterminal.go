@@ -88,7 +88,7 @@ func ctTerminalCore(tr string) string {
 
 func ctTerminalCells(r ConnTestResult) (string, string, string) {
 	echoes, rtt, loss := "-", "-", "-"
-	if ctHasEchoCount(r) && r.Failure != ctFailureSetup {
+	if ctHasEchoCount(r) && r.Failure != ctFailureSetup && r.Failure != ctFailureCore {
 		total := r.Total
 		if total < 1 {
 			total = connTestSoak
@@ -147,7 +147,7 @@ func ctTerminalCount(rows []ConnTestResult) ctTerminalCounts {
 		case r.Status == ctSkipped || r.Status == ctStopped:
 			c.skipped++
 			c.done++
-		case r.Failure == ctFailureSetup:
+		case r.Failure == ctFailureSetup || r.Failure == ctFailureCore:
 			c.failed++
 			c.done++
 		case r.Status == ctOK:
@@ -424,7 +424,7 @@ const (
 func ctTerminalColor(line string) string {
 	// Apply colours only after layout so escapes never affect column widths.
 	for _, s := range []struct{ label, rgb string }{
-		{"Setup failed", "204;0;0"}, {"Timeout", "204;0;0"}, {"Down", "204;0;0"}, {"Failed", "204;0;0"},
+		{"Missing core", "204;0;0"}, {"Setup failed", "204;0;0"}, {"Timeout", "204;0;0"}, {"Down", "204;0;0"}, {"Failed", "204;0;0"},
 		{"Unstable", "196;160;0"}, {"Setting up", "196;160;0"}, {"Connecting", "196;160;0"},
 		{"Held", "78;154;6"}, {"Testing", "6;152;154"}, {"Speed test", "6;152;154"},
 		{"\u2713", "78;154;6"}, {"STOPPED", "196;160;0"}, {"STOPPING / CLEANUP", "196;160;0"},

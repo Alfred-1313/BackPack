@@ -440,7 +440,7 @@ func (w *ctExtraInstance) join(ctx context.Context, link ConnTestLink, job ctExt
 func ctCheckOmniTestHelper(ctx context.Context) error {
 	out, err := ctOmniRun(ctx, "", "test-ready")
 	if err != nil || strings.TrimSpace(out) != "backpack-omni-test-v1" {
-		return errors.New("install a BackPack build that includes OmniTunnel")
+		return &ctMissingCoreError{Core: ctCoreLabel("omnitunnel"), Reason: errors.New("install a BackPack build that includes OmniTunnel")}
 	}
 	return nil
 }
@@ -643,7 +643,11 @@ func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode str
 		return errors.New("this carrier requires two different IPv4 endpoints")
 	}
 	gostVersion := gostdirect.ModeVersion(mode)
-	if gostVersion == 0 {
+	if gostVersion != 0 {
+		if err := s.cores.prepare(ctx, mode, s.link.CoreVersions); err != nil {
+			return err
+		}
+	} else {
 		if err := ctCheckOmniTestHelper(ctx); err != nil {
 			return err
 		}
@@ -774,11 +778,18 @@ func (s *ConnTestIran) prepareExtra(ctx context.Context, c *connTestCase, report
 		row.Detail = detail
 		report(row)
 	}); err != nil {
-		row.Status, row.Detail, row.Phase = ctSkipped, "Could not prepare tunnel: "+ctExtraError(err), ""
+		row.Status, row.Phase = ctSkipped, ""
 		if ctx.Err() != nil {
 			row.Status, row.Detail = ctStopped, "stopped during tunnel setup"
 		} else {
-			row.Failure = ctFailureSetup
+			detail := ctExtraError(err)
+			if ctIsMissingCoreDetail(detail) {
+				row.Detail = ctCoreFailureDetail("Iran", detail)
+				row.Failure = ctFailureCore
+			} else {
+				row.Detail = "Could not prepare tunnel: " + detail
+				row.Failure = ctFailureSetup
+			}
 		}
 		report(row)
 		return false
@@ -815,7 +826,7 @@ func (s *ConnTestIran) cleanupExtra(ctx context.Context, c *connTestCase, row Co
 	}
 	cleaning := row
 	cleaning.Phase = ctPhaseTransportCleanup
-	if row.Failure != ctFailureSetup {
+	if row.Failure != ctFailureSetup && row.Failure != ctFailureCore {
 		cleaning.Detail = "removing temporary tunnel on both servers"
 	}
 	report(cleaning)

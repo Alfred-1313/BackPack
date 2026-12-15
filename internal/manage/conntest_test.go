@@ -385,8 +385,8 @@ func TestConnTestUnavailableHelpersExplainSetupFailure(t *testing.T) {
 	for _, tr := range []string{"naive", "xhttp", "reality", "gost"} {
 		c := &connTestCase{kind: "reverse", tr: tr}
 		s.startManagedCase(c, map[int]bool{}, ConnTestOptions{})
-		if !c.setupFailed || !strings.Contains(c.skip, "unavailable") {
-			t.Errorf("%s did not explain the missing helper: %q", tr, c.skip)
+		if c.failure != ctFailureCore || !strings.Contains(c.skip, "unavailable") || !strings.Contains(c.skip, "core is not installed") {
+			t.Errorf("%s did not explain the missing helper: failure=%q skip=%q", tr, c.failure, c.skip)
 		}
 	}
 }

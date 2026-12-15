@@ -195,6 +195,8 @@ func ctStatusLabel(r ConnTestResult) string {
 	switch r.Failure {
 	case ctFailureTimeout:
 		return "Timeout"
+	case ctFailureCore:
+		return "Missing core"
 	case ctFailureSetup:
 		return "Setup failed"
 	}
