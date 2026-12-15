@@ -29,7 +29,7 @@ import (
 
 const (
 	Prefix     = "cptunnel-"
-	DefaultSNI = "cp-tunnel.local"
+	DefaultSNI = "www.cloudflare.com"
 )
 
 var (
@@ -106,10 +106,11 @@ func EffectiveBackhaulMaxAge(c config.CPTunnelConfig) int {
 }
 
 // ProbeLoopbackPort derives a deterministic loopback-only health-probe port on
-// Kharej so Iran can verify real split-path upload+download connectivity.
+// Kharej outside Linux's ephemeral port range (32768-60999) so Iran can verify
+// real split-path upload+download connectivity without ephemeral collisions.
 func ProbeLoopbackPort(name, token string) uint16 {
 	h := sha256.Sum256([]byte("cptunnel-probe-port-v1:" + name + ":" + token))
-	return uint16(42000 + (binary.BigEndian.Uint16(h[:2]) % 16000))
+	return uint16(24000 + (binary.BigEndian.Uint16(h[:2]) % 8000))
 }
 
 func Validate(c config.CPTunnelConfig) error {
@@ -323,8 +324,9 @@ func BuildIranXrayJSON(c config.CPTunnelConfig, bundle CertBundle, localUploadPo
 	}
 	sni := EffectiveSNI(c)
 	tlsVerify := map[string]any{
-		"serverName": sni,
-		"alpn":       []string{"h2"},
+		"serverName":  sni,
+		"fingerprint": "firefox",
+		"alpn":        []string{"h2", "http/1.1"},
 		"certificates": []any{
 			map[string]any{
 				"certificate": []string{string(bundle.CAPEM)},
@@ -332,25 +334,36 @@ func BuildIranXrayJSON(c config.CPTunnelConfig, bundle CertBundle, localUploadPo
 			},
 		},
 	}
-	xhttpSettings := map[string]any{
+	dlXHTTP := map[string]any{
 		"path": bundle.Path,
-		"mode": "stream-up",
-		"extra": map[string]any{
-			"downloadSettings": map[string]any{
-				"address":       c.KharejHost,
-				"port":          int(EffectiveDownloadPort(c)),
-				"network":       "xhttp",
-				"security":      "tls",
-				"tlsSettings":   tlsVerify,
-				"xhttpSettings": map[string]any{"path": bundle.Path, "mode": "auto"},
-			},
-		},
+		"mode": "auto",
 	}
+	var xmux map[string]any
 	switch c.Profile {
 	case "aggressive":
-		xhttpSettings["xmux"] = map[string]any{"maxConcurrency": "1"}
+		xmux = map[string]any{"maxConcurrency": "2"}
 	case "turbo":
-		xhttpSettings["xmux"] = map[string]any{"maxConcurrency": "4"}
+		xmux = map[string]any{"maxConcurrency": "4"}
+	default:
+		xmux = map[string]any{"maxConcurrency": "8"}
+	}
+	extra := map[string]any{
+		"scMaxEachPostBytes":   "131072",
+		"scMinPostsIntervalMs": "10",
+		"xmux":                 xmux,
+		"downloadSettings": map[string]any{
+			"address":       c.KharejHost,
+			"port":          int(EffectiveDownloadPort(c)),
+			"network":       "xhttp",
+			"security":      "tls",
+			"tlsSettings":   tlsVerify,
+			"xhttpSettings": dlXHTTP,
+		},
+	}
+	xhttpSettings := map[string]any{
+		"path":  bundle.Path,
+		"mode":  "packet-up",
+		"extra": extra,
 	}
 	return json.MarshalIndent(map[string]any{
 		"log":      map[string]any{"loglevel": "warning", "access": "none"},
@@ -664,10 +677,9 @@ func Run(ctx context.Context, name string, c config.CPTunnelConfig) error {
 			return err
 		}
 		stopProbe, err = serveProbeResponder(runCtx, name, c.Token, c.IranHost, remoteProbePort)
-		if err != nil {
-			return fmt.Errorf("CP-Tunnel probe listener: %w", err)
+		if err == nil {
+			defer stopProbe()
 		}
-		defer stopProbe()
 		dlListen := ":" + strconv.Itoa(int(EffectiveDownloadPort(c)))
 		backListen := ":" + strconv.Itoa(int(c.Port))
 		coreAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(corePort)))

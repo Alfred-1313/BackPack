@@ -217,7 +217,9 @@ function settled(v) {
     waiting && `${waiting} awaiting setup`,
   ].filter(Boolean).join(' · ') + '. Ready transports start together after setup.';
   const speed = live.find(r => r.phase === 'speed');
-  if (speed) return `Measuring download and upload on ${speed.name}.`;
+  if (speed) return speed.tr?.startsWith('cptunnel-')
+    ? `Measuring upload on ${speed.name}.`
+    : `Measuring download and upload on ${speed.name}.`;
   const checking = live.filter(r => r.phase === 'transport-echo' || (r.status === 'testing' && !r.phase && r.tried > 0)).length;
   const connecting = live.filter(r => r.phase === 'transport-connect').length;
   if (checking || connecting) return [

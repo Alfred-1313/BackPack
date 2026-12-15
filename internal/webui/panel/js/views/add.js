@@ -225,14 +225,14 @@ export function addView(ctx, replaceName = '') {
         const choice = directSetup() || reverseSetup();
         if (choice?.mode?.startsWith('gost-direct') || choice?.mode === 'reverse-mux') return true;
         if (mtMode.value !== 'web') return false;
-        return !!(omniMTProxy() || choice?.ctunnel || choice?.cptunnel || choice?.wattunnel || choice?.dagger ||
+        return !!(omniMTProxy() || choice?.ctunnel || choice?.wattunnel || choice?.dagger ||
           choice?.pahlavi || choice?.pengu && choice.tun || choice?.mode === 'matrix' ||
           choice?.mode === 'easytier' || chosen.direction === 'direct' && !choice && chosen.carrier !== 'pck');
       };
 
       function mtProxyModes() {
         const choice = directSetup() || reverseSetup();
-        if (choice?.udp2raw || (choice?.pahlavi && pahlaviAuto?.checked())) return [];
+        if (choice?.udp2raw || choice?.cptunnel || (choice?.pahlavi && pahlaviAuto?.checked())) return [];
         if (choice || chosen.direction === 'direct') return ['native', 'web'];
         const carrier = (chosen.transport || '').replace(/^(native|backhaul)-/, '$1/');
         return (opts.mtProxyReverse || []).includes(carrier) ? ['native', 'web'] : [];
@@ -261,9 +261,10 @@ export function addView(ctx, replaceName = '') {
           return;
         }
         mtHint.textContent = !modes.length
-          ? 'This transport has no supported TCP forwarding rule for MTProxy.'
+          ? cTunnelSetup()?.cptunnel
+            ? 'MTProxy is not supported on CP-Tunnel (split-path XHTTP is for VPN clients using downloadSettings).'
+            : 'This transport has no supported TCP forwarding rule for MTProxy.'
           : cTunnelSetup()?.ctunnel ? 'The proxy uses a TCP forward through C-Tunnel.'
-            : cTunnelSetup()?.cptunnel ? 'The proxy uses a TCP forward through CP-Tunnel split-path XHTTP.'
             : cTunnelSetup()?.wattunnel ? 'The proxy uses a TCP forward configured on both WatTunnel endpoints.'
             : cTunnelSetup()?.ezTunnel ? 'The proxy uses a TCP forward configured on both EZTunnel endpoints. WEB requires a loopback-only mapping.'
             : mtMode.value === 'web' ? 'Uses a loopback forwarding rule. The public HTTPS endpoint needs a domain and a certificate on port 443.'
@@ -1428,7 +1429,7 @@ export function addView(ctx, replaceName = '') {
         }
         if (result && mtMode.value) {
           const pahlavi = !!reverseSetup()?.pahlavi;
-          const prepare = (pahlavi || cTunnelSetup()?.ctunnel || cTunnelSetup()?.cptunnel || cTunnelSetup()?.wattunnel || cTunnelSetup()?.ezTunnel) && !replacement && up;
+          const prepare = (pahlavi || cTunnelSetup()?.ctunnel || cTunnelSetup()?.wattunnel || cTunnelSetup()?.ezTunnel) && !replacement && up;
           const port = prepare && !deferProxyPorts() ? Number(mtEntry.value) : 0;
           const destination = pahlavi ? port : Number(mtExit.value);
           const tunnelID = omniMTProxy() ? 'routed:backpack-omni-' + name
@@ -2028,7 +2029,7 @@ export function addView(ctx, replaceName = '') {
             const forward = direct ? directForward : reverseForward;
             forward.closest('.f3').querySelector('.hint').textContent =
               setup.ctunnel ? 'Enter 443 or 443=8443. C-Tunnel forwards TCP and UDP to Kharej.'
-                : setup.cptunnel ? 'Enter 443 or 443=8443. CP-Tunnel forwards TCP (and UDP when enabled) over split-path XHTTP.'
+                : setup.cptunnel ? 'Enter your Kharej XHTTP inbound port, e.g. 2087 or 2087=2087. Upload goes through Iran; download comes directly from Kharej via downloadSettings.'
                 : setup.ezTunnel ? 'Enter 443 or 443=8443. This forwards to a port on Kharej.'
                   : 'Enter 443 or 443=8443. Use udp:443 for UDP only, or enable UDP forwarding for both protocols.';
             if (setup.udp2raw) {
@@ -2523,7 +2524,7 @@ export function addView(ctx, replaceName = '') {
         perf.append(watGroup);
         watTunnelFields = {group: watGroup, mtu: watMTU, portEnd: watPortEnd, portEndRow: watPortEndRow};
         const cpDownloadPort = el('input', {id: 'cptunnel-download-port', type: 'number', min: 1, max: 65535, placeholder: 'Backhaul port + 1'});
-        const cpSNI = el('input', {id: 'cptunnel-sni', type: 'text', maxlength: 253, autocomplete: 'off', spellcheck: 'false', placeholder: 'cp-tunnel.local (default)'});
+        const cpSNI = el('input', {id: 'cptunnel-sni', type: 'text', maxlength: 253, autocomplete: 'off', spellcheck: 'false', placeholder: 'www.cloudflare.com (default)'});
         const cpMaxStreams = el('input', {id: 'cptunnel-max-streams', type: 'number', min: 0, max: 100000, placeholder: '0 (unlimited)'});
         const cpMaxAge = el('input', {id: 'cptunnel-max-age', type: 'number', min: 30, max: 86400, placeholder: 'Preset default'});
         const cpGroup = el('div', {class: 'grp3', hidden: true},
@@ -2532,7 +2533,7 @@ export function addView(ctx, replaceName = '') {
             el('div', {class: 'f3'}, el('label', {for: cpDownloadPort.id, text: 'Download TLS port'}), cpDownloadPort,
               el('div', {class: 'hint', text: 'Separate TLS download port on Kharej. Blank uses backhaul port + 1.'})),
             el('div', {class: 'f3'}, el('label', {for: cpSNI.id, text: 'Download TLS SNI'}), cpSNI,
-              el('div', {class: 'hint', text: 'Optional hostname for TLS SNI (DownloadTLSName). Blank uses cp-tunnel.local.'})),
+              el('div', {class: 'hint', text: 'Optional hostname for TLS SNI (DownloadTLSName). Blank uses www.cloudflare.com.'})),
             el('div', {class: 'f3'}, el('label', {for: cpMaxStreams.id, text: 'Max concurrent streams'}), cpMaxStreams,
               el('div', {class: 'hint', text: '0 or blank disables stream limits (CP-Tunnel default).'})),
             el('div', {class: 'f3'}, el('label', {for: cpMaxAge.id, text: 'Backhaul rotation (seconds)'}), cpMaxAge,
@@ -2945,7 +2946,7 @@ export function addView(ctx, replaceName = '') {
         const valid = port => /^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535;
         if (!valid(entry)) return '';
         if (reverseSetup()?.pahlavi) return entry;
-        if (cTunnelSetup()?.ctunnel || cTunnelSetup()?.cptunnel || cTunnelSetup()?.wattunnel) return entry + '=' + mtExit.value.trim();
+        if (cTunnelSetup()?.ctunnel || cTunnelSetup()?.wattunnel) return entry + '=' + mtExit.value.trim();
         return (mtMode.value === 'web' ? '127.0.0.1:' : '') + entry + '=' + mtExit.value.trim();
       }
 

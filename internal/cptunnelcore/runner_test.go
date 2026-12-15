@@ -157,8 +157,22 @@ func TestBuildConfigs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(iranXray), `"downloadSettings"`) || !strings.Contains(string(iranXray), `"cdn.example.org"`) {
-		t.Fatalf("iran xray JSON missing split-path downloadSettings: %s", iranXray)
+	if !strings.Contains(string(iranXray), `"downloadSettings"`) || !strings.Contains(string(iranXray), `"cdn.example.org"`) || !strings.Contains(string(iranXray), `"xmux"`) {
+		t.Fatalf("iran xray JSON missing split-path downloadSettings or extra.xmux: %s", iranXray)
+	}
+	var iranDoc struct {
+		Outbounds []struct {
+			StreamSettings struct {
+				XHTTPSettings struct {
+					Extra struct {
+						XMux map[string]any `json:"xmux"`
+					} `json:"extra"`
+				} `json:"xhttpSettings"`
+			} `json:"streamSettings"`
+		} `json:"outbounds"`
+	}
+	if err := json.Unmarshal(iranXray, &iranDoc); err != nil || len(iranDoc.Outbounds) == 0 || iranDoc.Outbounds[0].StreamSettings.XHTTPSettings.Extra.XMux["maxConcurrency"] != "2" {
+		t.Fatalf("expected extra.xmux.maxConcurrency=2 in iran xray JSON: %s", iranXray)
 	}
 	exitXray, err := BuildExitXrayJSON(bundle, 41004)
 	if err != nil {

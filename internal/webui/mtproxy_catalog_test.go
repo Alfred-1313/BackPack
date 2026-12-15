@@ -148,6 +148,14 @@ func TestMTProxyCatalog(t *testing.T) {
 	}
 }
 
+func TestCPTunnelNotMTProxyEligible(t *testing.T) {
+	for _, role := range []string{"server", "client"} {
+		if mtProxyEligible(manage.Tunnel{Transport: "cptunnel/xhttp", Role: role}) {
+			t.Fatalf("cptunnel/xhttp (%s) must not be MTProxy-eligible", role)
+		}
+	}
+}
+
 func TestGOSTMTProxyUsesOnlyAuthorizedRelayTarget(t *testing.T) {
 	for _, raw := range []string{
 		`{"ServeNodes":["tcp://0.0.0.0:443/127.0.0.1:9443"],"ChainNodes":["relay+tls://192.0.2.1:9000"]}`,

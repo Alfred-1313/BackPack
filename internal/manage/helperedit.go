@@ -102,7 +102,7 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 		s.Family, s.Transport = cptunnelcore.Label, cptunnelcore.LabelFor(c.Method)
 		choice("profile", "Performance preset", connection, c.Profile, true, "balance", "turbo", "aggressive")
 		number("download_port", "Download TLS port (0 uses backhaul port + 1)", carrier, int(c.DownloadPort), 0, 65535, true)
-		input("sni", "Download TLS SNI (empty uses cp-tunnel.local)", carrier, c.SNI, true)
+		input("sni", "Download TLS SNI (empty uses www.cloudflare.com)", carrier, c.SNI, true)
 		number("max_streams", "Max concurrent streams (0 = unlimited)", tune, c.MaxStreams, 0, 100000, true)
 		number("backhaul_max_age", "Backhaul rotation seconds (0 uses preset default)", tune, c.BackhaulMaxAge, 0, 86400, true)
 		if c.Side == "iran" {

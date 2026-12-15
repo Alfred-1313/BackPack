@@ -349,7 +349,8 @@ func ConnTestSuiteBest(paths []ConnTestPath) ConnTestBest {
 		if p.State != "done" || b.Transport == "" {
 			continue
 		}
-		if best.Transport == "" || b.Mbps > best.Mbps || (b.Mbps == best.Mbps && b.RTTms < best.RTTms) {
+		bm, curm := ctSpeedMetric(b.Mbps, b.UploadMbps), ctSpeedMetric(best.Mbps, best.UploadMbps)
+		if best.Transport == "" || bm > curm || (bm == curm && b.RTTms < best.RTTms) {
 			best = b
 		}
 	}

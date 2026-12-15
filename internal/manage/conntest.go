@@ -1410,9 +1410,19 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 			reportRow(i, r)
 			continue
 		}
-		r.Phase, r.Detail = "speed", "measuring download and upload"
-		reportRow(i, r)
-		speed, err := ctSpeed(ctx, func() (net.Conn, error) { return ctDial(ctx, c, s.link.L3) })
+		var (
+			speed ctSpeedResult
+			err   error
+		)
+		if cptunnelMode(c.tr) {
+			r.Phase, r.Detail = "speed", "measuring upload (Iran -> Kharej)"
+			reportRow(i, r)
+			speed, err = ctSpeedUpload(ctx, func() (net.Conn, error) { return ctDial(ctx, c, s.link.L3) })
+		} else {
+			r.Phase, r.Detail = "speed", "measuring download and upload"
+			reportRow(i, r)
+			speed, err = ctSpeed(ctx, func() (net.Conn, error) { return ctDial(ctx, c, s.link.L3) })
+		}
 		r.Phase, r.Detail = "", ""
 		if ctx.Err() != nil {
 			r.Status, r.Detail = ctStopped, "stopped during speed test"
@@ -1548,7 +1558,11 @@ func (s *ConnTestIran) runStability(ctx context.Context, kharej string, workers 
 // ctPutSpeed writes a passed speed test into its row.
 func ctPutSpeed(r *ConnTestResult, speed ctSpeedResult) {
 	r.Status, r.Mbps, r.UploadMbps, r.SpeedStable = ctOK, speed.download, speed.upload, speed.stable
-	r.PeakMbps, r.UploadPeakMbps, r.SpeedStreams = speed.downloadPeak, speed.uploadPeak, speed.streams
+	streams := speed.streams
+	if streams == 0 {
+		streams = speed.uploadStreams
+	}
+	r.PeakMbps, r.UploadPeakMbps, r.SpeedStreams = speed.downloadPeak, speed.uploadPeak, streams
 	r.Phase, r.Detail = "", ""
 	if !speed.stable {
 		r.Detail = "speed varied during the sample; repeat to confirm"
