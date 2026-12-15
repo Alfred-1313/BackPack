@@ -332,25 +332,32 @@ func BuildIranXrayJSON(c config.CPTunnelConfig, bundle CertBundle, localUploadPo
 			},
 		},
 	}
-	xhttpSettings := map[string]any{
-		"path": bundle.Path,
-		"mode": "stream-up",
-		"extra": map[string]any{
-			"downloadSettings": map[string]any{
-				"address":       c.KharejHost,
-				"port":          int(EffectiveDownloadPort(c)),
-				"network":       "xhttp",
-				"security":      "tls",
-				"tlsSettings":   tlsVerify,
-				"xhttpSettings": map[string]any{"path": bundle.Path, "mode": "auto"},
-			},
+	dlXHTTP := map[string]any{"path": bundle.Path, "mode": "auto"}
+	extra := map[string]any{
+		"downloadSettings": map[string]any{
+			"address":       c.KharejHost,
+			"port":          int(EffectiveDownloadPort(c)),
+			"network":       "xhttp",
+			"security":      "tls",
+			"tlsSettings":   tlsVerify,
+			"xhttpSettings": dlXHTTP,
 		},
 	}
+	var xmux map[string]any
 	switch c.Profile {
 	case "aggressive":
-		xhttpSettings["xmux"] = map[string]any{"maxConcurrency": "1"}
+		xmux = map[string]any{"maxConcurrency": "1"}
 	case "turbo":
-		xhttpSettings["xmux"] = map[string]any{"maxConcurrency": "4"}
+		xmux = map[string]any{"maxConcurrency": "2"}
+	default:
+		xmux = map[string]any{"maxConcurrency": "4"}
+	}
+	extra["xmux"] = xmux
+	dlXHTTP["extra"] = map[string]any{"xmux": xmux}
+	xhttpSettings := map[string]any{
+		"path":  bundle.Path,
+		"mode":  "stream-up",
+		"extra": extra,
 	}
 	return json.MarshalIndent(map[string]any{
 		"log":      map[string]any{"loglevel": "warning", "access": "none"},
