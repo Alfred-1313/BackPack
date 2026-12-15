@@ -61,6 +61,11 @@ func (p *ctHelperProcess) startPengu(ctx context.Context, name string, cfg confi
 	return err
 }
 
+// ctPickPort always checks TCP. Only datagram listeners also need a free UDP port.
+func ctPenguListenerPort(used map[int]bool, mode pengutunnel.Mode) uint16 {
+	return uint16(ctPickPort(used, mode.Network() == "udp"))
+}
+
 func (s *ConnTestIran) setupPengu(ctx context.Context, c *connTestCase, mode pengutunnel.Mode, direction string) error {
 	if err := s.cores.prepare(ctx, c.tr, s.link.CoreVersions); err != nil {
 		return err
@@ -90,10 +95,10 @@ func (s *ConnTestIran) setupPengu(ctx context.Context, c *connTestCase, mode pen
 	}
 	s.mu.Lock()
 	if direction == "reverse" {
-		cfg.Port = uint16(ctPickPort(s.helperPorts, true))
+		cfg.Port = ctPenguListenerPort(s.helperPorts, mode)
 	}
 	if mode.Dualway {
-		cfg.IranPort = uint16(ctPickPort(s.helperPorts, mode.Network() == "tcp"))
+		cfg.IranPort = ctPenguListenerPort(s.helperPorts, mode)
 	}
 	// Only the port the carrier listens on and the health port need to be
 	// distinct. Keep the same health port on the far side for status.

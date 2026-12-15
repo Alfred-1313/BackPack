@@ -330,6 +330,13 @@ svg.x{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke
   width:2px;background:var(--tx);transform:scaleY(0);transition:transform .24s var(--spring)}
 .dlg.add .trgrid .dc.on::before,.dlg.add .trgrid .dp.on::before{transform:scaleY(1)}
 .dlg.add #trlist,.dlg.add .step3direct .trgrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.dlg.add #trlist[data-traffic-bound],.dlg.add .step3direct .trgrid[data-traffic-bound]{
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,284px),1fr))}
+.dlg.add .traffic-summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 12px;
+  margin:0 0 10px;font-size:12px;line-height:1.5;color:var(--mu);font-variant-numeric:tabular-nums}
+.dlg.add .trgrid [data-traffic]{font-size:12px;line-height:1.4;font-weight:600;white-space:nowrap;
+  font-variant-numeric:tabular-nums;color:var(--tx);cursor:help}
+.dlg.add .trgrid [data-traffic].unmeasured{color:var(--dim)}
 @media (max-width:640px){ .dlg.add #trlist,.dlg.add .step3direct .trgrid{grid-template-columns:1fr} }
 .dlg.add .trgrid .rp{position:relative;text-align:left;background:var(--field);border:1px solid var(--ln);
   border-radius:12px;padding:11px 13px;cursor:pointer;overflow:hidden;color:var(--tx);

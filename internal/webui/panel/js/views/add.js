@@ -1,4 +1,5 @@
 import { easyMeshName, transportOption } from '../lib/transports.js';
+import { paintTraffic } from '../ui/traffic.js';
 import { coreError, markCoreAvailability } from '../lib/core-availability.js';
 import { normalizeForwardPorts } from '../lib/forward-ports.js';
 /* Add a tunnel: pick the side, then the transport family, then the transport,
@@ -650,6 +651,7 @@ export function addView(ctx, replaceName = '') {
         const spdIn = spd?.nextElementSibling;
         if (spdIn && spdIn.name === 'tune.speed' && !speedOK && spdIn.value !== 'none') {
           spdIn.value = 'none';
+          refreshRatios();
           spdIn.dataset.drawn = '1';
           if (spd.childNodes[0]) spd.childNodes[0].textContent = 'None';
         }
@@ -695,6 +697,23 @@ export function addView(ctx, replaceName = '') {
          engine, and the lists its fine-tune menus offer. */
       let directOpts = null;
       const directCarriers = () => directOpts?.carriers || [];
+      function paintRatios(grid, direction) {
+        paintTraffic(grid, direction, {
+          xdi: root.querySelector('input[name="fec"]')?.checked ? 'fec' : '',
+          tcpmux: root.querySelector('input[name="tune.speed"]')?.value,
+          easytier: easyTierProtocol.value,
+          'easytier-reverse': easyTierProtocol.value,
+          'backhaul-tun-ipx': backhaulProfile.value,
+          'dagger-tun': root.querySelector('#dagger-tunProfile')?.value,
+        });
+      }
+      function refreshRatios() {
+        paintRatios(directChoices.querySelector('.trgrid'), 'direct');
+        paintRatios(root.querySelector('#trlist'), 'reverse');
+      }
+      root.addEventListener('change', event => {
+        if (event.target.matches('#easyTierProtocol, #backhaulIPXProfile, #dagger-tunProfile')) refreshRatios();
+      });
       async function paintCarriers() {
         const grid = directChoices.querySelector('.trgrid');
         try { directOpts = await api.directOptions(); } catch (e) { oops(e); }
@@ -705,8 +724,9 @@ export function addView(ctx, replaceName = '') {
           const needsRoot = c.needsRoot ? '<span class="root2">needs root</span>' : '';
           return `<button class="dc${c.value === chosen.carrier ? ' on' : ''}" data-car="${esc(c.value)}"
             data-fn="setCar" data-args="'${esc(c.value)}'" title="${esc(c.desc || '')}">
-            <span class="tn2">${transportOption(c.value, c.label)}${needsRoot}</span></button>`;
+            <span class="tn2">${transportOption(c.value, c.label)}<span data-traffic="${esc(c.value)}"></span>${needsRoot}</span></button>`;
         }).join('');
+        paintRatios(grid, 'direct');
         markCores(grid);
         applyShape();
         showPresetDefaults();
@@ -725,8 +745,9 @@ export function addView(ctx, replaceName = '') {
         list.innerHTML = entries.map(item => {
           const root2 = item.needsRoot || /needs root/i.test(item.desc || '') ? '<span class="root2">needs root</span>' : '';
           return `<button class="tr${item.value === chosen.transport ? ' on' : ''}" data-fn="setTr" data-args="'${esc(item.value)}'">
-            <span class="tn2">${transportOption(item.value, item.label)}${root2}</span></button>`;
+            <span class="tn2">${transportOption(item.value, item.label)}<span data-traffic="${esc(item.value)}"></span>${root2}</span></button>`;
         }).join('');
+        paintRatios(list, 'reverse');
         markCores(list);
         applyFields();
         applyPresets();
@@ -823,6 +844,7 @@ export function addView(ctx, replaceName = '') {
             input.checked = sw.classList.contains('on');
             delete input.dataset.drawn;
             sw.setAttribute('aria-checked', String(input.checked));
+            if (name === 'fec') refreshRatios();
           };
           sw.addEventListener('click', flip);
           sw.addEventListener('keydown', ev => {
@@ -859,6 +881,7 @@ export function addView(ctx, replaceName = '') {
               close4();
               // Splash is offered with an encryption; see transportRows.
               if (sel.id === 'ft-encryption' || sel.id === 'ft-speed') transportRows();
+              if (sel.id === 'ft-speed') refreshRatios();
               if (sel.id === 'ft-portProtocol' || sel.id === 'dt-portProtocol') scheduleForwardCheck();
             });
             menu.append(opt);
@@ -2880,6 +2903,7 @@ export function addView(ctx, replaceName = '') {
         await carriersReady;
         if (!root.isConnected) return;
         stageReplacement();
+        refreshRatios();
         previousFields = readTunnelFields().body;
       }
       reveal();
