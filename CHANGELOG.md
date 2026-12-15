@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.63
+
+- Add Tunnel and the transport picker in Edit show a measured traffic multiplier beside the core. Direct and Reverse use separate samples. Select a transport for upload and download medians or the UDP round-trip result.
+- The [measurement notes](https://github.com/Alfred-1313/BackPack/blob/v2.0.63/docs/traffic-multipliers.md) explain the Türkiye–Finland Turbo reference, variable results (≈) and missing measurements (—). No benchmark runs when you open the panel.
+- Fixed PenguTunnel Connection Test port selection. UDP Dualway now checks UDP availability on both ends. TCP Dualway no longer rejects a port just because UDP uses it.
+
 ## v2.0.62
 
 - Fixed the Connection Test CLI's CORE column. Split XHTTP now shows CP-Tunnel, all C-Tunnel modes show C-Tunnel, and direct EasyTier TCP shows EasyTier. The live table and final report use the core identifiers from test setup and have room for the full DaggerConnect label.

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/cryptotest"
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
@@ -69,6 +70,31 @@ func TestPenguCatalogCoversInstallerTransports(t *testing.T) {
 	}
 	if count := len(ctPenguCases()); count != 34 {
 		t.Fatalf("Connection Test has %d cases, want 21 Direct and 13 Reverse", count)
+	}
+}
+
+func TestCTPenguDualwayPortChecksTheCarrierNetwork(t *testing.T) {
+	// Replay the same candidate with UDP occupied and TCP still available.
+	cryptotest.SetGlobalRandom(t, 63)
+	port := ctPickPort(map[int]bool{}, true)
+	if port == 0 {
+		t.Fatal("no free test port")
+	}
+	busy, err := net.ListenPacket("udp", ":"+strconv.Itoa(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	for _, name := range []string{"udp-dualway", "tcp-dualway", "dns"} {
+		mode, ok := pengutunnel.Find(name)
+		if !ok {
+			t.Fatal(name)
+		}
+		cryptotest.SetGlobalRandom(t, 63)
+		got := ctPenguListenerPort(map[int]bool{}, mode)
+		if got == 0 || (int(got) == port) != (name == "tcp-dualway") {
+			t.Errorf("%s picked %d, UDP port %d is in use", name, got, port)
+		}
 	}
 }
 
