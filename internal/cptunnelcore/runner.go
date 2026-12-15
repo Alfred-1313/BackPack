@@ -106,10 +106,11 @@ func EffectiveBackhaulMaxAge(c config.CPTunnelConfig) int {
 }
 
 // ProbeLoopbackPort derives a deterministic loopback-only health-probe port on
-// Kharej so Iran can verify real split-path upload+download connectivity.
+// Kharej outside Linux's ephemeral port range (32768-60999) so Iran can verify
+// real split-path upload+download connectivity without ephemeral collisions.
 func ProbeLoopbackPort(name, token string) uint16 {
 	h := sha256.Sum256([]byte("cptunnel-probe-port-v1:" + name + ":" + token))
-	return uint16(42000 + (binary.BigEndian.Uint16(h[:2]) % 16000))
+	return uint16(24000 + (binary.BigEndian.Uint16(h[:2]) % 8000))
 }
 
 func Validate(c config.CPTunnelConfig) error {
@@ -345,12 +346,10 @@ func BuildIranXrayJSON(c config.CPTunnelConfig, bundle CertBundle, localUploadPo
 	}
 	var xmux map[string]any
 	switch c.Profile {
-	case "aggressive":
+	case "aggressive", "turbo":
 		xmux = map[string]any{"maxConcurrency": "1"}
-	case "turbo":
-		xmux = map[string]any{"maxConcurrency": "2"}
 	default:
-		xmux = map[string]any{"maxConcurrency": "4"}
+		xmux = map[string]any{"maxConcurrency": "2"}
 	}
 	extra["xmux"] = xmux
 	dlXHTTP["extra"] = map[string]any{"xmux": xmux}
@@ -671,10 +670,9 @@ func Run(ctx context.Context, name string, c config.CPTunnelConfig) error {
 			return err
 		}
 		stopProbe, err = serveProbeResponder(runCtx, name, c.Token, c.IranHost, remoteProbePort)
-		if err != nil {
-			return fmt.Errorf("CP-Tunnel probe listener: %w", err)
+		if err == nil {
+			defer stopProbe()
 		}
-		defer stopProbe()
 		dlListen := ":" + strconv.Itoa(int(EffectiveDownloadPort(c)))
 		backListen := ":" + strconv.Itoa(int(c.Port))
 		coreAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(corePort)))
