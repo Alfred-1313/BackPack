@@ -164,7 +164,7 @@ func TestTLSPreflightCannotTurnFailedTunnelIntoSuccess(t *testing.T) {
 		t.Fatalf("preflight changed verdict or was lost on the wire: %+v", peer)
 	}
 	text := ConnTestTable([]ConnTestResult{peer})
-	for _, want := range []string{"DOWN", "never carried traffic", ":8443", "separate connections", "not a tunnel traffic check"} {
+	for _, want := range []string{"Down", "never carried traffic", ":8443", "separate connections", "tunnel traffic is measured separately", "requires real authenticated, sustained traffic"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in %s", want, text)
 		}

@@ -69,7 +69,7 @@ const samples = {
 
   tunnelDefaults: [[{ preset: 'balanced', role: 'server', transport: 'tcp' }]],
   tunnelToken: [[]], tunnelSuggest: [[]],
-  tunnelCreate: [[{}]], linkApply: [['backpack://example']], directOptions: [[]], directDefaults: [['iran']], directCreate: [[{}]],
+  tunnelCreate: [[{}]], directOptions: [[]], directDefaults: [['iran']], directCreate: [[{}]],
   health: [[]], linkTestStatus: [[]], linkTestRun: [['t1']],
   xrayReleases: [[]], xrayCoreStatus: [[], ['xray-core-1']], xrayCoreUpdate: [['26.7.28']],
   waterWallUpdateCheck: [[]], waterWallCoreStatus: [[], ['waterwall-core-1']], waterWallCoreUpdate: [['v1.6.0']],

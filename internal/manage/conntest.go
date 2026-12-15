@@ -324,6 +324,18 @@ func ctConfig(l ConnTestLink) string {
 	l.Cases = append([]ShareLink(nil), l.Cases...)
 	for i := range l.Cases {
 		l.Cases[i].Tok = ""
+		// Reverse clients never use Iran's forwarded port mappings, and cases
+		// share the top-level host/preset; omitting those keeps the payload
+		// inside a single packet.
+		if l.Cases[i].Kind == "reverse" {
+			l.Cases[i].Ports = ""
+		}
+		if l.Cases[i].Host != "" && l.Cases[i].Host == l.Host {
+			l.Cases[i].Host = ""
+		}
+		if l.Cases[i].Preset != "" && l.Cases[i].Preset == l.Preset {
+			l.Cases[i].Preset = ""
+		}
 	}
 	raw, _ := json.Marshal(l)
 	return gzipB64(raw)
@@ -347,6 +359,12 @@ func fetchConnTestLink(ctx context.Context, a connTestAddr) (ConnTestLink, error
 			out.pairKey = a.PairKey
 			for i := range out.Cases {
 				out.Cases[i].Tok = ctCaseToken(a.Tok, out.Cases[i].Kind, ctTestName(out.Cases[i]))
+				if out.Cases[i].Host == "" {
+					out.Cases[i].Host = out.Host
+				}
+				if out.Cases[i].Preset == "" {
+					out.Cases[i].Preset = out.Preset
+				}
 			}
 			return out, nil
 		}

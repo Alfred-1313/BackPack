@@ -309,9 +309,10 @@ func TestTheNodePickerReachesBothKindsOfTunnel(t *testing.T) {
 	// The box that pasted a setup link from a second panel used to be checked
 	// beside this one. It is gone: the panel writes the far end itself, so
 	// there is no second panel and nothing to paste.
-	if strings.Contains(html, `id="apaste"`) {
-		t.Error("add.html still has the paste-a-setup-link box, which is the two-pass " +
-			"flow the fleet exists to remove")
+	for _, id := range []string{`id="apaste"`, `id="linkGrp"`, `id="alink"`, `id="alinkGo"`} {
+		if strings.Contains(html, id) {
+			t.Errorf("add.html still has %s (paste-a-setup-link box), which does not belong in this panel's Add a tunnel wizard", id)
+		}
 	}
 
 	rev := strings.Index(html, `<div class="step3rev">`)
