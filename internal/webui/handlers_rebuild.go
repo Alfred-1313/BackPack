@@ -156,6 +156,10 @@ func (s *server) rebuildDestination(r *http.Request, req rebuildRequest, plan ma
 		setup, err = rebuildForm(req.Form, func(f manage.PahlaviForm) (manage.SetupLinkInfo, error) {
 			return commit(func() (manage.SetupLinkInfo, error) { out, err := manage.CreatePahlavi(ctx, f); return out.Setup, err })
 		})
+	case "cptunnel":
+		setup, err = rebuildForm(req.Form, func(f manage.CPTunnelForm) (manage.SetupLinkInfo, error) {
+			return manage.CreateCPTunnel(ctx, lifetime, f)
+		})
 	case "ctunnel":
 		setup, err = rebuildForm(req.Form, func(f manage.CTunnelForm) (manage.SetupLinkInfo, error) {
 			if f.Direction == "direct" {

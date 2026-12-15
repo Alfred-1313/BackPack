@@ -15,6 +15,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/enginectl"
@@ -61,6 +62,8 @@ func kharejSwitchTable(cfg config.Config) string {
 		return "pengu"
 	case cfg.UDP2Raw.Side == "iran" && udp2rawcore.Validate(cfg.UDP2Raw) == nil:
 		return "udp2raw"
+	case cfg.CPTunnel.Side == "iran" && cptunnelcore.Validate(cfg.CPTunnel) == nil:
+		return "cptunnel"
 	case cfg.CTunnel.Side == "iran" && ctunnelcore.Validate(cfg.CTunnel) == nil:
 		return "ctunnel"
 	case cfg.WatTunnel.Side == "iran" && wattunnelcore.Validate(cfg.WatTunnel) == nil:
@@ -120,6 +123,8 @@ func PrepareKharejSetup(ctx context.Context, name, requestedHost string) (SetupL
 		if host == "" && strings.HasPrefix(cfg.L3.Addr, "[::]") {
 			host, err = setupPublicAddress("ipv6")
 		}
+	case table == "cptunnel":
+		kind, host = "direct", cfg.CPTunnel.IranHost
 	case table == "ctunnel":
 		kind, host = cfg.CTunnel.Direction, cfg.CTunnel.IranHost
 	case table == "wattunnel":
@@ -203,6 +208,8 @@ func PrepareKharejSetup(ctx context.Context, name, requestedHost string) (SetupL
 	stage.GRE, stage.Host, stage.SetupMayMoveKharej = portless, host, true
 	stage.Pengu = cfg.Pengu.Present()
 	switch {
+	case cfg.CPTunnel.Present():
+		stage.Install = app.SourceInstallCPTunnelCommand(stage.Link)
 	case cfg.L3.Carrier == l3.CarrierL2TPv3:
 		stage.Install = app.SourceInstallVortexL2Command(stage.Link)
 	case cfg.L3.Carrier == l3.CarrierGRETAP:
@@ -240,6 +247,8 @@ func configuredKharej(cfg config.Config) string {
 		return cfg.Pahlavi.KharejHost
 	case cfg.Paqet.Present():
 		return cfg.Paqet.KharejHost
+	case cfg.CPTunnel.Present():
+		return cfg.CPTunnel.KharejHost
 	case cfg.CTunnel.Present():
 		return cfg.CTunnel.KharejHost
 	case cfg.WatTunnel.Present():
@@ -437,6 +446,14 @@ func changeHelperKharej(table map[string]any, cfg config.Config, tableName, peer
 			err = udp2rawcore.Validate(next)
 		}
 		key = next.Token
+	case "cptunnel":
+		next := cfg.CPTunnel
+		next.KharejHost = peer
+		next.Token, err = ctunnelSecret()
+		if err == nil {
+			err = cptunnelcore.Validate(next)
+		}
+		key = next.Token
 	case "ctunnel":
 		next := cfg.CTunnel
 		next.KharejHost = peer
@@ -563,6 +580,8 @@ func kharejConnected(parent context.Context, cfg config.Config, name string) boo
 		return err == nil && IsActive(app.ServiceName(name)) && reading.Connected()
 	case cfg.L3.Carrier == l3.CarrierEasyTier:
 		return switchedRoutedPeer(parent, name, cfg.L3.LocalIP, cfg.L3.PeerIP)
+	case cfg.CPTunnel.Present():
+		return IsActive(app.ServiceName(name)) && cptunnelcore.Connected(name)
 	case cfg.CTunnel.Present():
 		return IsActive(app.ServiceName(name)) && ctunnelcore.Connected(name)
 	case cfg.WatTunnel.Present():

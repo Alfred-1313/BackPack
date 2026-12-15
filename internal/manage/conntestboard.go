@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/eztunnelcore"
@@ -58,6 +59,9 @@ func ctNameOf(kind, tr string) string {
 }
 
 func ctName(tr string) string {
+	if cptunnelMode(tr) {
+		return cptunnelcore.LabelFor(tr)
+	}
 	if ctunnelMode(tr) {
 		return ctunnelcore.LabelFor(tr)
 	}

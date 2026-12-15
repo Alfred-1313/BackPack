@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
@@ -53,6 +54,7 @@ var coreUpdaters = []coreUpdater{
 	{"matrix", matrix.Label, matrix.UpdatesSupported, latestCoreUpdate(matrix.CheckUpdate, func(r matrix.UpdateCheck) string { return r.Latest }, matrix.InstallUpdate)},
 	{"easy-mesh", easytier.Label, easytier.UpdatesSupported, latestCoreUpdate(easytier.CheckUpdate, func(r easytier.UpdateCheck) string { return r.Latest }, easytier.InstallUpdate)},
 	{"ctunnel", ctunnelcore.Label, ctunnelcore.Supported, latestCoreUpdate(ctunnelcore.CheckUpdate, func(r ctunnelcore.Release) string { return r.Latest }, ctunnelcore.InstallUpdate)},
+	{"cptunnel", cptunnelcore.Label, cptunnelcore.Supported, latestCoreUpdate(cptunnelcore.CheckUpdate, func(r cptunnelcore.Release) string { return r.Latest }, cptunnelcore.InstallUpdate)},
 	{"wattunnel", wattunnelcore.Label, wattunnelcore.Supported, latestCoreUpdate(wattunnelcore.CheckUpdate, func(r wattunnelcore.Release) string { return r.Latest }, wattunnelcore.InstallUpdate)},
 	{"udp2raw", udp2rawcore.Label, udp2rawcore.Supported, latestCoreUpdate(udp2rawcore.CheckUpdate, func(r udp2rawcore.Release) string { return r.Latest }, udp2rawcore.InstallUpdate)},
 	{"eztunnel", eztunnelcore.Label, eztunnelcore.Supported, latestCoreUpdate(eztunnelcore.CheckUpdate, func(r eztunnelcore.Release) string { return r.Latest }, eztunnelcore.InstallUpdate)},

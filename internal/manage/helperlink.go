@@ -13,6 +13,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/manage/core"
@@ -70,7 +71,7 @@ func daggerShare(name string, c config.DaggerConfig) ShareLink {
 }
 
 func importedLink(tr string) bool {
-	return tr == "paqet-kcp" || tr == pahlavi.Transport || strings.HasPrefix(tr, udp2rawcore.Prefix) || strings.HasPrefix(tr, eztunnelcore.Prefix) || strings.HasPrefix(tr, wattunnelcore.Prefix) || strings.HasPrefix(tr, ctunnelcore.Prefix) || strings.HasPrefix(tr, pengutunnel.Prefix) || strings.HasPrefix(tr, "native-") || strings.HasPrefix(tr, "backhaul-") || strings.HasPrefix(tr, "dagger-")
+	return tr == "paqet-kcp" || tr == pahlavi.Transport || strings.HasPrefix(tr, udp2rawcore.Prefix) || strings.HasPrefix(tr, eztunnelcore.Prefix) || strings.HasPrefix(tr, wattunnelcore.Prefix) || strings.HasPrefix(tr, ctunnelcore.Prefix) || strings.HasPrefix(tr, cptunnelcore.Prefix) || strings.HasPrefix(tr, pengutunnel.Prefix) || strings.HasPrefix(tr, "native-") || strings.HasPrefix(tr, "backhaul-") || strings.HasPrefix(tr, "dagger-")
 }
 
 func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
@@ -100,6 +101,9 @@ func applyImportedLink(l ShareLink, o LinkApplyOptions) (LinkApplied, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 	defer cancel()
+	if strings.HasPrefix(l.Tr, cptunnelcore.Prefix) {
+		return applyCPTunnelPeer(ctx, l, uint16(port))
+	}
 	if strings.HasPrefix(l.Tr, ctunnelcore.Prefix) {
 		return applyCTunnelPeer(ctx, l, uint16(port))
 	}

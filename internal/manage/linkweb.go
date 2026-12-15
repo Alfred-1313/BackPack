@@ -57,6 +57,21 @@ type SetupLinkInfo struct {
 func SetupLinkFor(name, host string) (SetupLinkInfo, error) {
 	requestedHost := strings.Trim(strings.TrimSpace(host), "[]")
 	cfg, cfgErr := LoadTunnelConfig(name)
+	if cfgErr == nil && cfg.CPTunnel.Present() {
+		if cfg.CPTunnel.Side != "iran" {
+			return SetupLinkInfo{}, fmt.Errorf("open CP-Tunnel Setup on Iran")
+		}
+		link := cpTunnelShare(name, cfg.CPTunnel)
+		info, err := importedSetupLink(link)
+		if err == nil {
+			info.Install = app.SourceInstallCPTunnelCommand(info.Link)
+		}
+		info.CanMoveKharej = err == nil && kharejSwitchTable(cfg) != ""
+		if err == nil && supportsPeerMove(link) {
+			info.MovePeerApply = movePeerCommand(info.Link, link.Host, reverseMoveHostFor(requestedHost, link.Host))
+		}
+		return info, err
+	}
 	if cfgErr == nil && cfg.CTunnel.Present() {
 		if cfg.CTunnel.Side != "iran" {
 			return SetupLinkInfo{}, fmt.Errorf("open C-Tunnel Setup on Iran")

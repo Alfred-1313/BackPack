@@ -16,6 +16,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/eztunnelcore"
@@ -96,6 +97,19 @@ func helperSettings(cfg config.Config) (string, HelperSettings) {
 	}
 
 	switch {
+	case cfg.CPTunnel.Present():
+		c := cfg.CPTunnel
+		s.Family, s.Transport = cptunnelcore.Label, cptunnelcore.LabelFor(c.Method)
+		choice("profile", "Performance preset", connection, c.Profile, true, "balance", "turbo", "aggressive")
+		number("download_port", "Download TLS port (0 uses backhaul port + 1)", carrier, int(c.DownloadPort), 0, 65535, true)
+		input("sni", "Download TLS SNI (empty uses cp-tunnel.local)", carrier, c.SNI, true)
+		number("max_streams", "Max concurrent streams (0 = unlimited)", tune, c.MaxStreams, 0, 100000, true)
+		number("backhaul_max_age", "Backhaul rotation seconds (0 uses preset default)", tune, c.BackhaulMaxAge, 0, 86400, true)
+		if c.Side == "iran" {
+			forwards(strings.Join(c.Ports, ", "))
+			add("accept_udp", "Carry UDP as well as TCP", ports, "checkbox", c.AcceptUDP, false, 0, 0)
+		}
+		return "cptunnel", s
 	case cfg.CTunnel.Present():
 		c := cfg.CTunnel
 		s.Family, s.Transport = ctunnelcore.Label, ctunnelcore.LabelFor(c.Method)
@@ -499,6 +513,8 @@ func applyHelperPreset(table string, settings map[string]any, preset string, cha
 
 func validateHelperEdit(name string, c config.Config) error {
 	switch {
+	case c.CPTunnel.Present():
+		return cptunnelcore.Validate(c.CPTunnel)
 	case c.CTunnel.Present():
 		return ctunnelcore.Validate(c.CTunnel)
 	case c.WatTunnel.Present():

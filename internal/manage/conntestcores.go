@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/backhaulpremium"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/easytier"
@@ -32,6 +33,8 @@ import (
 // versions. Both ends use the selected release instead of a stale helper pin.
 func ctCoreID(tr string) string {
 	switch {
+	case cptunnelMode(tr):
+		return "cptunnel"
 	case ctunnelMode(tr):
 		return "ctunnel"
 	case udp2rawMode(tr):
@@ -83,6 +86,9 @@ func ctInstalledTestCore(ctx context.Context, id string) string {
 		return v
 	case "vortexl2":
 		v, _ := vortexl2.InstalledVersion()
+		return v
+	case "cptunnel":
+		v, _ := cptunnelcore.InstalledVersion()
 		return v
 	case "ctunnel":
 		v, _ := ctunnelcore.InstalledVersion()
@@ -162,6 +168,14 @@ func ctInstalledTestCore(ctx context.Context, id string) string {
 func ctInstallTestCore(ctx context.Context, id, version string) error {
 	step := func(string) {}
 	switch id {
+	case "cptunnel":
+		if version != "" {
+			if err := cptunnelcore.InstallUpdate(ctx, version); err != nil {
+				return err
+			}
+			return cptunnelcore.Ensure(ctx)
+		}
+		return cptunnelcore.Ensure(ctx)
 	case "ctunnel":
 		if version != "" {
 			return ctunnelcore.InstallUpdate(ctx, version)

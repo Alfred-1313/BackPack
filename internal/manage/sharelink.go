@@ -794,6 +794,11 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 			return "", fmt.Errorf("generate the udp2raw Setup link on Iran")
 		}
 		return udp2rawShare(name, cfg.UDP2Raw)
+	case cfg.CPTunnel.Present():
+		if cfg.CPTunnel.Side != "iran" {
+			return "", fmt.Errorf("generate the CP-Tunnel Setup link on Iran")
+		}
+		return cpTunnelShare(name, cfg.CPTunnel).Encode()
 	case cfg.CTunnel.Present():
 		if cfg.CTunnel.Side != "iran" {
 			return "", fmt.Errorf("generate the C-Tunnel Setup link on Iran")

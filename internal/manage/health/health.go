@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/enginectl"
 	"github.com/backpack/backpack/internal/eztunnelcore"
@@ -96,6 +97,13 @@ func tunnelHealthWith(t core.Tunnel, pairs [][2]string) Health {
 			if failure := PenguStartupError(t.Service); failure != nil {
 				h.State, h.Detail = "offline", failure.Error()
 			}
+		}
+	case strings.HasPrefix(t.Transport, "cptunnel/"):
+		h.Connected = cptunnelcore.Connected(t.Name)
+		if h.Connected {
+			h.State, h.Detail = "online", "CP-Tunnel reports a verified split-path link"
+		} else {
+			h.State, h.Detail = "offline", "CP-Tunnel is waiting for a verified split-path link"
 		}
 	case strings.HasPrefix(t.Transport, "ctunnel/"):
 		h.Connected = ctunnelcore.Connected(t.Name)

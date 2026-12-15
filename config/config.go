@@ -723,6 +723,8 @@ type Config struct {
 	Paqet PaqetConfig `toml:"paqet"`
 	// CTunnel configures the external C-Tunnel layer-4 core.
 	CTunnel CTunnelConfig `toml:"ctunnel"`
+	// CPTunnel configures the external CP-Tunnel split-path VLESS/XHTTP core.
+	CPTunnel CPTunnelConfig `toml:"cptunnel"`
 	// WatTunnel configures the external WatTunnel core.
 	WatTunnel WatTunnelConfig `toml:"wattunnel"`
 	// EZTunnel configures the external EZ-Tunnel core.

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
 )
@@ -211,6 +212,8 @@ func tunnelPortNetwork(transport string) string {
 		transport == "pengu/udp", transport == "pengu/dns", transport == "pengu/udp-dualway",
 		transport == "omni-udp", transport == "omni-hysteria2", transport == "omni-fou", transport == "omni-vxlan":
 		return "udp"
+	case strings.HasPrefix(transport, "cptunnel/"), strings.HasPrefix(transport, cptunnelcore.Prefix):
+		return "tcp"
 	case strings.HasPrefix(transport, "ctunnel/"), strings.HasPrefix(transport, ctunnelcore.Prefix):
 		return strings.ToLower(ctunnelcore.Transport(strings.TrimPrefix(transport, "ctunnel/")).Network)
 	default:

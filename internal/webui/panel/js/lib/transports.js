@@ -58,6 +58,7 @@ export function transportDisplay(id = '', label = id) {
   if (id === 'wattunnel-grpc' || id === 'wattunnel/grpc') return { name: 'gRPC / TLS', source: 'WatTunnel' };
   if (id === 'wattunnel-h2c' || id === 'wattunnel/h2c') return { name: 'HTTP/2 (h2c)', source: 'WatTunnel' };
   if (/^wattunnel[-/]/.test(id)) return { name: label.replace(/^wattunnel[-/]/, ''), source: 'WatTunnel' };
+  if (id === 'cptunnel-xhttp' || id === 'cptunnel/xhttp') return { name: 'Split XHTTP', source: 'CP-Tunnel' };
   const cTunnel = id.match(/^ctunnel[-/](tcp|tcpmux|pck|ws|wsmux|wss|wssmux|udp|udpmux|game-kcp)$/);
   if (cTunnel) {
     const names = {tcpmux: 'TCP Mux', wsmux: 'WS Mux', wssmux: 'WSS Mux', udpmux: 'UDP Mux', 'game-kcp': 'Gaming KCP'};

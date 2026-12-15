@@ -517,6 +517,9 @@ func IsDirectKind(t Tunnel) bool {
 // TunnelDirection reports whether a tunnel is dialled from Iran or waits for
 // kharej to dial in — "direct" or "reverse".
 func TunnelDirection(t Tunnel) string {
+	if strings.HasPrefix(t.Transport, "cptunnel/") {
+		return "direct"
+	}
 	if t.CTunnelDirection != "" {
 		return t.CTunnelDirection
 	}

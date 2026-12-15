@@ -253,6 +253,7 @@ function coreDialogConfig(core) {
     eztunnel: {name: 'EZTunnel', source: 'Alfred-1313/EZTunnel', restartNote: 'EZTunnel uses this release the next time the tunnel starts.', releases: api.ezTunnelUpdateCheck, coreStatus: api.ezTunnelCoreStatus, update: api.ezTunnelCoreUpdate},
     wattunnel: {name: 'WatTunnel', source: 'Alfred-1313/WatTunnel', restartNote: 'WatTunnel uses this release the next time the tunnel starts.', releases: api.watTunnelUpdateCheck, coreStatus: api.watTunnelCoreStatus, update: api.watTunnelCoreUpdate},
     ctunnel: {name: 'C-Tunnel', source: 'Alfred-1313/C-Tunnel', restartNote: 'C-Tunnel uses this release the next time the tunnel starts.', releases: api.cTunnelUpdateCheck, coreStatus: api.cTunnelCoreStatus, update: api.cTunnelCoreUpdate},
+    cptunnel: {name: 'CP-Tunnel', source: 'Alfred-1313/CP-Tunnel', restartNote: 'CP-Tunnel uses this release the next time the tunnel starts.', releases: api.cpTunnelUpdateCheck, coreStatus: api.cpTunnelCoreStatus, update: api.cpTunnelCoreUpdate},
     pahlavi: {versionLabel: pahlaviVersionLabel, name: 'Pahlavi', source: 'Alfred-1313/Pahlavi-tunnel', restartNote: 'Pahlavi tunnels use this release the next time they start.', releases: api.pahlaviUpdateCheck, coreStatus: api.pahlaviCoreStatus, update: api.pahlaviCoreUpdate},
     pengu: {
       name: 'PenguTunnel', source: 'Alfred-1313/PenguTunnel',

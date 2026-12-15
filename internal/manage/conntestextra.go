@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/eztunnelcore"
@@ -52,6 +53,9 @@ const ctStoppedCleanupLimit = 15 * time.Second
 
 func ctExtraCases() []*connTestCase {
 	cases := make([]*connTestCase, 0, len(omni.Options())+5)
+	for _, choice := range cptunnelcore.Options() {
+		cases = append(cases, &connTestCase{kind: "direct", tr: choice.ID, extra: true})
+	}
 	for _, choice := range ctunnelcore.Options() {
 		for _, direction := range []string{"direct", "reverse"} {
 			cases = append(cases, &connTestCase{kind: direction, tr: choice.ID, extra: true})
@@ -190,7 +194,7 @@ func (a *ctExtraPorts) take(mode string) (int, error) {
 	if mode == "ackless" {
 		span = 100
 	}
-	if mode == "eztunnel-game" || ezTunnelMode(mode) && eztunnelcore.Transport(mode).Raw {
+	if mode == "eztunnel-game" || ezTunnelMode(mode) && eztunnelcore.Transport(mode).Raw || cptunnelMode(mode) {
 		span = 2
 	}
 	for attempt := 0; attempt < 30; attempt++ {
@@ -296,7 +300,7 @@ func (w *ctExtraWorker) perform(ctx context.Context, link ConnTestLink, job ctEx
 	}
 	switch job.Action {
 	case "port":
-		if job.Mode == paqetcore.Transport || ctunnelMode(job.Mode) || wattunnelMode(job.Mode) || ezTunnelMode(job.Mode) || udp2rawMode(job.Mode) {
+		if job.Mode == paqetcore.Transport || cptunnelMode(job.Mode) || ctunnelMode(job.Mode) || wattunnelMode(job.Mode) || ezTunnelMode(job.Mode) || udp2rawMode(job.Mode) {
 			return w.ports.take(job.Mode)
 		}
 		if _, _, ok := ctPenguMode(job.Mode); ok {
@@ -351,6 +355,9 @@ func (w *ctExtraWorker) perform(ctx context.Context, link ConnTestLink, job ctEx
 }
 
 func (w *ctExtraInstance) join(ctx context.Context, link ConnTestLink, job ctExtraJob) error {
+	if cptunnelMode(job.Mode) {
+		return w.joinCPTunnel(ctx, link, job)
+	}
 	if ctunnelMode(job.Mode) {
 		return w.joinCTunnel(ctx, link, job)
 	}
@@ -594,6 +601,9 @@ func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode str
 	ctrl.mu.Unlock()
 	if !ready {
 		return errors.New("Kharej did not enable the transport-test control channel; update both servers")
+	}
+	if cptunnelMode(mode) {
+		return s.setupCPTunnel(ctx, c)
 	}
 	if ctunnelMode(mode) {
 		return s.setupCTunnel(ctx, c)
