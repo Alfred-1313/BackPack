@@ -2,6 +2,10 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.62
+
+- Fixed the Connection Test CLI's CORE column. Split XHTTP now shows CP-Tunnel, all C-Tunnel modes show C-Tunnel, and direct EasyTier TCP shows EasyTier. The live table and final report use the core identifiers from test setup and have room for the full DaggerConnect label.
+
 ## v2.0.61
 
 - **Clear missing-core red badge & Setup log in Connection Test**:

@@ -11,6 +11,44 @@ import (
 	"unicode/utf8"
 )
 
+func TestCTTerminalTransportCores(t *testing.T) {
+	for _, tc := range []struct{ tr, want string }{
+		{"cptunnel-xhttp", "CP-Tunnel"}, {"ctunnel-tcp", "C-Tunnel"},
+		{"xhttp", "Xray"}, {"tcp", "BackPack"}, {"gre", "BackPack"},
+		{"easytier", "EasyTier"}, {"easytier-reverse-ws", "EasyTier"},
+		{"matrix-direct", "Tinc"}, {"waterwall-packet", "WaterWall"},
+		{"dagger-tcp", "DaggerConnect"}, {"native-dagger-http", "BackPack"},
+	} {
+		if got := ctTerminalCore(tc.tr); got != tc.want {
+			t.Errorf("%s core = %q, want %q", tc.tr, got, tc.want)
+		}
+	}
+
+	for _, kind := range []string{"direct", "reverse"} {
+		options := ConnTestTransportOptions(kind)
+		t.Logf("%s: checking %d rows", kind, len(options))
+		for _, opt := range options {
+			core := ctTerminalCore(opt.ID)
+			if id := ctCoreID(opt.ID); id != "" && core == "BackPack" {
+				t.Errorf("%s %s: %s labeled BackPack", kind, opt.ID, id)
+			}
+			row := ConnTestResult{Kind: kind, Transport: opt.ID, Status: ctTesting, Tried: 4, OK: 4, Total: 60, RTTms: 220}
+			if opt.ID == "cptunnel-xhttp" {
+				t.Log(ctTerminalColumns(&row, 120))
+			}
+			for _, width := range []int{90, 108, 120} {
+				header := ctTerminalColumns(nil, width)
+				line := []rune(ctTerminalColumns(&row, width))
+				start, end := strings.Index(header, "CORE"), strings.Index(header, "STATUS")
+				if start < 0 || end <= start || len(line) < end || strings.TrimSpace(string(line[start:end])) != core || len(line) > width {
+					t.Errorf("%s at width %d: expected %q in CORE, got %q", opt.ID, width, core, string(line))
+					break
+				}
+			}
+		}
+	}
+}
+
 func TestCTTerminalPagesIncludeEveryTransportWithinTerminalBounds(t *testing.T) {
 	var rows []ConnTestResult
 	for i := 0; i < 37; i++ {

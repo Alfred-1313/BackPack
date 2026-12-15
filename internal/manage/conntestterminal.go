@@ -36,54 +36,24 @@ func ctTerminalClip(text string, width int) string {
 }
 
 func ctTerminalCore(tr string) string {
-	switch {
-	case tr == "paqet-kcp":
-		return "Paqet"
-	case tr == "pahlavi-tcp":
-		return "Pahlavi"
-	case strings.HasPrefix(tr, ctOmniPrefix):
-		return "OmniTunnel"
-	case strings.HasPrefix(tr, ctDaggerPrefix):
-		return "DaggerConnect"
-	case strings.HasPrefix(tr, "native-dagger-"):
-		return "BackPack"
-	case ctBackhaulTransport(tr):
-		return "Backhaul"
-	}
-	if _, _, ok := ctPenguMode(tr); ok {
-		return "PenguTunnel"
-	}
-	if _, _, ok := ctEasyTierMode(tr); ok {
-		return "EasyTier"
-	}
-	switch id := ctCoreID(tr); id {
-	case "udp2raw":
-		return "udp2raw"
-	case "wattunnel":
-		return "WatTunnel"
-	case "eztunnel":
-		return "EZTunnel"
-	case "gretap":
-		return "Gretap"
-	case "vortexl2":
-		return "VortexL2"
-	case "matrix":
-		return "Tinc"
-	case "gost-2":
-		return "GOST 2"
-	case "gost-3":
-		return "GOST 3"
-	case "xray":
-		return "Xray"
-	case "sing-box":
-		return "sing-box"
-	case "udp-padder":
-		return "UDP Padder"
+	// These engines are prepared outside the managed core list.
+	if strings.HasPrefix(tr, ctOmniPrefix) {
+		return ctCoreLabel("omnitunnel")
 	}
 	if tr == "waterwall-packet" {
-		return "WaterWall"
+		return ctCoreLabel("waterwall")
 	}
-	return "BackPack"
+	// Use setup's core ID, keeping the panel's short engine names.
+	switch id := ctCoreID(tr); id {
+	case "easy-mesh":
+		return "EasyTier"
+	case "matrix":
+		return "Tinc"
+	case "":
+		return "BackPack"
+	default:
+		return ctCoreLabel(id)
+	}
 }
 
 func ctTerminalCells(r ConnTestResult) (string, string, string) {
@@ -124,7 +94,7 @@ func ctTerminalColumns(r *ConnTestResult, width int) string {
 	cell := func(value string, n int) string { return fmt.Sprintf("%-*s", n, ctTerminalClip(value, n)) }
 	switch {
 	case width >= 90:
-		row := "  " + cell(kind, 7) + "  " + cell(name, 24) + "  " + cell(core, 11) + "  " + cell(status, 13) + "  " + cell(echoes, 7) + "  " + cell(rtt, 7) + "  " + cell(loss, 5)
+		row := "  " + cell(kind, 7) + "  " + cell(name, 24) + "  " + cell(core, 13) + "  " + cell(status, 13) + "  " + cell(echoes, 7) + "  " + cell(rtt, 7) + "  " + cell(loss, 5)
 		if width >= 108 {
 			row += "  " + cell(speed, 15)
 		}
