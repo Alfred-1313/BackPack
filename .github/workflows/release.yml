@@ -71,6 +71,7 @@ jobs:
         # Updaters pin the repository's signing key, so require a signed release.
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail

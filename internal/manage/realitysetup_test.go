@@ -143,6 +143,17 @@ func TestRealityFailedScanCannotWriteUnverifiedCover(t *testing.T) {
 	}
 }
 
+func freeLoopbackAddr(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	return addr
+}
+
 func TestRealityEditingKeepsCurrentPairedIdentityWithoutRescan(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux helper wizard")
@@ -150,8 +161,10 @@ func TestRealityEditingKeepsCurrentPairedIdentityWithoutRescan(t *testing.T) {
 	binary, _, _ := managedWizardFixture(t)
 	private, _, _ := managedRealityKey("")
 	id, _ := managedUUID()
-	s := TunnelSpec{Name: "reality-edit-proof", Role: "server", Transport: "tcp", BindAddr: "127.0.0.1:3080", Token: "keep-token"}
-	s.XrayServer = config.XrayServerConfig{Binary: binary, Mode: "reality", Listen: "127.0.0.1:8443", UUID: id, ServerName: "existing.example", Target: "existing.example:443", ShortID: "0123456789abcdef", PrivateKey: private}
+	internalAddr := freeLoopbackAddr(t)
+	publicAddr := freeLoopbackAddr(t)
+	s := TunnelSpec{Name: "reality-edit-proof", Role: "server", Transport: "tcp", BindAddr: internalAddr, Token: "keep-token"}
+	s.XrayServer = config.XrayServerConfig{Binary: binary, Mode: "reality", Listen: publicAddr, UUID: id, ServerName: "existing.example", Target: "existing.example:443", ShortID: "0123456789abcdef", PrivateKey: private}
 	before := s.XrayServer
 	restore := tui.SetInput(strings.NewReader("\n\n\n\n"))
 	defer restore()

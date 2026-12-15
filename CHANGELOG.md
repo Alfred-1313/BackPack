@@ -2,6 +2,17 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.58
+
+- **Remove unintended "Or from a setup link" (`#linkGrp`) box from `Add a tunnel`**:
+  - Removed the stray Kharej paste-a-setup-link box injected into Step 1 (`1 Type`) of `internal/webui/panel/views/add.html` (and its dead `#alinkGo` handler / unused `api.linkApply` export), restoring the clean Iran-only `Reverse / Direct` Step 1 layout and adding regression guards in `internal/webui/nodes_test.go`.
+- **Full UI & core regression audit fixes**:
+  - **Fix native BackPack `UDP` reverse tunnel `SG_ChanAuth` handshake (`internal/server/transport/udp_control.go`)**: completed the missing server-side `peer_auth` (`SG_ChanAuth` / `admitAuthClaim` / `s.peer.Set`) upgrade so v2 `udp` clients authenticate cleanly instead of being rejected with `invalid signal received for channel`.
+  - **Fix `portProtocol` live port-conflict checks in `Edit` & `Add`**: updated `internal/webui/panel/js/views/edit.js` to read and watch `tune.portProtocol` / `portProtocol` (`tcp`, `udp`, `both`) for accurate TCP/UDP port clash detection, and triggered live port checks on `#ft-portProtocol` / `#dt-portProtocol` changes in `add.js`.
+  - **Fix `Splash`, `Encryption`, and `Speed` form state in `Add / Edit`**: fixed `transportRows()` ordering in `add.js` so `#ft-splash` reflects the reset encryption mode immediately after switching transports, and updated `restoreWizardFields()` so `tune.stripeConns` and `#ft-splash` restore properly when editing existing tunnels.
+  - **Keep Connection Test settings within one packet (`<= 1200` bytes)**: stripped redundant per-case reverse `Ports` and matching `Host`/`Preset` fields in `ctConfig` (restored in `fetchConnTestLink`) so the full multi-core test catalog fits in a single packet.
+  - **Release workflow & test suite alignment**: passed `RELEASE_TAG` explicitly in `.github/workflows/release.yml`, updated `TestRealityCoverSelectionAuthenticatesWithThePinnedHelper` for Xray 26.x's 16 KiB TLS 1.3 REALITY record boundary, updated `TestRealityEditingKeepsCurrentPairedIdentityWithoutRescan` to use ephemeral free loopback ports, and aligned `directpaneledit_test.go`, `managedweb_test.go`, `conntesthttps_test.go`, and `releasesigtag_test.go`.
+
 ## v2.0.57
 
 - **New independent core — `CP-Tunnel` (`Alfred-1313/CP-Tunnel` `v1.0.2`, Split XHTTP)**:

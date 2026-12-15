@@ -202,7 +202,7 @@ function bindHelperEditor(root, settings, name, tunnel, close) {
 function editFieldCheck(root, name, fields, options) {
   let previous;
   const readFields = () => {
-    const { transport = '', direction, localForward, udp = false } = options();
+    const { transport = '', direction, localForward, udp = false, portProtocol = '' } = options();
     const udpOnly = ['udp', 'udp-padder'].includes(transport) || /^udp2raw[-/]/.test(transport);
     const value = field => fields[field] && !fields[field].closest('[data-off="1"]') ? fields[field].value.trim() : '';
     const body = {
@@ -212,8 +212,8 @@ function editFieldCheck(root, name, fields, options) {
       tunnelTransport: transport,
       tunnelRemote: direction === 'direct' ? localForward : !localForward,
       tunnelNetwork: transport === 'matrix' ? 'both' : transport === 'pck' ? 'tcp' : '',
-      tcp: !udpOnly,
-      udp: udp || udpOnly,
+      tcp: portProtocol ? portProtocol !== 'udp' : !udpOnly,
+      udp: portProtocol ? portProtocol !== 'tcp' : (udp || udpOnly),
       auxiliary: [],
     };
     if (transport === 'matrix') body.tunnelRemote = false;
@@ -230,7 +230,7 @@ function editFieldCheck(root, name, fields, options) {
   const check = tunnelFieldCheck(root, readFields);
   for (const event of ['input', 'change']) {
     root.addEventListener(event, ev => {
-      if (Object.values(fields).includes(ev.target) || ['transport','carrier','tune.acceptUDP','acceptUdp','mode'].includes(ev.target.name)) {
+      if (Object.values(fields).includes(ev.target) || ['transport','carrier','tune.portProtocol','portProtocol','tune.acceptUDP','acceptUdp','mode'].includes(ev.target.name)) {
         check.schedule();
       }
     });
@@ -906,7 +906,8 @@ export async function editView(ctx) {
           : root.querySelector('[name="transport"]')?.value || settings.transport,
         direction: direct ? 'direct' : 'reverse',
         localForward: direct ? settings.holdsPorts : tunnelIsIranEnd(t, settings),
-        udp: root.querySelector('input[name="tune.acceptUDP"]:not([data-off]), input[name="acceptUdp"]')?.checked,
+        portProtocol: root.querySelector('input[name="tune.portProtocol"]:not([data-off]), input[name="portProtocol"]:not([data-off])')?.value || '',
+        udp: root.querySelector('input[name="tune.acceptUDP"]:not([data-off]), input[name="acceptUdp"]:not([data-off])')?.checked,
       }));
       save?.addEventListener('click', async () => {
         const payload = direct ? { name, direct: readDirect(root) } : { ...read(root), name };

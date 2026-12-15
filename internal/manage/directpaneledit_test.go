@@ -131,7 +131,7 @@ func panelEditCases() []panelEditCase {
 				"# NOT ENCRYPTED. The kernel sends this tunnel as bare IP protocol 47, and",
 				"# The other server's real address. A GRE link has no port.",
 			},
-			added:  []string{"mtu"},
+			added:  []string{"mtu", "auto_mtu"},
 			absent: []string{"token", "qdisc", "txqueuelen", "encap", "sockbuf", "fec_data"},
 		},
 		{
@@ -143,7 +143,7 @@ func panelEditCases() []panelEditCase {
 				return ""
 			},
 			comments: []string{"# NOT ENCRYPTED. The kernel sends this tunnel as bare IP protocol 47, and"},
-			added:    []string{"mtu"},
+			added:    []string{"mtu", "auto_mtu"},
 			absent:   []string{"token", "qdisc", "txqueuelen", "encap", "sockbuf", "fec_data"},
 		},
 	}

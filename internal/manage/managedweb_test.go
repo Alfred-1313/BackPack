@@ -254,10 +254,10 @@ func TestThePanelOffersEveryTransport(t *testing.T) {
 			https = &TransportFamilies()[i]
 		}
 	}
-	if https == nil || !https.IranOnly || len(https.Entries) != 3 {
+	if https == nil || !https.IranOnly || len(https.Entries) != 4 {
 		t.Fatalf("the HTTPS family is missing or not marked Iran-only: %+v", https)
 	}
-	for _, tr := range []string{"tcp", "tcpmux", "stealth", "pck", "udp", "kcp", "quic", "ws", "wsmux", "wss", "wssmux", "naive", "xhttp", "reality"} {
+	for _, tr := range []string{"tcp", "tcpmux", "stealth", "pck", "udp", "kcp", "quic", "ws", "wsmux", "wss", "wssmux", "naive", "xhttp", "reality", "anytls"} {
 		if !seen[tr] {
 			t.Errorf("%s is not offered", tr)
 		}
