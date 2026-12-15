@@ -325,6 +325,9 @@ func (s *server) handleConnTest(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "a connection test is already running — stop it first", http.StatusConflict)
 				return
 			}
+			// Preparing cores, kernel modules, or REALITY cover probes can exceed
+			// the panel's 30s default write timeout on first run.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(4 * time.Minute))
 			scope := r.PostForm.Get("scope")
 			protocols := manage.ConnTestProtocols{Reverse: r.PostForm["reverse"], Direct: r.PostForm["direct"]}
 			options, err := manage.ConnTestSelection(scope, r.PostForm.Get("measurement"), protocols, os.Geteuid() == 0)

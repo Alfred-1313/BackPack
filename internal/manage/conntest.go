@@ -37,6 +37,7 @@ import (
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/backhaulpremium"
 	"github.com/backpack/backpack/internal/daggerconnect"
+	"github.com/backpack/backpack/internal/eztunnelcore"
 	"github.com/backpack/backpack/internal/matrix"
 	"github.com/backpack/backpack/internal/spooftest"
 	"github.com/backpack/backpack/internal/tunnel/l3"
@@ -712,11 +713,19 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			carrier := ctDirectCarrier(tr)
 			c := &connTestCase{kind: "direct", tr: tr, name: fmt.Sprintf("ct-%s-d%s", id, strings.ReplaceAll(tr, "+", ""))}
 			s.cases = append(s.cases, c)
-			if c.skip = ctDirectPrerequisite(carrier, host); c.skip != "" {
+			if c.skip = ctDirectFamilySkip(carrier, host); c.skip != "" {
 				continue
 			}
 			if !s.root {
 				c.skip = "needs root on both servers"
+				continue
+			}
+			if err := s.cores.prepare(ctx, carrier, nil); err != nil {
+				c.failSetup(err)
+				continue
+			}
+			if why := ctDirectPrerequisite(carrier, host); why != "" {
+				c.failSetup(errors.New(why))
 				continue
 			}
 			if carrier == l3.CarrierWaterWall {
@@ -827,11 +836,29 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			}
 			if !s.root {
 				c.skip = "needs root on both servers"
+			} else if ezTunnelMode(c.tr) {
+				method := eztunnelcore.Method(c.tr)
+				switch {
+				case method == "mirage":
+					c.skip = "Mirage needs explicitly authorized alternative source addresses; test a configured peer pair with Add Tunnel"
+				case method == "tcp6" && ctFamily(host) != "IPv6":
+					c.skip = "EZTunnel TCP (IPv6) needs an IPv6 test path"
+				case eztunnelcore.Transport(c.tr).Raw && ctFamily(host) != "IPv4":
+					c.skip = "this EZTunnel raw carrier requires an IPv4 path"
+				}
 			} else if _, _, ok := ctEasyTierMode(c.tr); ok {
-				c.skip = ctDirectPrerequisite(l3.CarrierEasyTier, host)
+				if err := s.cores.prepare(ctx, c.tr, nil); err != nil {
+					c.failSetup(err)
+				} else if why := ctDirectPrerequisite(l3.CarrierEasyTier, host); why != "" {
+					c.failSetup(errors.New(why))
+				}
 			} else if matrix.IsDirectionalMode(c.tr) {
-				if _, err := matrix.Binary(); err != nil {
-					c.skip = err.Error()
+				if ctFamily(host) != "IPv4" {
+					c.skip = "this transport setup requires an IPv4 path"
+				} else if err := s.cores.prepare(ctx, c.tr, nil); err != nil {
+					c.failSetup(err)
+				} else if _, err := matrix.Binary(); err != nil {
+					c.failSetup(err)
 				}
 			} else if _, ok := strings.CutPrefix(c.tr, ctDaggerPrefix); ok {
 				c.skip = s.daggerSkip(c.tr)
@@ -842,8 +869,10 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			} else if _, native, ok := ctBackhaulMode(c.tr); ok && !native {
 				if c.tr == ctBackhaulIPX && net.ParseIP(host).To4() == nil {
 					c.skip = "Backhaul IPX requires an IPv4 path"
+				} else if err := s.cores.prepare(ctx, c.tr, nil); err != nil {
+					c.failSetup(err)
 				} else if err := backhaulpremium.BinaryStatus(); err != nil {
-					c.skip = err.Error()
+					c.failSetup(err)
 				}
 			} else if ctFamily(host) != "IPv4" && !ctBackhaulTransport(c.tr) {
 				c.skip = "this transport setup requires an IPv4 path"
@@ -1062,7 +1091,7 @@ func probeRealityTransport(ctx context.Context, target, host, binary string) err
 	return ctx.Err()
 }
 
-var connTestCoverWait = 8 * time.Second
+var connTestCoverWait = 15 * time.Second
 
 func ctFindRealityCover(ctx context.Context, targets []string, probe func(context.Context, string) error) (string, error) {
 	var failures []string
@@ -1121,7 +1150,7 @@ func (s *ConnTestIran) startManagedCase(c *connTestCase, used map[int]bool, o Co
 			}
 			defer output.Close()
 			ctx = naive.WithHelperOutput(ctx, output)
-			coverTarget, err = ctFindRealityCover(ctx, []string{"www.microsoft.com:443", "www.bing.com:443", "www.apple.com:443"},
+			coverTarget, err = ctFindRealityCover(ctx, []string{"www.cloudflare.com:443", "www.apple.com:443", "www.microsoft.com:443", "www.bing.com:443"},
 				func(ctx context.Context, target string) error {
 					fmt.Fprintf(output, "\nREALITY cover probe: %s\n", target)
 					if err := ctProbeRealityCover(ctx, target, nil); err != nil {

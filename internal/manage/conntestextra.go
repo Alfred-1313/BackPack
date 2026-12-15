@@ -452,7 +452,7 @@ func ctStartExtraWorker(ctx context.Context, link ConnTestLink, out io.Writer, d
 	}
 	// Install once before announcing readiness, outside individual TUN startup
 	// deadlines. A failed core stays cached and is reported by its own rows.
-	for _, id := range []string{"paqet", "easy-mesh", "matrix", "gost-2", "gost-3", "backhaul", "pengutunnel", "dagger-free"} {
+	for _, id := range []string{"cptunnel", "ctunnel", "udp2raw", "wattunnel", "eztunnel", "paqet", "pahlavi", "easy-mesh", "matrix", "gost-2", "gost-3", "backhaul", "pengutunnel", "dagger-free"} {
 		if version := link.CoreVersions[id]; version != "" {
 			fmt.Fprintf(out, "Preparing %s core %s...\n", id, version)
 			if err := cores.prepareCore(ctx, id, link.CoreVersions); err != nil {

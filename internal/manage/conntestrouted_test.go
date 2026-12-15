@@ -1,6 +1,8 @@
 package manage
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"github.com/backpack/backpack/internal/matrix"
@@ -123,5 +125,70 @@ func TestConnectionTestRoutedLinksMirrorTheKernelSettings(t *testing.T) {
 				t.Fatal("L2TPv3 tunnel and session IDs must swap at the peer")
 			}
 		})
+	}
+}
+
+func TestEnsureRoutedKernelModulesInstallsExtraWhenMissing(t *testing.T) {
+	prevCheck, prevInstall := kernelModuleCheck, kernelModulesInstaller
+	defer func() {
+		kernelModuleCheck, kernelModulesInstaller = prevCheck, prevInstall
+	}()
+
+	present := map[string]bool{"l2tp_netlink": false, "l2tp_ip": false, "l2tp_eth": false, "gre": true, "ip_gre": true}
+	installCalls := 0
+	kernelModuleCheck = func(mod string) bool { return present[mod] }
+	kernelModulesInstaller = func(context.Context) error {
+		installCalls++
+		present["l2tp_netlink"], present["l2tp_ip"], present["l2tp_eth"] = true, true, true
+		return nil
+	}
+
+	if err := ensureRoutedKernelModules(context.Background(), l3.CarrierGRETAP); err != nil {
+		t.Fatalf("GRETAP with modules present failed: %v", err)
+	}
+	if installCalls != 0 {
+		t.Fatalf("expected 0 installer calls when modules present, got %d", installCalls)
+	}
+
+	if err := ensureRoutedKernelModules(context.Background(), l3.CarrierL2TPv3); err != nil {
+		t.Fatalf("L2TPv3 should succeed after extra kernel modules install: %v", err)
+	}
+	if installCalls != 1 {
+		t.Fatalf("expected 1 installer call for missing L2TPv3 modules, got %d", installCalls)
+	}
+
+	present["l2tp_ip"] = false
+	kernelModulesInstaller = func(context.Context) error { return nil }
+	err := ensureRoutedKernelModules(context.Background(), l3.CarrierL2TPv3)
+	if err == nil || !strings.Contains(err.Error(), "l2tp_ip") || !strings.Contains(err.Error(), "L2TPv3") {
+		t.Fatalf("expected actionable missing module error, got: %v", err)
+	}
+}
+
+func TestConnTestEZTunnelSkipsUnsupportedFamilyAndMirageCleanly(t *testing.T) {
+	reverse, direct := connTestReverse, connTestDirect
+	connTestReverse, connTestDirect = nil, nil
+	defer func() { connTestReverse, connTestDirect = reverse, direct }()
+
+	s, _, err := StartConnTestIran(ConnTestOptions{
+		Host:            "127.0.0.1",
+		ExtraTransports: true,
+		protocols: ConnTestProtocols{
+			Reverse: []string{"eztunnel-tcp6"},
+			Direct:  []string{"eztunnel-tcp6", "eztunnel-mirage"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	for _, c := range s.cases {
+		if c.setupFailed {
+			t.Errorf("%s/%s should skip cleanly without Setup failed, got: %s", c.kind, c.tr, c.skip)
+		}
+		if c.skip == "" {
+			t.Errorf("%s/%s should be skipped on IPv4/Mirage without manual config", c.kind, c.tr)
+		}
 	}
 }

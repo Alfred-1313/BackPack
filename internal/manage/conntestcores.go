@@ -195,12 +195,18 @@ func ctInstallTestCore(ctx context.Context, id, version string) error {
 		if version == "" {
 			version = gretapcore.Version
 		}
-		return gretapcore.InstallUpdate(ctx, version)
+		if err := gretapcore.InstallUpdate(ctx, version); err != nil {
+			return err
+		}
+		return ensureRoutedKernelModules(ctx, l3.CarrierGRETAP)
 	case "vortexl2":
 		if version == "" {
 			version = vortexl2.Version
 		}
-		return vortexl2.InstallUpdate(ctx, version)
+		if err := vortexl2.InstallUpdate(ctx, version); err != nil {
+			return err
+		}
+		return ensureRoutedKernelModules(ctx, l3.CarrierL2TPv3)
 	case "eztunnel":
 		if version != "" {
 			return eztunnelcore.InstallUpdate(ctx, version)
@@ -340,8 +346,13 @@ func (p *ctCorePreparation) prepareCore(ctx context.Context, id string, versions
 		defer cancel()
 		version := versions[id]
 		if version != "" && ctInstalledTestCore(ctx, id) == version {
-			if id == "udp-padder" {
+			switch id {
+			case "udp-padder":
 				return udppadder.EnsureRuntime(ctx)
+			case "gretap":
+				return ensureRoutedKernelModules(ctx, l3.CarrierGRETAP)
+			case "vortexl2":
+				return ensureRoutedKernelModules(ctx, l3.CarrierL2TPv3)
 			}
 			return nil
 		}

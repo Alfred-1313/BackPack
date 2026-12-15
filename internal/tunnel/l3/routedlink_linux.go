@@ -41,17 +41,43 @@ func l2tpRule(iface string, remote net.IP) []string {
 
 // removeOwnedL2TP cleans a session left after a forced exit. Matching the
 // interface as well as the IDs prevents taking over another L2TP service.
+// Temporary Connection Test interfaces (bpt*) are also reclaimed even when a
+// crashed earlier run used different random L2TP tunnel/session IDs.
 func removeOwnedL2TP(c Config) {
 	tunnelID, sessionID := l2tpID(c.L2TPTunnelID), l2tpID(c.L2TPSessionID)
 	out, err := exec.Command("ip", "l2tp", "show", "session", "tunnel_id", tunnelID, "session_id", sessionID).Output()
+	if err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			key, value, hasValue := strings.Cut(strings.TrimSpace(line), ":")
+			if hasValue && strings.EqualFold(key, "interface name") && strings.TrimSpace(value) == c.Iface {
+				_ = exec.Command("ip", "l2tp", "del", "session", "tunnel_id", tunnelID, "session_id", sessionID).Run()
+				deleteEmptyL2TPTunnel(tunnelID)
+				return
+			}
+		}
+	}
+	if strings.HasPrefix(c.Iface, "bpt") && linkExists(c.Iface) {
+		removeStaleL2TPByIface(c.Iface)
+	}
+}
+
+func removeStaleL2TPByIface(iface string) {
+	out, err := exec.Command("ip", "l2tp", "show", "session").Output()
 	if err != nil {
 		return
 	}
+	curTunnel, curSession := "", ""
 	for _, line := range strings.Split(string(out), "\n") {
-		key, value, hasValue := strings.Cut(strings.TrimSpace(line), ":")
-		if hasValue && strings.EqualFold(key, "interface name") && strings.TrimSpace(value) == c.Iface {
-			_ = exec.Command("ip", "l2tp", "del", "session", "tunnel_id", tunnelID, "session_id", sessionID).Run()
-			deleteEmptyL2TPTunnel(tunnelID)
+		trimmed := strings.TrimSpace(line)
+		fields := strings.Fields(trimmed)
+		if len(fields) >= 5 && fields[0] == "Session" && fields[2] == "in" && fields[3] == "tunnel" {
+			curSession, curTunnel = fields[1], fields[4]
+			continue
+		}
+		key, value, hasValue := strings.Cut(trimmed, ":")
+		if hasValue && strings.EqualFold(key, "interface name") && strings.TrimSpace(value) == iface && curTunnel != "" && curSession != "" {
+			_ = exec.Command("ip", "l2tp", "del", "session", "tunnel_id", curTunnel, "session_id", curSession).Run()
+			deleteEmptyL2TPTunnel(curTunnel)
 			return
 		}
 	}
