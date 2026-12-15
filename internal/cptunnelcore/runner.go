@@ -29,7 +29,7 @@ import (
 
 const (
 	Prefix     = "cptunnel-"
-	DefaultSNI = "cp-tunnel.local"
+	DefaultSNI = "www.cloudflare.com"
 )
 
 var (
@@ -324,8 +324,9 @@ func BuildIranXrayJSON(c config.CPTunnelConfig, bundle CertBundle, localUploadPo
 	}
 	sni := EffectiveSNI(c)
 	tlsVerify := map[string]any{
-		"serverName": sni,
-		"alpn":       []string{"h2"},
+		"serverName":  sni,
+		"fingerprint": "firefox",
+		"alpn":        []string{"h2", "http/1.1"},
 		"certificates": []any{
 			map[string]any{
 				"certificate": []string{string(bundle.CAPEM)},
@@ -336,9 +337,6 @@ func BuildIranXrayJSON(c config.CPTunnelConfig, bundle CertBundle, localUploadPo
 	dlXHTTP := map[string]any{
 		"path": bundle.Path,
 		"mode": "auto",
-		"extra": map[string]any{
-			"xmux": map[string]any{"maxConnections": "2"},
-		},
 	}
 	var xmux map[string]any
 	switch c.Profile {

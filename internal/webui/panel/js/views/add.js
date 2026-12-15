@@ -2524,7 +2524,7 @@ export function addView(ctx, replaceName = '') {
         perf.append(watGroup);
         watTunnelFields = {group: watGroup, mtu: watMTU, portEnd: watPortEnd, portEndRow: watPortEndRow};
         const cpDownloadPort = el('input', {id: 'cptunnel-download-port', type: 'number', min: 1, max: 65535, placeholder: 'Backhaul port + 1'});
-        const cpSNI = el('input', {id: 'cptunnel-sni', type: 'text', maxlength: 253, autocomplete: 'off', spellcheck: 'false', placeholder: 'cp-tunnel.local (default)'});
+        const cpSNI = el('input', {id: 'cptunnel-sni', type: 'text', maxlength: 253, autocomplete: 'off', spellcheck: 'false', placeholder: 'www.cloudflare.com (default)'});
         const cpMaxStreams = el('input', {id: 'cptunnel-max-streams', type: 'number', min: 0, max: 100000, placeholder: '0 (unlimited)'});
         const cpMaxAge = el('input', {id: 'cptunnel-max-age', type: 'number', min: 30, max: 86400, placeholder: 'Preset default'});
         const cpGroup = el('div', {class: 'grp3', hidden: true},
@@ -2533,7 +2533,7 @@ export function addView(ctx, replaceName = '') {
             el('div', {class: 'f3'}, el('label', {for: cpDownloadPort.id, text: 'Download TLS port'}), cpDownloadPort,
               el('div', {class: 'hint', text: 'Separate TLS download port on Kharej. Blank uses backhaul port + 1.'})),
             el('div', {class: 'f3'}, el('label', {for: cpSNI.id, text: 'Download TLS SNI'}), cpSNI,
-              el('div', {class: 'hint', text: 'Optional hostname for TLS SNI (DownloadTLSName). Blank uses cp-tunnel.local.'})),
+              el('div', {class: 'hint', text: 'Optional hostname for TLS SNI (DownloadTLSName). Blank uses www.cloudflare.com.'})),
             el('div', {class: 'f3'}, el('label', {for: cpMaxStreams.id, text: 'Max concurrent streams'}), cpMaxStreams,
               el('div', {class: 'hint', text: '0 or blank disables stream limits (CP-Tunnel default).'})),
             el('div', {class: 'f3'}, el('label', {for: cpMaxAge.id, text: 'Backhaul rotation (seconds)'}), cpMaxAge,
