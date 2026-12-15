@@ -135,8 +135,8 @@ func RoutedSetupLinkFor(name, driver, mode string) (SetupLinkInfo, error) {
 	info.Install = InstallCommand(info.Link)
 	if driver == "gost" {
 		info.Install = app.SourceInstallGostCommand(info.Link, gostdirect.ModeVersion(mode))
-	}
-	if info.GRE {
+		info.MovePeerApply = movePeerCommand(info.Link, "", reverseMoveHost(""))
+	} else if driver == "omni" {
 		info.MovePeerApply = movePeerCommand(info.Link, info.Host, info.Host)
 		info.PrepareMove = true
 	}
@@ -153,24 +153,13 @@ func applyRoutedLink(raw string, options LinkApplyOptions) (LinkApplied, error) 
 		fields, _ = ctOmniTokenFields(result.Token)
 	}
 	if options.MovePeer {
-		if fields == nil {
-			return LinkApplied{}, errors.New("this routed transport does not support moving its peer")
+		if result.Driver == "gost" {
+			return moveGostDirectPeer(result, options)
 		}
-		addr, err := newPeerAddress(fields[3], options.Host)
-		if err != nil || !addr.Is4() || addr.String() == fields[2] {
-			return LinkApplied{}, errors.New("enter the new Iran server's IPv4 address")
+		if result.Driver == "omni" {
+			return moveOmniPeer(result, options)
 		}
-		name := orDefault(options.Name, result.Name)
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		moved, err := updateOmniGRE(ctx, name, func(old map[string]string) (map[string]string, error) {
-			return omniGREPeerChanges(old, fields, addr.String())
-		}, true)
-		if err != nil {
-			return LinkApplied{}, err
-		}
-		return LinkApplied{Name: name, Service: omni.ServiceName(name), Kind: "direct", Transport: "GRE (IPv4)",
-			Peer: addr.String(), Active: true, External: true, Updated: moved, Moved: moved}, nil
+		return LinkApplied{}, errors.New("this routed transport does not support moving its peer")
 	}
 	if options.Host != "" || options.Name != "" {
 		return LinkApplied{}, errors.New("use the routed Setup link with its saved name and addresses")
@@ -186,11 +175,80 @@ func applyRoutedLink(raw string, options LinkApplyOptions) (LinkApplied, error) 
 }
 
 func omniGREPeerChanges(old map[string]string, fields []string, addr string) (map[string]string, error) {
-	if old["TYPE"] != "gre" || old["ROLE"] != "server" || old["LOCAL_IP"] != fields[2] ||
-		old["PORT"] != fields[4] || old["KEY"] != fields[5] || old["TUN_ADDR"] != fields[6] || old["PEER_ADDR"] != fields[7] {
+	return omniPeerChanges(old, "gre", fields, addr)
+}
+
+func omniPeerChanges(old map[string]string, mode string, fields []string, addr string) (map[string]string, error) {
+	if old["TYPE"] != mode || old["ROLE"] != "server" || old["LOCAL_IP"] != fields[2] ||
+		old["PORT"] != fields[4] || old["KEY"] != fields[5] {
+		return nil, errors.New("the existing Kharej tunnel does not match this OmniTunnel key and endpoint")
+	}
+	if mode == "gre" && (old["TUN_ADDR"] != fields[6] || old["PEER_ADDR"] != fields[7]) {
 		return nil, errors.New("the existing Kharej tunnel does not match this GRE key and address pair")
 	}
 	return map[string]string{"PEER_IP": addr}, nil
+}
+
+func moveOmniPeer(result peerJoinResult, options LinkApplyOptions) (LinkApplied, error) {
+	fields, err := ctOmniTokenFields(result.Token)
+	if err != nil {
+		return LinkApplied{}, errors.New("invalid OmniTunnel transfer link")
+	}
+	addr, err := newPeerAddress(fields[3], options.Host)
+	if err != nil || !addr.Is4() || addr.String() == fields[2] {
+		return LinkApplied{}, errors.New("enter the new Iran server's IPv4 address")
+	}
+	name := orDefault(options.Name, result.Name)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	moved, err := updateOmniInstance(ctx, name, result.Mode, func(old map[string]string) (map[string]string, error) {
+		return omniPeerChanges(old, result.Mode, fields, addr.String())
+	}, result.Mode == "gre")
+	if err != nil {
+		return LinkApplied{}, err
+	}
+	kind := "direct"
+	if result.Mode == "reverse-mux" {
+		kind = "reverse"
+	}
+	label := "OmniTunnel " + strings.ToUpper(result.Mode)
+	if result.Mode == "gre" {
+		label = "GRE (IPv4)"
+	}
+	return LinkApplied{Name: name, Service: omni.ServiceName(name), Kind: kind, Transport: label,
+		Peer: addr.String(), Active: true, External: true, Updated: moved, Moved: true}, nil
+}
+
+func moveGostDirectPeer(result peerJoinResult, options LinkApplyOptions) (LinkApplied, error) {
+	addr, err := newPeerAddress("", options.Host)
+	if err != nil || !addr.Is4() {
+		return LinkApplied{}, errors.New("enter the new Iran server's IPv4 address with --host")
+	}
+	name := orDefault(options.Name, result.Name)
+	if !routedSetupName.MatchString(name) {
+		return LinkApplied{}, errors.New("invalid GOST tunnel name")
+	}
+	root := filepath.Join(app.ConfigDir, "gost-direct")
+	status, err := gostdirect.ReadStatus(root, name)
+	if err != nil || status.Role != "kharej" {
+		return LinkApplied{}, fmt.Errorf("no existing Kharej GOST tunnel named %q found", name)
+	}
+	metaPath := filepath.Join(root, name, "panel-peer.json")
+	metaBody, err := json.Marshal(struct {
+		Peer string `json:"Peer"`
+	}{Peer: addr.String()})
+	if err != nil {
+		return LinkApplied{}, err
+	}
+	if err := app.WriteFileAtomic(metaPath, metaBody, 0600); err != nil {
+		return LinkApplied{}, err
+	}
+	unit := "bp-gost-direct-" + name + ".service"
+	if err := RestartService(unit); err != nil {
+		return LinkApplied{}, fmt.Errorf("could not restart %s: %w", unit, err)
+	}
+	return LinkApplied{Name: name, Service: unit, Kind: "direct", Transport: result.Mode,
+		Peer: addr.String(), Active: IsActive(unit), External: true, Updated: true, Moved: true}, nil
 }
 
 func validRoutedIPv4(value string) bool {
@@ -201,6 +259,12 @@ func validRoutedIPv4(value string) bool {
 // PrepareOmniGREMove rebuilds the restored Iran end with a local address before
 // returning the opt-in transfer command. The other end moves only on Kharej.
 func PrepareOmniGREMove(ctx context.Context, name, host string) (SetupLinkInfo, error) {
+	return PrepareOmniMove(ctx, name, "gre", host)
+}
+
+// PrepareOmniMove rebuilds any restored Iran OmniTunnel end with the new Iran
+// IPv4 address before returning the Move On Iran command for Kharej.
+func PrepareOmniMove(ctx context.Context, name, mode, host string) (SetupLinkInfo, error) {
 	if !validRoutedIPv4(host) {
 		return SetupLinkInfo{}, errors.New("enter this Iran server's IPv4 address")
 	}
@@ -218,7 +282,7 @@ func PrepareOmniGREMove(ctx context.Context, name, host string) (SetupLinkInfo, 
 	if !local {
 		return SetupLinkInfo{}, errors.New("that address is not assigned to this server")
 	}
-	_, err = updateOmniGRE(ctx, name, func(old map[string]string) (map[string]string, error) {
+	_, err = updateOmniInstance(ctx, name, mode, func(old map[string]string) (map[string]string, error) {
 		if old["ROLE"] != "client" || old["PEER_IP"] == host {
 			return nil, errors.New("choose the local IPv4 on the Iran side of this tunnel")
 		}
@@ -227,12 +291,16 @@ func PrepareOmniGREMove(ctx context.Context, name, host string) (SetupLinkInfo, 
 	if err != nil {
 		return SetupLinkInfo{}, err
 	}
-	info, err := RoutedSetupLinkFor(name, "omni", "gre")
+	info, err := RoutedSetupLinkFor(name, "omni", mode)
 	info.PrepareMove = false
 	return info, err
 }
 
 func updateOmniGRE(ctx context.Context, name string, changes func(map[string]string) (map[string]string, error), verify bool) (bool, error) {
+	return updateOmniInstance(ctx, name, "gre", changes, verify)
+}
+
+func updateOmniInstance(ctx context.Context, name, mode string, changes func(map[string]string) (map[string]string, error), verify bool) (bool, error) {
 	if !routedSetupName.MatchString(name) {
 		return false, errors.New("invalid OmniTunnel name")
 	}
@@ -245,7 +313,10 @@ func updateOmniGRE(ctx context.Context, name string, changes func(map[string]str
 	if err != nil {
 		return false, err
 	}
-	if old["TYPE"] != "gre" || !validRoutedIPv4(old["TUN_ADDR"]) || !validRoutedIPv4(old["PEER_ADDR"]) {
+	if old["TYPE"] != mode {
+		return false, fmt.Errorf("this instance is not a configured OmniTunnel %s pair", mode)
+	}
+	if mode == "gre" && (!validRoutedIPv4(old["TUN_ADDR"]) || !validRoutedIPv4(old["PEER_ADDR"])) {
 		return false, errors.New("this instance is not a configured OmniTunnel GRE pair")
 	}
 	values, err := changes(old)

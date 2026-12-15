@@ -39,7 +39,7 @@ func showShareLink(name string) {
 			tui.Error("Could not prepare Setup: " + err.Error())
 		} else {
 			printLinkBlock(setup.Link, setup.Where)
-			tui.Info("Keep this screen open. Setup on a new Kharej replaces the previous peer.")
+			tui.Info("Move On Kharej: keep this screen open. Running it on a new Kharej disconnects the old peer and switches to the new one.")
 			if info.MovePeerApply != "" {
 				tui.Info("Move On Iran: use after restoring this tunnel on another Iran server.")
 				fmt.Println(info.MovePeerApply)
