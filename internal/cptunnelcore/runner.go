@@ -355,7 +355,7 @@ func BuildIranXrayJSON(c config.CPTunnelConfig, bundle CertBundle, localUploadPo
 	dlXHTTP["extra"] = map[string]any{"xmux": xmux}
 	xhttpSettings := map[string]any{
 		"path":  bundle.Path,
-		"mode":  "stream-up",
+		"mode":  "packet-up",
 		"extra": extra,
 	}
 	return json.MarshalIndent(map[string]any{
