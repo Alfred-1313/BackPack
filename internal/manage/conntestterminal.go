@@ -115,8 +115,10 @@ func ctTerminalColumns(r *ConnTestResult, width int) string {
 		}
 		echoes, rtt, loss = ctTerminalCells(*r)
 		speed = "-"
-		if r.Mbps > 0 || r.UploadMbps > 0 {
+		if r.Mbps > 0 {
 			speed = fmt.Sprintf("%.1f / %.1f", r.Mbps, r.UploadMbps)
+		} else if r.UploadMbps > 0 {
+			speed = fmt.Sprintf("- / %.1f", r.UploadMbps)
 		}
 	}
 	cell := func(value string, n int) string { return fmt.Sprintf("%-*s", n, ctTerminalClip(value, n)) }
@@ -374,13 +376,17 @@ func ctTerminalBest(best ConnTestBest, width int) []string {
 	row("Transport", ctKind(kind)+" / "+ctName(tr))
 	row("RTT", fmt.Sprintf("%d ms | jitter %d ms", best.RTTms, best.JitterMs))
 	row("Loss", fmt.Sprintf("%.1f%%", best.LossPct))
-	if best.Mbps > 0 || best.UploadMbps > 0 {
+	if best.Mbps > 0 {
 		row("Bandwidth", fmt.Sprintf("down %.1f / up %.1f Mb/s", best.Mbps, best.UploadMbps))
+	} else if best.UploadMbps > 0 {
+		row("Bandwidth", fmt.Sprintf("up %.1f Mb/s (upload only)", best.UploadMbps))
 	} else {
 		row("Bandwidth", "Not measured")
 	}
-	if best.PeakMbps > 0 || best.UploadPeakMbps > 0 {
+	if best.PeakMbps > 0 {
 		row("Peak", fmt.Sprintf("down %.1f / up %.1f Mb/s", best.PeakMbps, best.UploadPeakMbps))
+	} else if best.UploadPeakMbps > 0 {
+		row("Peak", fmt.Sprintf("up %.1f Mb/s (upload only)", best.UploadPeakMbps))
 	}
 	if best.Preset != "" {
 		row("Preset", titleWord(best.Preset))

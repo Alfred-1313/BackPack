@@ -21,7 +21,6 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/backhaulpremium"
-	"github.com/backpack/backpack/internal/cptunnelcore"
 	"github.com/backpack/backpack/internal/ctunnelcore"
 	"github.com/backpack/backpack/internal/daggerconnect"
 	"github.com/backpack/backpack/internal/eztunnelcore"
@@ -78,7 +77,7 @@ func mtProxyEligible(t manage.Tunnel) bool {
 	if t.Role != "server" {
 		return false
 	}
-	if mtProxyCTunnel(t) || mtProxyCPTunnel(t) || mtProxyWatTunnel(t) || mtProxyEZTunnel(t) {
+	if mtProxyCTunnel(t) || mtProxyWatTunnel(t) || mtProxyEZTunnel(t) {
 		return true
 	}
 	for _, carrier := range mtProxyReverseCarriers {
@@ -92,11 +91,6 @@ func mtProxyEligible(t manage.Tunnel) bool {
 func mtProxyCTunnel(t manage.Tunnel) bool {
 	method, ok := strings.CutPrefix(t.Transport, "ctunnel/")
 	return ok && ctunnelcore.LabelFor(method) != ""
-}
-
-func mtProxyCPTunnel(t manage.Tunnel) bool {
-	method, ok := strings.CutPrefix(t.Transport, "cptunnel/")
-	return ok && cptunnelcore.LabelFor(method) != ""
 }
 
 func mtProxyEZTunnel(t manage.Tunnel) bool {
@@ -283,7 +277,7 @@ func (t mtProxyTarget) nat() bool { return t.routed && t.exit != "127.0.0.1" }
 
 func (t mtProxyTarget) webOnKharej() bool {
 	return t.exit != "127.0.0.1" || t.routed || t.tunnel.IsDagger() || mtProxyCTunnel(t.tunnel) ||
-		mtProxyCPTunnel(t.tunnel) || mtProxyWatTunnel(t.tunnel) || t.tunnel.Transport == mtProxyPahlaviCarrier
+		mtProxyWatTunnel(t.tunnel) || t.tunnel.Transport == mtProxyPahlaviCarrier
 }
 
 func existingMTProxyOnly(t manage.Tunnel) bool {
@@ -433,7 +427,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 		run = s.nodes.Runner()
 	}
 	managed := pair.Node != "" && run != nil
-	udp := (cfg.Server.BindAddr != "" && cfg.Server.ForwardsUDP()) || cfg.L3.AcceptUDP || cfg.CTunnel.Present() || (cfg.CPTunnel.Present() && cfg.CPTunnel.AcceptUDP)
+	udp := (cfg.Server.BindAddr != "" && cfg.Server.ForwardsUDP()) || cfg.L3.AcceptUDP || cfg.CTunnel.Present()
 	reserved := routedPortReservations(os.DirFS(app.ConfigDir), os.DirFS(app.ServiceDir), name)
 	otherMode := mtproxy.ModeNative
 	if mode == mtproxy.ModeNative {
@@ -801,7 +795,7 @@ func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destinatio
 	}
 	left := strings.TrimPrefix(listen, ":")
 	control := ""
-	if t.Role == "server" && t.CTunnelDirection != "direct" && !mtProxyCPTunnel(t) {
+	if t.Role == "server" && t.CTunnelDirection != "direct" {
 		control = t.Addr
 	}
 	check := manage.CheckForwardPorts(manage.ForwardPortCheck{
@@ -811,7 +805,7 @@ func planMTProxyForward(t manage.Tunnel, ports []mtProxyPort, public, destinatio
 		return mtProxyPort{}, "", fmt.Errorf("%s", check.Ports)
 	}
 	rule := left + "=" + net.JoinHostPort(exit, strconv.Itoa(destination))
-	if mtProxyCTunnel(t) || mtProxyCPTunnel(t) || t.IsDagger() || strings.HasPrefix(t.Transport, "pengu/") {
+	if mtProxyCTunnel(t) || t.IsDagger() || strings.HasPrefix(t.Transport, "pengu/") {
 		rule = left + "=" + strconv.Itoa(destination)
 	}
 	return mtProxyPort{Public: public, Destination: destination, Bind: exit, listen: net.JoinHostPort("127.0.0.1", strconv.Itoa(public))}, rule, nil

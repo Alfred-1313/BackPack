@@ -105,6 +105,22 @@ func ctSpeed(ctx context.Context, dial func() (net.Conn, error)) (ctSpeedResult,
 	return r, nil
 }
 
+// ctSpeedUpload measures upload throughput only (Iran -> Kharej). Used by
+// asymmetric split-path upload cores such as CP-Tunnel where download traffic
+// goes directly from Kharej to the client rather than back through Iran.
+func ctSpeedUpload(ctx context.Context, dial func() (net.Conn, error)) (ctSpeedResult, error) {
+	var r ctSpeedResult
+	ctx, cancel := context.WithTimeout(ctx, ctSpeedBudget)
+	defer cancel()
+	up, err := ctSpeedStaged(ctx, dial, 'U')
+	if err != nil {
+		return r, fmt.Errorf("upload: %w", err)
+	}
+	r.upload, r.uploadPeak, r.uploadStreams = up.avg, up.peak, up.streams
+	r.stable = up.stable
+	return r, nil
+}
+
 // ctSpeedRun is one direction measured at one connection count.
 type ctSpeedRun struct {
 	avg, peak float64

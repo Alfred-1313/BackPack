@@ -177,7 +177,7 @@ func ctComputeBest(results []ConnTestResult, cases []*connTestCase, pmtu int, lo
 			best = i
 		case r.Status == ctUnstable && cur.Status == ctDown:
 			best = i
-		case r.Status == cur.Status && r.Status == ctOK && r.Mbps > cur.Mbps:
+		case r.Status == cur.Status && r.Status == ctOK && ctSpeedMetric(r.Mbps, r.UploadMbps) > ctSpeedMetric(cur.Mbps, cur.UploadMbps):
 			best = i
 		case r.Status == cur.Status && r.Status == ctOK && cases[i].latencyOnly && r.RTTms < cur.RTTms:
 			best = i
@@ -205,7 +205,7 @@ func ctComputeBest(results []ConnTestResult, cases []*connTestCase, pmtu int, lo
 	// A buffer that fills the pipe: speed × round trip. Past what Turbo's
 	// buffers hold, Aggressive's are worth their memory.
 	b.Preset = PresetTurbo
-	if b.Mbps > 0 && b.RTTms > 0 {
+	if (b.Mbps > 0 || b.UploadMbps > 0) && b.RTTms > 0 {
 		bdp := math.Max(b.Mbps, b.UploadMbps) * 1e6 / 8 * float64(b.RTTms) / 1000
 		b.BDPKB = int(bdp / 1024)
 		if bdp > 4<<20 {
@@ -285,9 +285,16 @@ func ctByPreference(results []ConnTestResult) []int {
 		if (ra.Status == ctOK) != (rb.Status == ctOK) {
 			return ra.Status == ctOK
 		}
-		return ra.Mbps > rb.Mbps
+		return ctSpeedMetric(ra.Mbps, ra.UploadMbps) > ctSpeedMetric(rb.Mbps, rb.UploadMbps)
 	})
 	return idx
+}
+
+func ctSpeedMetric(down, up float64) float64 {
+	if down > 0 {
+		return down
+	}
+	return up
 }
 
 // ctLastMatch is the last path MTU a tunnel's log reports; 0 if none.
@@ -320,14 +327,20 @@ func ConnTestBestTable(b ConnTestBest) string {
 		measured := link
 		if b.Mbps > 0 {
 			measured = fmt.Sprintf("%.1f Mbps, %s", b.Mbps, link)
+		} else if b.UploadMbps > 0 {
+			measured = fmt.Sprintf("↑ %.1f Mbps (upload only), %s", b.UploadMbps, link)
 		}
 		row("Transport", ctKind(kind)+" "+ctNameOf(kind, tr), measured)
-		if b.UploadMbps > 0 {
+		if b.Mbps > 0 && b.UploadMbps > 0 {
 			row("Download", fmt.Sprintf("%.1f Mbps", b.Mbps), "sustained, verified receiver bytes")
 			row("Upload", fmt.Sprintf("%.1f Mbps", b.UploadMbps), "sustained, verified receiver bytes")
+		} else if b.UploadMbps > 0 {
+			row("Upload", fmt.Sprintf("%.1f Mbps", b.UploadMbps), "upload only (download direct from Kharej)")
 		}
 		if b.PeakMbps > 0 {
 			row("Max download", fmt.Sprintf("%.1f Mbps", b.PeakMbps), "fastest one-second interval, up to 64 connections")
+			row("Max upload", fmt.Sprintf("%.1f Mbps", b.UploadPeakMbps), "fastest one-second interval, up to 64 connections")
+		} else if b.UploadPeakMbps > 0 {
 			row("Max upload", fmt.Sprintf("%.1f Mbps", b.UploadPeakMbps), "fastest one-second interval, up to 64 connections")
 		}
 	} else {

@@ -2,6 +2,13 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.59
+
+- **CP-Tunnel upload-only Connection Test & MTProxy removal**:
+  - **Upload-only speed test for `CP-Tunnel` (`cptunnel-xhttp`)**: because CP-Tunnel is an asymmetric split-path upload relay (Upload via Iran → Kharej, Download directly from Kharej via Xray `downloadSettings`), Connection Test now runs upload-only speed measurement (`ctSpeedUpload`) for CP-Tunnel instead of measuring download back through Iran, and displays upload-only rates cleanly across the WebUI, CLI terminal table, summary board, and Best settings verdict.
+  - **Remove MTProxy from `CP-Tunnel`**: disabled MTProxy (`Fake TLS` & `WEB`) for `cptunnel/xhttp` in both backend eligibility/forwarding (`handlers_mtproxy.go`, `mtproxyforward.go`) and the `Add a tunnel` wizard (`add.js`), since Telegram MTProto does not support split-path `downloadSettings`.
+  - **Clarify `Add a tunnel` port-forward hint for `CP-Tunnel`**: updated the `Forwarded ports` hint in `add.js` to explain forwarding the Kharej XHTTP inbound port for Upload via Iran (with Download coming directly from Kharej via `downloadSettings`).
+
 ## v2.0.58
 
 - **Remove unintended "Or from a setup link" (`#linkGrp`) box from `Add a tunnel`**:

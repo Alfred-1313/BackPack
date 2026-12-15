@@ -248,6 +248,12 @@ func ConnTestTable(results []ConnTestResult) string {
 					speed = fmt.Sprintf("max ↓ %.1f / ↑ %.1f Mbps · avg ↓ %.1f / ↑ %.1f",
 						max(r.PeakMbps, r.Mbps), max(r.UploadPeakMbps, r.UploadMbps), r.Mbps, r.UploadMbps)
 				}
+			} else if r.UploadMbps > 0 {
+				speed = fmt.Sprintf("↑ %.1f Mbps (upload only)", r.UploadMbps)
+				if r.UploadPeakMbps > 0 {
+					speed = fmt.Sprintf("max ↑ %.1f Mbps · avg ↑ %.1f (upload only)",
+						max(r.UploadPeakMbps, r.UploadMbps), r.UploadMbps)
+				}
 			}
 			fmt.Fprintf(&b, "%s %-26s %-7s %s\n", ctEmoji(ctOK), ctKind(r.Kind)+" "+ctNameOf(r.Kind, r.Transport), rtt, speed)
 		}
