@@ -229,12 +229,12 @@ func TestNetSpeedClosesReturnedMenus(t *testing.T) {
 func TestNetSpeedChecksKernelBeforeRunningLegacyActions(t *testing.T) {
 	modules := func(name string) bool { return name == "tcp_bbr" }
 	blocked := netSpeedCompatibility("6.8.0-31-generic", "cubic", []string{"reno", "cubic"}, "ID=ubuntu\nVERSION_ID=\"24.04\"", true, modules)
-	for _, choice := range []string{"1", "3", "5", "6", "7", "8"} {
+	for _, choice := range []string{"1", "2", "3", "5", "6", "7", "8"} {
 		if blocked[choice] == "" {
 			t.Errorf("expected action %s to have a compatibility explanation", choice)
 		}
 	}
-	if blocked["4"] != "" || blocked["2"] != "" || blocked["10"] != "" {
+	if blocked["4"] != "" || blocked["10"] != "" {
 		t.Fatalf("preflight rejected an available action: %v", blocked)
 	}
 	loaded := netSpeedCompatibility("4.14.129-bbrplus", "bbrplus", []string{"bbrplus"}, "ID=ubuntu\nVERSION_ID=18.04", true, func(string) bool { return false })
