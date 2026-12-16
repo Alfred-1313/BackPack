@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.66
+
+- Keep the selected performance preset and its actual settings together when creating or editing a tunnel. Changing port protocol, encryption, speed, logging or MSS no longer turns a named BackPack preset into Custom.
+- Recover a missing BackPack profile label in Edit, the CLI and the tunnel card when the saved settings match exactly one preset. This leaves existing configurations unchanged.
+- Keep stale preview responses and previous values from overriding a new selection. Preserve manual Fine Tune overrides and independent MTU settings. Apply WaterWall packet MTUs on both ends and use the MTU for PenguTunnel DNS and SSH profile edits.
+
 ## v2.0.65
 
 - **WaterWall Connection Test uses outer IP protocol `17`**:

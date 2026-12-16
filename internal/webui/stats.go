@@ -658,6 +658,7 @@ func fillConfig(info *TunnelInfo, t manage.Tunnel) {
 		fillDirectConfig(info, cfg)
 		return
 	}
+	info.Preset = manage.PresetValueLabel(manage.ConfigPreset(&cfg, t.Role))
 	if t.Role == "server" {
 		sc := cfg.Server
 		// Now that the token is known, split the ports again: one of the relay
@@ -669,7 +670,6 @@ func fillConfig(info *TunnelInfo, t manage.Tunnel) {
 				info.BotRelayPort = relayPort
 			}
 		}
-		info.Preset = manage.PresetValueLabel(sc.Preset)
 		info.MaxConnections = sc.MaxConnections
 		info.BandwidthMbps = sc.BandwidthMbps
 		info.ProxyProtocol = sc.ProxyProtocol
@@ -685,7 +685,6 @@ func fillConfig(info *TunnelInfo, t manage.Tunnel) {
 		}
 	} else {
 		cc := cfg.Client
-		info.Preset = manage.PresetValueLabel(cc.Preset)
 		info.LoadBalance = cc.LoadBalance
 		info.FallbackAddrs = cc.FallbackAddrs
 	}

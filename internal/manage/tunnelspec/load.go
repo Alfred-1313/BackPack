@@ -21,6 +21,10 @@ func LoadServer(name string) (Spec, error) {
 	if sc.BindAddr == "" {
 		return Spec{}, fmt.Errorf("%q is not a server tunnel", name)
 	}
+	return serverSpec(name, sc), nil
+}
+
+func serverSpec(name string, sc config.ServerConfig) Spec {
 	return Spec{
 		Role:               "server",
 		Name:               name,
@@ -80,7 +84,7 @@ func LoadServer(name string) (Spec, error) {
 		PckInterface:       sc.PckInterface,
 		PckGatewayMAC:      sc.PckGatewayMAC,
 		PckFlags:           sc.PckFlags,
-	}, nil
+	}
 }
 
 // loadClient reconstructs a client tunnel's spec from its config file so it
@@ -94,6 +98,10 @@ func loadClient(name string) (Spec, error) {
 	if cc.RemoteAddr == "" {
 		return Spec{}, fmt.Errorf("%q is not a client tunnel", name)
 	}
+	return clientSpec(name, cc), nil
+}
+
+func clientSpec(name string, cc config.ClientConfig) Spec {
 	return Spec{
 		Role:               "client",
 		Name:               name,
@@ -153,7 +161,24 @@ func loadClient(name string) (Spec, error) {
 		PckInterface:       cc.PckInterface,
 		PckGatewayMAC:      cc.PckGatewayMAC,
 		PckFlags:           cc.PckFlags,
-	}, nil
+	}
+}
+
+// ConfigPreset reads a reverse tunnel's profile from the dashboard's snapshot.
+// Keep this path free of additional disk reads and configuration writes.
+func ConfigPreset(cfg *config.Config, role string) string {
+	if role == "server" {
+		if cfg.Server.Preset != "" {
+			return cfg.Server.Preset
+		}
+		s := serverSpec("", cfg.Server)
+		return s.PerformancePreset()
+	}
+	if cfg.Client.Preset != "" {
+		return cfg.Client.Preset
+	}
+	s := clientSpec("", cfg.Client)
+	return s.PerformancePreset()
 }
 
 // Load reconstructs any tunnel's spec (server or client) from disk.

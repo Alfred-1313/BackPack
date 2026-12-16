@@ -68,6 +68,7 @@ var (
 	applyKCPPreset       = tunnelspec.ApplyKCPPreset
 	PresetLabel          = tunnelspec.PresetLabel
 	PresetValueLabel     = tunnelspec.PresetValueLabel
+	ConfigPreset         = tunnelspec.ConfigPreset
 
 	HoldsPorts      = tunnelspec.HoldsPorts
 	DialsOut        = tunnelspec.DialsOut

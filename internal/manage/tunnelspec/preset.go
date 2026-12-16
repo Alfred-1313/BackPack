@@ -369,13 +369,63 @@ func ApplyKCPPreset(s *Spec, preset string) {
 	}
 }
 
+// SamePresetTuning compares only the profile settings rendered for this end.
+// Port forwarding, encryption, speed, logging and MSS are independent settings.
+func (s *Spec) SamePresetTuning(other *Spec) bool {
+	if s.Role != other.Role || s.Transport != other.Transport ||
+		s.KeepAlive != other.KeepAlive || s.Nodelay != other.Nodelay ||
+		s.SoRcvBuf != other.SoRcvBuf || s.SoSndBuf != other.SoSndBuf {
+		return false
+	}
+	if s.Role != "client" && (s.ChannelSize != other.ChannelSize || s.Heartbeat != other.Heartbeat) {
+		return false
+	}
+	if s.Role != "server" && (s.ConnectionPool != other.ConnectionPool || s.AggressivePool != other.AggressivePool ||
+		(onPlainEngine(s.Transport) && (s.DialTimeout != other.DialTimeout || s.RetryInterval != other.RetryInterval))) {
+		return false
+	}
+	if isMux(s.Transport) && (s.MuxCon != other.MuxCon || s.MuxVersion != other.MuxVersion ||
+		s.MuxFrameSize != other.MuxFrameSize || s.MuxRecvBuffer != other.MuxRecvBuffer ||
+		s.MuxStreamBuffer != other.MuxStreamBuffer) {
+		return false
+	}
+	if isKCP(s.Transport) && (s.KCPMTU != other.KCPMTU || s.KCPInterval != other.KCPInterval ||
+		s.KCPSndWnd != other.KCPSndWnd || s.KCPRcvWnd != other.KCPRcvWnd ||
+		s.KCPDataShards != other.KCPDataShards || s.KCPParityShards != other.KCPParityShards ||
+		s.KCPNoDelay != other.KCPNoDelay || s.KCPNoCongestion != other.KCPNoCongestion ||
+		s.KCPAckNoDelay != other.KCPAckNoDelay || s.KCPResend != other.KCPResend) {
+		return false
+	}
+	return true
+}
+
+// PerformancePreset recovers a missing label only when the saved settings
+// identify exactly one profile. Never rewrite a running tunnel on read.
+func (s *Spec) PerformancePreset() string {
+	if s.Preset != "" || !validTransport(s.Transport) {
+		return s.Preset
+	}
+	match := ""
+	for _, p := range PresetOptionsFor(s.Transport) {
+		candidate := Spec{Transport: s.Transport, Role: s.Role}
+		ApplyPreset(&candidate, p.Value)
+		if s.SamePresetTuning(&candidate) {
+			if match != "" {
+				return ""
+			}
+			match = p.Value
+		}
+	}
+	return match
+}
+
 // PresetLabel returns the display name of a tunnel's performance preset.
 func PresetLabel(name string) string {
 	s, err := Load(name)
 	if err != nil {
 		return ""
 	}
-	return presetLabel(s.Preset)
+	return presetLabel(s.PerformancePreset())
 }
 
 // PresetValueLabel maps a raw preset config value to its display name

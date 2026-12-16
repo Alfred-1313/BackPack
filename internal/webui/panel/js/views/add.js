@@ -378,8 +378,9 @@ export function addView(ctx, replaceName = '') {
           : opts.setupPerformance?.[currentSetupID()];
       const setupChoices = new Map();
       let greMTUChanged = false;
-      const restoredTune = new Map();
-      let restoredPreset;
+      let defaultsRequest = 0;
+      let pckPresetShown = null;
+      let savedCustomTune = null;
       let paqetFields;
       let cTunnelSecret, cTunnelProfile, cTunnelSNI, cTunnelSecretRow, cTunnelPerformance, udp2rawFields, ezTunnelFields, watTunnelFields, cpTunnelFields;
       let setupGroups, lastSetupProfile, daggerFields, backhaulFields, penguFields, pahlaviGroup, pahlaviSync, pahlaviAuto;
@@ -546,6 +547,7 @@ export function addView(ctx, replaceName = '') {
         return true;
       };
       const markedPreset = () => {
+        if (savedCustomTune && chosen.direction === 'reverse') return null;
         const live = [...root.querySelectorAll('.rp')].filter(inShape);
         const b = live.find(x => x.classList.contains('on')) || live[0];
         return (b?.querySelector('.key2, .k3')?.textContent || b?.dataset.pre || '')
@@ -1488,23 +1490,49 @@ export function addView(ctx, replaceName = '') {
           markCores(root);
         }
         if (fn === 'mode3') chosen.direction = value === 'dir' ? 'direct' : 'reverse';
-        if (fn === 'setTr') { chosen.transport = value; applyFields(); applyPresets(); }
+        if (fn === 'setTr') {
+          if (chosen.transport !== value) resetPresetFields();
+          chosen.transport = value;
+          applyFields();
+          applyPresets();
+        }
         if (fn === 'setCar') chosen.carrier = value;
         if (fn === 'setTr' || fn === 'setCar') {
           paintRatios(el.closest('.trgrid'), fn === 'setCar' ? 'direct' : 'reverse');
         }
-        if (fn === 'setPre') chosen.preset = (el.querySelector('.key2, .k3')?.textContent
-          || el.textContent).trim().toLowerCase().split(/\s+/)[0];
+        if (fn === 'setPre' && chosen.direction === 'reverse') resetPresetFields();
         applyShape();
-        if (fn === 'setPre' || fn === 'setTr' || fn === 'setSide' || fn === 'mode3' || fn === 'setCar') showPresetDefaults();
+        if (fn === 'setPre' || fn === 'setTr' || fn === 'setSide' || fn === 'mode3' || fn === 'setCar') showPresetDefaults(fn === 'setPre');
       });
 
-      /* The Fine Tune drawer calls itself "preset defaults" and showed empty
-         boxes: the endpoint that says what a preset produces was never asked.
-         The numbers go in as placeholders rather than values, because a value
-         would be posted, and a drawer that posts everything it displays is a
-         drawer that overrides the preset it is describing. */
-      async function showPresetDefaults() {
+      // A deliberate preset selection replaces the preceding profile's values,
+      // including restored overrides. Keep independent options and allow the
+      // operator to type the previous number again as a new manual override.
+      function resetPresetFields() {
+        savedCustomTune = null;
+        for (const input of root.querySelectorAll('input[name^="tune."]')) {
+          if (!/^tune\.(keepAlive|heartbeat|channelSize|connectionPool|aggressivePool|nodelay|mux\w+|kcp\w+)$/.test(input.name)) continue;
+          if (input.type === 'checkbox') input.dataset.drawn = '1';
+          else input.value = '';
+        }
+      }
+
+      function setTuneSwitch(input, checked) {
+        input.checked = !!checked;
+        const control = input.previousElementSibling;
+        if (control?.getAttribute('role') === 'switch') {
+          control.classList.toggle('on', input.checked);
+          control.setAttribute('aria-checked', String(input.checked));
+        }
+      }
+
+      async function showPresetDefaults(selected = false) {
+        const request = ++defaultsRequest;
+        if (chosen.direction === 'direct' && chosen.carrier === 'pck') paintPckDefaults(selected);
+        if (savedCustomTune && chosen.direction === 'reverse') {
+          paintPresetSets(savedCustomTune);
+          return;
+        }
         let d = {};
         try {
           d = await api.tunnelDefaults({
@@ -1513,13 +1541,16 @@ export function addView(ctx, replaceName = '') {
             transport: chosen.transport || '',
           }) || {};
         } catch (e) { return; }
+        if (request !== defaultsRequest || !root.isConnected) return;
         root.querySelectorAll('input[name^="tune."]').forEach(inp => {
           const key = inp.name.slice('tune.'.length);
           const v = d[key];
+          if (inp.dataset.drawn && typeof v === 'boolean' && (key === 'nodelay' || key === 'aggressivePool')) {
+            setTuneSwitch(inp, v);
+          }
           inp.placeholder = (v === undefined || v === null || v === '') ? '' : String(v);
         });
         paintPresetSets(d);
-        paintPckDefaults();
       }
 
       /* The fine-tune boxes show what the chosen preset sets as their grey text,
@@ -1527,18 +1558,19 @@ export function addView(ctx, replaceName = '') {
          left from the previous preset would hold the new one to the old numbers,
          which is not what choosing a preset means. A value is posted only while
          it is typed. */
-      let pckPresetShown = null;
-      function paintPckDefaults() {
+      function paintPckDefaults(selected) {
         const p = chosen.preset || 'turbo';
         const o = (directOpts?.presets || []).find(x => x.value === p);
         if (!o || !o.pckConns) return;
+        const clear = selected && pckPresetShown !== null && pckPresetShown !== p;
+        pckPresetShown = p;
         const set = (name, v) => root.querySelectorAll(`input[name="${name}"]`).forEach(i => {
           i.placeholder = v;
-          if (pckPresetShown !== null && pckPresetShown !== p) i.value = '';
+          if (clear) i.value = '';
         });
         set('pckConns', o.pckConns); set('pckKcpSndWnd', o.pckSndWnd);
         set('pckKcpRcvWnd', o.pckRcvWnd); set('pckKcpMtu', o.pckMtu);
-        if (pckPresetShown !== null && pckPresetShown !== p) {
+        if (clear) {
           const mode = root.querySelector('input[name="pckKcpMode"]');
           const menu = root.querySelector('#pck-mode');
           if (mode && menu) {
@@ -1546,7 +1578,6 @@ export function addView(ctx, replaceName = '') {
             menu.childNodes[0].textContent = 'From the preset';
           }
         }
-        pckPresetShown = p;
       }
 
       /* Under the preset cards: what the chosen one actually sets on this
@@ -1596,7 +1627,7 @@ export function addView(ctx, replaceName = '') {
               ['No-delay', d.nodelay ? 'on' : 'off'],
             ].filter(c => c.length === 2);
           }
-          const label = p[0].toUpperCase() + p.slice(1);
+          const label = !direct && savedCustomTune ? 'Custom' : p[0].toUpperCase() + p.slice(1);
           const presetHint = watTunnel ? 'WatTunnel' : cpTunnel ? 'CP-Tunnel' : `${direct ? (chosen.carrier === 'pck' ? 'on PCK' : 'on this direct tunnel') : `on ${esc((chosen.transport || '').toUpperCase())}`} · change any of it under ${direct && chosen.carrier === 'pck' ? 'PCK fine-tune' : 'Optional → Fine Tune'}`;
           box.innerHTML = `<div class="rp-sets-h"><b>What ${esc(label)} sets</b>
               <small>${presetHint}</small></div>
@@ -2003,7 +2034,10 @@ export function addView(ctx, replaceName = '') {
             const id = currentSetupID();
             setupChoices.set(id, preset);
             if (routedGRE()) greMTUChanged = true;
-            if (!greSelected() || routedGRE()) value.input.value = '';
+            // Some direct profiles set queue length and expose an independent MTU.
+            const profile = setupProfile();
+            if (routedGRE() || profile.label === profile.overrideLabel) value.input.value = '';
+            if (waterWallSelected()) wwIranMTU.input.value = wwPeerMTU.input.value = '';
             paintSetupTuning();
           });
           cards.append(card);
@@ -2695,12 +2729,7 @@ export function addView(ctx, replaceName = '') {
           const value = input.name.split('.').reduce((target, key) => target?.[key], values);
           if (value === undefined || value === null) continue;
           if (input.type === 'checkbox') {
-            input.checked = !!value;
-            const control = input.previousElementSibling;
-            if (control?.getAttribute('role') === 'switch') {
-              control.classList.toggle('on', input.checked);
-              control.setAttribute('aria-checked', String(input.checked));
-            }
+            setTuneSwitch(input, value);
           } else {
             input.value = String(value);
             const control = input.previousElementSibling;
@@ -2787,8 +2816,12 @@ export function addView(ctx, replaceName = '') {
         if (replacement.direct) restoreDirectSettings(replacement.direct);
         if (replacement.reverse) {
           restoreWizardFields(replacement.reverse);
-          for (const input of root.querySelectorAll('input[name^="tune."]')) {
-            restoredTune.set(input, input.type === 'checkbox' ? input.checked : input.value.trim());
+          if (!preset && replacement.reverse.tune) {
+            savedCustomTune = replacement.reverse.tune;
+            root.querySelectorAll('.rp.on').forEach(b => {
+              if (inShape(b)) b.classList.remove('on');
+            });
+            showPresetDefaults();
           }
         }
         if (matrixSelected()) {
@@ -2896,7 +2929,6 @@ export function addView(ctx, replaceName = '') {
           replacement.watTunnel?.AcceptUDP ?? replacement.cpTunnel?.AcceptUDP ?? replacement.paqet?.AcceptUDP ?? replacement.backhaul?.acceptUDP ??
           replacement.ezTunnelUDP ?? replacement.acceptUdp ?? false;
         forwardUDP.setChecked(savedUDP);
-        restoredPreset = chosen.preset;
         steps.forEach((pane, i) => { pane.hidden = i !== 1; });
         root.dispatchEvent(new CustomEvent('step', { detail: { at: 1, of: steps.length } }));
       }
@@ -3171,8 +3203,6 @@ export function addView(ctx, replaceName = '') {
           if (n.dataset.drawn) return;
           const wired = n.hidden && n.type === 'checkbox';
           const v = n.type === 'checkbox' ? n.checked : n.value.trim();
-          const presetKnob = /^tune\.(keepAlive|heartbeat|channelSize|connectionPool|aggressivePool|nodelay|mux\w+|kcp\w+)$/.test(n.name);
-          if (replacement?.reverse && chosen.preset !== restoredPreset && presetKnob && restoredTune.get(n) === v) return;
           if (v === '' || (v === false && !wired)) return;
           const keys = n.name.split('.'), last = keys.pop();
           let at = payload;

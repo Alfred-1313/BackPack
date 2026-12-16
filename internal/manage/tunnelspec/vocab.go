@@ -8,6 +8,7 @@ import (
 // The transport and address vocabulary, under the names the code in this
 // package was written with. See internal/manage/spec.
 var (
+	validTransport        = spec.ValidTransport
 	isMux                 = spec.IsMux
 	isKCP                 = spec.IsKCP
 	isWS                  = spec.IsWS

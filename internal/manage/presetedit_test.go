@@ -3,6 +3,9 @@ package manage
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/BurntSushi/toml"
+	"github.com/backpack/backpack/config"
 )
 
 func postedTune(t *testing.T, js string) *FineTune {
@@ -92,5 +95,154 @@ func TestAPartlyFilledAddFormLeavesThePresetAlone(t *testing.T) {
 	}
 	if !s.AcceptUDP {
 		t.Fatal("the one switch that was sent was not applied")
+	}
+}
+
+// Rebuild uses the creation path. Forwarding, encryption and speed are
+// independent controls even when the editor posts them with a preset.
+func TestPanelPresetTCPRebuild(t *testing.T) {
+	for _, proto := range []string{"tcp", "both", "udp"} {
+		t.Run(proto, func(t *testing.T) {
+			form := NewTunnel{Role: "server", Transport: "tcp", Name: "TR", TunnelPort: "7221",
+				Token: "fixture", Ports: "443=443", Preset: PresetAggressive,
+				Tune: postedTune(t, `{"portProtocol":"`+proto+`","encryption":"none","speed":"none","logLevel":"info","mss":0,"logJSON":false,"zeroCopy":false}`)}
+			spec, err := specFromNew(form)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var cfg config.Config
+			if _, err := toml.Decode(spec.Render(), &cfg); err != nil {
+				t.Fatal(err)
+			}
+			got := cfg.Server
+			if got.Preset != PresetAggressive || got.Heartbeat != 20 || got.Keepalive != 75 || got.ChannelSize != 4096 || !got.Nodelay || spec.PortProtocol() != proto {
+				t.Fatalf("saved %q, heartbeat %d, keepalive %d, channel %d, no-delay %t, forwarding %s", got.Preset, got.Heartbeat, got.Keepalive, got.ChannelSize, got.Nodelay, spec.PortProtocol())
+			}
+		})
+	}
+}
+
+func TestPanelPresetFullEdit(t *testing.T) {
+	for _, family := range TransportFamilies() {
+		for _, entry := range family.Entries {
+			transport := entry.Value
+			if managedTransport(transport) {
+				transport = "tcp"
+			}
+			if base, _, ok := experimentalBase(transport); ok {
+				transport = base
+			}
+			if !validTransport(transport) {
+				continue
+			}
+			t.Run(entry.Value, func(t *testing.T) {
+				for _, role := range []string{"server", "client"} {
+					for _, p := range Presets() {
+						if !presetSuitsTransport(p.Value, transport) {
+							continue
+						}
+						s := TunnelSpec{Role: role, Transport: transport}
+						start := PresetBalance
+						if start == p.Value {
+							start = PresetAggressive
+						}
+						ApplyPreset(&s, start)
+						shown := tuneOf(s)
+						want := s
+						ApplyPreset(&want, p.Value)
+						posted := shown
+						posted.LogJSON = true
+						posted.MSS = 1234
+						posted.Heartbeat = want.Heartbeat
+						data, err := json.Marshal(posted)
+						if err != nil {
+							t.Fatal(err)
+						}
+						edit := TunnelEdit{Preset: p.Value, Tune: postedTune(t, string(data))}
+						if _, err := edit.editTuning(&s, shown); err != nil {
+							t.Fatal(err)
+						}
+						want.LogFormat = "json"
+						want.MSS = 1234
+						if s.Preset != want.Preset || s.Render() != want.Render() {
+							t.Fatalf("%s %s became %q or inherited old tuning", role, p.Value, s.Preset)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestPanelPresetOnlyEffectiveOverridesAreCustom(t *testing.T) {
+	for _, tc := range []struct {
+		transport, body string
+		custom          bool
+	}{
+		{"tcp", `{"speed":"stripe","stripeConns":3,"encryption":"stealth","shadowSni":"example.org"}`, false},
+		{"tcp", `{"heartbeat":20,"keepAlive":0,"channelSize":4096,"nodelay":true}`, false},
+		{"tcp", `{"muxCon":19,"kcpMTU":1300,"connectionPool":6}`, false},
+		{"tcp", `{"heartbeat":0}`, true},
+		{"tcp", `{"nodelay":false}`, true},
+		{"tcpmux", `{"muxCon":19}`, true},
+		{"kcp", `{"kcpMTU":1200,"kcpDataShards":0}`, true},
+	} {
+		s := TunnelSpec{Role: "server", Transport: tc.transport}
+		ApplyPreset(&s, PresetAggressive)
+		postedTune(t, tc.body).apply(&s)
+		if (s.Preset == "") != tc.custom {
+			t.Errorf("%s %s -> %q", tc.transport, tc.body, s.Preset)
+		}
+	}
+}
+
+func TestPanelPresetLegacyConfig(t *testing.T) {
+	for _, transport := range []string{"tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "kcp", "xdi", "udp", "udp-padder", "pck", "stealth", "quic"} {
+		for _, role := range []string{"server", "client"} {
+			for _, p := range Presets() {
+				if !presetSuitsTransport(p.Value, transport) {
+					continue
+				}
+				s := TunnelSpec{Role: role, Transport: transport}
+				ApplyPreset(&s, p.Value)
+				s.Preset = ""
+				s.AcceptUDP = true
+				s.MSS = 1290
+				var cfg config.Config
+				if _, err := toml.Decode(s.Render(), &cfg); err != nil {
+					t.Fatal(err)
+				}
+				got := ConfigPreset(&cfg, role)
+				want := s.PerformancePreset()
+				if got != want || (got != "" && got != p.Value) || transport == "tcp" && got != p.Value {
+					t.Errorf("%s %s %s: recovered %q, want %q", role, transport, p.Value, got, want)
+				}
+				cfg.Server.Keepalive++
+				cfg.Client.Keepalive++
+				if ConfigPreset(&cfg, role) != "" || cfg.Server.Preset != "" || cfg.Client.Preset != "" {
+					t.Fatal("manual tuning relabeled or config mutated")
+				}
+			}
+		}
+	}
+}
+
+func TestPanelPresetManualChangeAndIndependentOptions(t *testing.T) {
+	s := TunnelSpec{Role: "server", Transport: "tcp"}
+	ApplyPreset(&s, PresetBalance)
+	s.MSS, s.LogLevel = 1270, "debug"
+	shown := tuneOf(s)
+	form := shown
+	form.KeepAlive = 61
+	body, err := json.Marshal(form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := TunnelEdit{Preset: PresetAggressive, Tune: postedTune(t, string(body))}
+	if _, err := edit.editTuning(&s, shown); err != nil {
+		t.Fatal(err)
+	}
+	if s.Preset != "" || s.KeepAlive != 61 || s.ChannelSize != 4096 || s.Heartbeat != 20 || s.MSS != 1270 || s.LogLevel != "debug" {
+		t.Errorf("wrong result after mixed edit: %q %+v", s.Preset, tuneOf(s))
 	}
 }
