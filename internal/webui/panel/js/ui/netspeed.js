@@ -3,7 +3,7 @@ import * as api from '../api.js';
 import { svg } from '../lib/icons.js';
 
 const actions = {
-  '4': ['Enable BBR', 'Uses BBR from the running Linux kernel.', 'bbr'],
+  '4': ['Enable BBR', 'Activate the BBR implementation in this kernel. Existing connections may keep their current algorithm.', 'bbr'],
   '7': ['Enable BBRplus', 'Requires a kernel that includes BBRplus.', 'bbrplus'],
   '5': ['Install and enable', 'Builds the original tcp_tsunami module for a compatible kernel.', 'tsunami'],
   '6': ['Install and enable', 'Builds the original tcp_nanqinlang module for a compatible kernel.', 'nanqinlang'],
@@ -38,6 +38,12 @@ export function netSpeedHTML() {
         </select>
         <p id="netspeed-action-hint"></p>
       </div>
+      <details class="f" id="netspeed-bbr3">
+        <summary>BBRv3 · <span id="netspeed-bbr-version"></span></summary>
+        <p id="netspeed-bbr-guide">BBRv3 needs a compatible kernel. On a supported Debian or Ubuntu x86-64 VPS, configure the signed <a href="https://xanmod.org/" target="_blank" rel="noopener noreferrer">XanMod repository</a> first. Keep a working boot entry and console access.</p>
+        <code id="netspeed-bbr-cmd">sudo backpack network netspeed bbr3</code>
+        <p id="netspeed-bbr-next">Run in SSH to review the kernel installation. Reboot manually into XanMod, then return here to verify BBRv3 and enable BBR if needed.</p>
+      </details>
       <section id="netspeed-result" class="netspeed-result" aria-labelledby="netspeed-status">
         <div class="netspeed-run-head"><strong role="status" aria-live="polite" id="netspeed-status"></strong>
           <span id="netspeed-time"></span></div>
@@ -135,6 +141,11 @@ export function bindNetSpeed(dialog, open) {
     box.dataset.waiting = String(quiet || !!prompt);
     text('#netspeed-status', label);
     text('#netspeed-algorithm', state?.congestion || '—');
+    const v3 = state?.bbrVersion === '3';
+    find('#netspeed-bbr3').hidden = id !== '4';
+    text('#netspeed-bbr-version', !state ? 'Checking…' : v3 ? (inUse ? 'Active' : 'Available in this kernel')
+      : state.bbrVersion ? 'Loaded BBR v' + state.bbrVersion : 'Version unverified');
+    for (const key of ['guide', 'cmd', 'next']) find('#netspeed-bbr-' + key).hidden = v3;
     text('#netspeed-kernel', state?.kernel || '—');
     text('#netspeed-qdisc', state?.qdisc || '—');
     text('#netspeed-action-hint', id === '9' ? restoreDescription() : action[1]);

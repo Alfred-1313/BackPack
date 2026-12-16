@@ -1,5 +1,13 @@
 # OmniTunnel audit - v2.0.37
 
+<div dir="rtl">
+
+**خلاصهٔ فارسی**
+
+این گزارش مربوط به بررسی OmniTunnel در نسخهٔ ۲٫۰٫۳۷ است. در این نسخه روش بررسی سلامت تونل در BackPack تغییر کرد و هستهٔ همراه روی نسخهٔ ۰٫۱٫۰ باقی ماند.
+
+</div>
+
 The catalogue was compared with the fork at
 [`b6a943738dd5`](https://github.com/Alfred-1313/OmniTunnel/tree/b6a943738dd5d28bb472dae35cc5e543a6ba70b6).
 The signed, bundled runtime remains v0.1.0; this patch changes BackPack's

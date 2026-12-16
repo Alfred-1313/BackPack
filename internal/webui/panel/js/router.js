@@ -61,7 +61,7 @@ export function go(to, replace = false) {
   if (tearingDown) return;
   const hash = to.startsWith('#') ? to : '#' + to;
   if (location.hash === hash) { resolve(); return; }
-  if (replace) history.replaceState(null, '', hash);
+  if (replace) { history.replaceState(null, '', hash); resolve(); }
   else location.hash = hash;
 }
 
@@ -71,7 +71,7 @@ export function go(to, replace = false) {
 export function resolve() {
   const { path, query } = parse();
   const hit = match(path);
-  if (!hit) { go('/', true); return; }
+  if (!hit) { if (path !== '/') go('/', true); return; }
   if (current && current.teardown) {
     tearingDown = true;
     try { current.teardown(); } finally { tearingDown = false; }

@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.69
+
+- Render Overview immediately when an old or unknown bookmark is opened.
+- Enable kernel BBR without requiring CAKE. Load tcp_bbr when needed, prefer fq when available and preserve the current queue otherwise.
+- Show the running BBR module version when the kernel reports it. Add a separate, opt-in BBRv3 kernel installation command for compatible Debian and Ubuntu hosts with the signed XanMod repository configured. No automated reboot or kernel removal.
+
 ## v2.0.68
 
 - Remove Traffic test and the traffic multipliers from Add Tunnel and Edit Tunnel. A transfer between servers cannot determine how much a provider charges for each tunnel.

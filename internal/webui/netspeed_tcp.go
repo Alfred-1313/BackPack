@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -211,10 +210,13 @@ func (j *netSpeedRunner) applyTCPDefaults(ctx context.Context) error {
 			previous = &restore.netSpeedTCPDefaults
 		}
 		target.Algorithm, target.Queue = netSpeedAlgorithms[j.choice], "fq"
-		kernelMajor, _, _ := strings.Cut(netSpeedKernel(), ".")
-		major, _ := strconv.Atoi(kernelMajor)
-		if j.choice == "4" && major >= 5 {
-			target.Queue = "cake"
+		if j.choice == "4" {
+			if err := ensureBBR(ctx); err != nil {
+				return err
+			}
+			if current.Queue != "fq" && !netSpeedModuleAvailable("sch_fq") {
+				target.Queue = current.Queue
+			}
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -226,7 +228,24 @@ func (j *netSpeedRunner) applyTCPDefaults(ctx context.Context) error {
 		defer cancel()
 		return netSpeedSetTCP(write, key, value)
 	}
-	if err := commitNetSpeedTCP(netSpeedTCPPath, netSpeedLegacyPath, current, target, previous, set); err != nil {
+	// An available fq module can still be denied in a VPS. Retry only
+	// a rejected queue change and only after a successful TCP rollback.
+	queueRejected := false
+	apply := func() error {
+		return commitNetSpeedTCP(netSpeedTCPPath, netSpeedLegacyPath, current, target, previous, func(key, value string) error {
+			err := set(key, value)
+			if key == netSpeedQueueKey && value == "fq" && err != nil {
+				queueRejected = true
+			}
+			return err
+		})
+	}
+	err = apply()
+	if err != nil && j.choice == "4" && queueRejected && netSpeedCongestion() == current.Algorithm && netSpeedQdisc() == current.Queue && ctx.Err() == nil {
+		target.Queue = current.Queue
+		err = apply()
+	}
+	if err != nil {
 		return fmt.Errorf("apply TCP defaults: %w", err)
 	}
 	if netSpeedCongestion() != target.Algorithm || netSpeedQdisc() != target.Queue {

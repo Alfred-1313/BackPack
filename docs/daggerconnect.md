@@ -1,5 +1,13 @@
 # DaggerConnect Free
 
+<div dir="rtl">
+
+**خلاصهٔ فارسی**
+
+نسخهٔ نصب‌شدهٔ DaggerConnect را در Health Check ببینید. گزینهٔ Check update نسخهٔ پایدار را بررسی می‌کند. بسته‌های لینوکس amd64 این هسته امضای دیجیتال دارند.
+
+</div>
+
 BackPack uses signed Linux amd64 releases from
 [Alfred-1313/DaggerConnect](https://github.com/Alfred-1313/DaggerConnect/releases).
 Health Check shows the installed version. **DaggerConnect â†’ Check update**

@@ -59,6 +59,7 @@ type netSpeedState struct {
 	Updated         int64                    `json:"updated"`
 	Finished        int64                    `json:"finished"`
 	Message         string                   `json:"message"`
+	BBRVersion      string                   `json:"bbrVersion,omitempty"`
 	Congestion      string                   `json:"congestion"`
 	Kernel          string                   `json:"kernel"`
 	Qdisc           string                   `json:"qdisc"`
@@ -160,7 +161,7 @@ var netSpeedAlgorithms = map[string]string{"4": "bbr", "5": "tsunami", "6": "nan
 func netSpeedModuleAvailable(name string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, "modinfo", "-n", name).Run() == nil
+	return exec.CommandContext(ctx, "modinfo", "-n", name).Run() == nil || exec.CommandContext(ctx, "modprobe", "-n", name).Run() == nil
 }
 
 func netSpeedBlockedActions(kernel, congestion string) map[string]string {
@@ -342,6 +343,7 @@ func (j *netSpeedRunner) snapshotLocked() netSpeedState {
 	state.ErrorDetails = netSpeedErrorDetails(state)
 	state.ServerTime = time.Now().Unix()
 	state.Congestion = netSpeedCongestion()
+	state.BBRVersion = runningBBRVersion()
 	state.Kernel = netSpeedKernel()
 	state.BlockedActions = netSpeedBlockedActions(state.Kernel, state.Congestion)
 	state.PeerCommands = netSpeedPeerCommands()

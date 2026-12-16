@@ -184,7 +184,7 @@ const ACTIONS = [
   { icon: 'box', label: 'Backup', to: '/backup',
     note: 'Backup and Import Backup' },
   { icon: 'gauge', label: 'TCP acceleration', dialog: 'ovNetSpeed', id: 'netspeed-open',
-    note: 'Configure BBR and TCP tuning' },
+    note: 'BBR, BBRv3 and TCP tuning' },
   { icon: 'nodes', label: 'ICMP ping replies', dialog: 'ovICMP', id: 'icmp-open',
     note: 'Allow or block IPv4 ping replies' },
   ...hostToolActions,

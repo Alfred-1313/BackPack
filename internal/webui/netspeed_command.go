@@ -73,6 +73,9 @@ func lockNetSpeed() (*os.File, error) {
 // NetSpeedCommand applies an Overview token against the receiving server's
 // kernel. Installation and reboot decisions belong to that server's operator.
 func NetSpeedCommand(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
+	if len(args) == 1 && args[0] == "bbr3" {
+		return installBBR3(ctx, in, out)
+	}
 	if len(args) != 2 || args[0] != "apply" {
 		return errors.New("use backpack network netspeed apply '<token>'")
 	}
