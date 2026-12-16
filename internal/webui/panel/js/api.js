@@ -325,9 +325,6 @@ export const setChannel   = beta =>
 /* ---- CLI: 0 Connection Test --------------------------------------------- */
 /* The Iran side of a test: start it, read how it is going, stop it. The kharej
    side is the one line the state carries in `command`. */
-export const trafficTest = () => get('/api/traffic-test');
-export const trafficAction = form => post('/api/traffic-test', form);
-export const trafficReadings = () => get('/api/traffic-readings');
 export const connTest = () => get('/api/conntest');
 export const connTestStart = ({ host = '', preset = '', path = 'manual', ipv4 = '', ipv6 = '',
   scope = 'all', measurement = 'bandwidth', batchSize = 0, reverse = [], direct = [] } = {}) => {

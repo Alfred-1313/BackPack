@@ -36,9 +36,6 @@ func ConnTestEstimate(o ConnTestOptions) time.Duration {
 			return total
 		}
 	}
-	if o.Traffic != nil {
-		return trafficTimeout + 2*time.Minute
-	}
 	if o.scope == "spoof" {
 		return time.Duration(connTestSoak)*time.Second + 30*time.Second
 	}
@@ -160,3 +157,6 @@ func ConnTestName(tr string) string { return ctName(tr) }
 // ConnTestNameOf is ConnTestName for a row of the given kind: "xDiRvs" for
 // the reverse xdi, "xDi" for the direct one.
 func ConnTestNameOf(kind, tr string) string { return ctNameOf(kind, tr) }
+
+// ConnTestCoreName keeps the engine label consistent across the panel and CLI.
+func ConnTestCoreName(id string) string { return ctTerminalCore(id) }

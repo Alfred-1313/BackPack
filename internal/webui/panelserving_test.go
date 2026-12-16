@@ -50,6 +50,36 @@ func TestThePanelAssetsResolveFromTheRoot(t *testing.T) {
 	}
 }
 
+func TestPanelTransportChoicesWithoutTrafficEstimates(t *testing.T) {
+	srv := &server{sessions: newSessionStore()}
+	mux := srv.routes()
+	for _, path := range []string{"/api/traffic-test", "/api/traffic-readings"} {
+		if _, pattern := mux.Handler(httptest.NewRequest("GET", path, nil)); pattern != "/" {
+			t.Errorf("retired route %s matched %q", path, pattern)
+		}
+	}
+	if _, pattern := mux.Handler(httptest.NewRequest("GET", "/api/conntest", nil)); pattern != "/api/conntest" {
+		t.Fatalf("connection test route missing, matched %q", pattern)
+	}
+
+	for _, path := range []string{"/", "/js/main.js", "/js/api.js", "/js/views/add.js"} {
+		w := httptest.NewRecorder()
+		srv.handlePanel(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, w.Code)
+		}
+		body := w.Body.String()
+		for _, marker := range []string{"traffic-test", "traffic-readings", "data-traffic", "paintTraffic"} {
+			if strings.Contains(body, marker) {
+				t.Errorf("%s still contains %q", path, marker)
+			}
+		}
+		if path == "/" && !strings.Contains(body, `data-dock="/conntest"`) {
+			t.Error("connection test missing from navigation")
+		}
+	}
+}
+
 // A path that names nothing still 404s. The panel handler is registered at "/",
 // so it is also the catch-all, and a catch-all that answered everything with
 // the shell would turn every typo into a page.

@@ -106,7 +106,7 @@ func ctBatchPlan(o ConnTestOptions) ([][]ctBatchCase, error) {
 		add("spoof", ctSpoofToIran)
 	}
 	if o.ExtraTransports {
-		for _, c := range o.helperCases() {
+		for _, c := range append(ctExtraCases(), ctDaggerCases()...) {
 			add(c.kind, c.tr)
 		}
 	}
@@ -426,11 +426,6 @@ func (m *ctBatchSuite) run(parent context.Context, progress func([]ConnTestPath)
 			report()
 			childCtx, childCancel := context.WithCancel(ctx)
 			options := ctBatchOptions(m.options, group)
-			if options.Traffic != nil {
-				plan := *options.Traffic
-				plan.batchPort = m.root.link.Coord
-				options.Traffic = &plan
-			}
 			options.Context, options.Host = childCtx, m.suite.paths[path].Host
 			child, link, err := StartConnTestIran(options)
 			slot := &ctBatchSlot{Index: path*len(m.groups) + batch, Path: path, Batch: batch + 1, Link: link, ack: make(chan struct{}), cancel: childCancel}
