@@ -219,10 +219,6 @@ var fineTuneKeys = func() map[string]int {
 	return m
 }()
 
-// notPreset are the knobs no preset sets. Changing them is not a departure
-// from the profile, so it does not clear the tunnel's preset.
-var notPreset = map[string]bool{"logLevel": true, "logJSON": true, "acceptUDP": true, "mss": true, "zeroCopy": true}
-
 // changedFrom keeps only what the form changed from the values it was filled
 // with. The Edit form posts every field it shows, and it shows the tunnel's
 // current values — so a preset changed on the same form came with the old
@@ -231,25 +227,16 @@ var notPreset = map[string]bool{"logLevel": true, "logJSON": true, "acceptUDP": 
 // Balance's settings and read "Custom" (reported as "it always goes back to
 // Balance"). Unchanged fields now leave whatever the preset chose.
 func (f FineTune) changedFrom(before FineTune) FineTune {
-	out := f
-	out.sent = map[string]bool{}
+	out := FineTune{sent: make(map[string]bool)}
+	fields := reflect.ValueOf(&out).Elem()
 	fv, bv := reflect.ValueOf(f), reflect.ValueOf(before)
 	for key, i := range fineTuneKeys {
 		if f.has(key) && !reflect.DeepEqual(fv.Field(i).Interface(), bv.Field(i).Interface()) {
+			fields.Field(i).Set(fv.Field(i))
 			out.sent[key] = true
 		}
 	}
 	return out
-}
-
-// touchesPreset reports whether applying f moves the tunnel off its preset.
-func (f FineTune) touchesPreset() bool {
-	for key := range fineTuneKeys {
-		if f.has(key) && !notPreset[key] {
-			return true
-		}
-	}
-	return false
 }
 
 // tuneOf reads the current advanced settings off a spec, so the panel's Fine
@@ -288,15 +275,14 @@ func tuneOf(s TunnelSpec) FineTune {
 	}
 }
 
-// apply writes the advanced settings onto a spec. Like the CLI's manual
-// tuning, it clears the preset: the numbers no longer match any profile, and
-// leaving the label on would let a later preset change overwrite them silently.
+// apply clears the profile only for an effective manual tuning change.
 //
 // A zero is treated as "not answered" for the numeric knobs. A form that never
 // opened the Fine Tune drawer posts zeros, and writing those through would give
 // the tunnel a zero window or no heartbeat at all — the preset's value is the
 // right answer there. The booleans are genuine answers and always applied.
 func (f FineTune) apply(s *TunnelSpec) {
+	before := *s
 	if f.has("nodelay") {
 		s.Nodelay = f.Nodelay
 	}
@@ -390,11 +376,7 @@ func (f FineTune) apply(s *TunnelSpec) {
 			s.LogFormat = ""
 		}
 	}
-	// Like the CLI's manual tuning, a changed number clears the preset: the
-	// settings no longer match any profile, and leaving the label on would let
-	// a later preset change overwrite them silently. A log level or the UDP
-	// switch is not a departure from the profile, and leaves it.
-	if f.touchesPreset() {
+	if !s.SamePresetTuning(&before) {
 		s.Preset = ""
 	}
 }
@@ -868,7 +850,14 @@ func (e TunnelEdit) editTuning(s *TunnelSpec, shown FineTune) (bool, error) {
 			return false, fmt.Errorf("the %s preset applies to the udp+kcp+fec transport only, not %q",
 				presetLabel(p), s.Transport)
 		}
+		// The preset initializes a new spec's log level and plain TCP MSS.
+		// On edit these belong to the existing tunnel.
+		level, mss := s.LogLevel, s.MSS
 		ApplyPreset(s, p)
+		s.MSS = mss
+		if level != "" {
+			s.LogLevel = level
+		}
 		changed = true
 	}
 	if e.Tune != nil {
@@ -1107,12 +1096,13 @@ func TunnelSettingsOf(name string) (TunnelSettings, error) {
 	if name := experimentalOf(s.Transport, s.Encryption.EncryptionMode()); name != "" {
 		transport = name // the form selects the transport the menus name
 	}
+	preset := s.PerformancePreset()
 	out := TunnelSettings{
 		Name:          s.Name,
 		Role:          s.Role,
 		Transport:     transport,
-		Preset:        s.Preset,
-		PresetName:    presetLabel(s.Preset),
+		Preset:        preset,
+		PresetName:    presetLabel(preset),
 		Tune:          tuneOf(s),
 		Pck:           pckOf(s),
 		Conn:          connOf(s),

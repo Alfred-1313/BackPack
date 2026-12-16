@@ -69,3 +69,25 @@ func TestHelperEditRejectsUnknownKeysAndDetectsNewPortConflicts(t *testing.T) {
 		t.Fatalf("rejected tunnel's own unchanged port: %v", err)
 	}
 }
+
+func TestHelperEditPenguPresetTargetsTheActiveSetting(t *testing.T) {
+	for _, mode := range []string{"dns", "ssh", "gre", "tcp"} {
+		field := "mtu"
+		if mode == "tcp" {
+			field = "pool"
+		}
+		for _, preset := range []string{PresetBalance, PresetTurbo, PresetAggressive} {
+			settings := map[string]any{"mode": mode}
+			applyHelperPreset("pengu", settings, preset, nil)
+			want := setupPerformance["pengu-"+mode].Values[preset]
+			if settings[field] != want || len(settings) != 2 {
+				t.Errorf("%s %s wrote %v, want %s %d", mode, preset, settings, field, want)
+			}
+			settings[field] = 1111
+			applyHelperPreset("pengu", settings, preset, map[string]json.RawMessage{field: json.RawMessage("1111")})
+			if settings[field] != 1111 {
+				t.Errorf("%s lost a manual override", mode)
+			}
+		}
+	}
+}

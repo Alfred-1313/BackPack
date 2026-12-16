@@ -495,7 +495,7 @@ func applyHelperPreset(table string, settings map[string]any, preset string, cha
 	} else if table == "pengu" {
 		key = "pool"
 		mode = "pengu-" + mode
-		if choice, _ := pengutunnel.Find(strings.TrimPrefix(mode, "pengu-")); choice.IPX {
+		if choice, _ := pengutunnel.Find(strings.TrimPrefix(mode, "pengu-")); choice.IPX || choice.OneLane {
 			key = "mtu"
 		}
 	} else {
