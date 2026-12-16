@@ -160,7 +160,6 @@ var connTestHelperBinary = func(tool string) (string, error) {
 // ConnTestLink is everything the kharej needs to build its end of every
 // tunnel under test, and to find the Iran side's coordinator.
 type ConnTestLink struct {
-	TrafficMB       int          `json:"trafficMB,omitempty"`
 	SpoofDirections []string     `json:"spoofDirections,omitempty"`
 	Batch           *ctBatchInfo `json:"batch,omitempty"`
 	pairKey         string       // shared only by the copied link, never by ctConfig
@@ -409,18 +408,17 @@ func unGzipB64(s string) ([]byte, error) {
 
 // ConnTestResult is one tunnel's verdict.
 type ConnTestResult struct {
-	Traffic    *TrafficReading `json:"-"` // kept on Iran, never included in the live coordinator poll
-	Kind       string          `json:"k"` // "reverse" or "direct"
-	Transport  string          `json:"t"`
-	Status     string          `json:"s"` // ok, unstable, down, skipped
-	Failure    string          `json:"failure,omitempty"`
-	Detail     string          `json:"d,omitempty"`
-	Connect    float64         `json:"c,omitempty"` // seconds to the first echo
-	OK         int             `json:"o"`           // echoes that came back
-	Tried      int             `json:"n"`           // echoes sent
-	RTTms      int             `json:"r,omitempty"`
-	Mbps       float64         `json:"m,omitempty"`
-	UploadMbps float64         `json:"upload_mbps,omitempty"`
+	Kind       string  `json:"k"` // "reverse" or "direct"
+	Transport  string  `json:"t"`
+	Status     string  `json:"s"` // ok, unstable, down, skipped
+	Failure    string  `json:"failure,omitempty"`
+	Detail     string  `json:"d,omitempty"`
+	Connect    float64 `json:"c,omitempty"` // seconds to the first echo
+	OK         int     `json:"o"`           // echoes that came back
+	Tried      int     `json:"n"`           // echoes sent
+	RTTms      int     `json:"r,omitempty"`
+	Mbps       float64 `json:"m,omitempty"`
+	UploadMbps float64 `json:"upload_mbps,omitempty"`
 	// PeakMbps and UploadPeakMbps are the most the tunnel carried over any
 	// one second of the speed test, with up to sixteen connections loading
 	// it: the maximum it can be got to move. Mbps and UploadMbps are the
@@ -477,7 +475,6 @@ func ctNeedsV2Note(kind, tr string) string {
 
 // connTestCase is one tunnel under test, as the Iran side holds it.
 type connTestCase struct {
-	traffic                   *trafficProbe
 	extra                     bool
 	extraWorker               int
 	helper                    *ctHelperProcess
@@ -492,9 +489,9 @@ type connTestCase struct {
 	peerIP                    string // direct: the kharej's tunnel address, where its echo listens
 	l3                        l3Spec // direct: this side's spec, finished once the kharej's address is known
 	link                      ShareLink
-	skip                      string
-	failure                   string
-	peerFailure               func() string
+	skip        string
+	failure     string
+	peerFailure func() string
 	httpsProbe                string          // frozen from the authenticated coordinator before measurements start
 	rtts                      []time.Duration // every echo's round trip, for the recommendation
 }
@@ -534,7 +531,6 @@ type ConnTestIran struct {
 
 // ConnTestOptions are what the Iran operator answers.
 type ConnTestOptions struct {
-	Traffic    *TrafficOptions
 	BatchSize  int             // zero tests all selected transports together
 	batchCases map[string]bool // exact cases for one scheduled group
 	// A suite reserves ports across paths while child listeners are starting.
@@ -624,12 +620,6 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 		TCP: ctPickPort(used, false), UDP: ctPickPort(used, false), L3: ctPickPort(used, false),
 		Until:       time.Now().Add(connTestJoinWait + ConnTestRunTime() + connTestSlack).Unix(),
 		DirectPorts: true, WatchStop: true, LatencyOnly: o.LatencyOnly,
-	}
-	if o.Traffic != nil {
-		if !o.Traffic.valid() {
-			return fail(errors.New("invalid traffic test"))
-		}
-		s.link.TrafficMB = o.Traffic.MB
 	}
 	s.link.Coord = ctPickPort(used, true)
 	if s.link.TCP == 0 || s.link.UDP == 0 || s.link.L3 == 0 || s.link.Coord == 0 {
@@ -842,7 +832,7 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 		s.daggerLicense, s.daggerIPv4, s.helperPorts = strings.TrimSpace(o.DaggerLicense), o.DaggerIPv4, used
 		s.daggerFree = s.daggerLicense == "" && daggerconnect.FreeStatus() == nil
 		useExtraChannel := false
-		cases := o.helperCases()
+		cases := append(ctExtraCases(), ctDaggerCases()...)
 		for _, c := range cases {
 			if !o.selected(c.kind, c.tr) {
 				continue
@@ -880,7 +870,7 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 					c.skip = "PenguTunnel IPX requires an IPv4 path"
 				}
 			} else if _, native, ok := ctBackhaulMode(c.tr); ok && !native {
-				if trafficIPXProfile(c.tr) != "" && net.ParseIP(host).To4() == nil {
+				if c.tr == ctBackhaulIPX && net.ParseIP(host).To4() == nil {
 					c.skip = "Backhaul IPX requires an IPv4 path"
 				} else if err := s.cores.prepare(ctx, c.tr, nil); err != nil {
 					c.failSetup(err)
@@ -920,12 +910,6 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 	}
 	for _, c := range s.cases {
 		c.latencyOnly = o.LatencyOnly
-		if o.Traffic != nil {
-			if len(s.cases) != 1 {
-				return fail(errors.New("traffic measurements require one transport at a time"))
-			}
-			c.traffic = &trafficProbe{options: *o.Traffic, coord: s.link.Coord, sender: trafficSourceFor(s.link), coreVersion: s.link.CoreVersions[ctCoreID(c.tr)]}
-		}
 		if c.skip == "" && c.kind != "spoof" && !c.extra {
 			s.link.Cases = append(s.link.Cases, c.link)
 		}
@@ -1571,9 +1555,6 @@ func (s *ConnTestIran) runStability(ctx context.Context, kharej string, workers 
 	for i, c := range s.cases {
 		if ready[i] {
 			running.Go(func() {
-				if c.traffic != nil {
-					c.traffic.peer = kharej
-				}
 				ctProbe(ctx, c, s.link.L3, func(r ConnTestResult) {
 					if c.extra && r.Status == ctTesting && r.Phase == "" {
 						r.Phase, r.Detail = ctPhaseTransportEcho, "checking stability through the tunnel"
@@ -1915,11 +1896,6 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 	r.Connect = time.Since(start).Seconds()
 	r.Phase, r.Detail = "", ""
 	say(fmt.Sprintf("up after %.0fs", r.Connect))
-
-	if c.traffic != nil {
-		conn.Close()
-		return c.traffic.run(ctx, c, l3Echo, r, report)
-	}
 
 	// Staying up: an echo a second over the same connection, and a new one
 	// only when that one is lost — which is exactly what a user's connection
@@ -2370,11 +2346,11 @@ type ctCoordinator struct {
 	// kharejFirewall is what the kharej reported its firewall drops.
 	kharejFirewall string
 	joined         chan struct{}
-	fetched        chan struct{}
-	joinOne        sync.Once
-	fetchOn        sync.Once
-	sockets        ctEchoes
-	slots          chan struct{}
+	fetched     chan struct{}
+	joinOne     sync.Once
+	fetchOn     sync.Once
+	sockets     ctEchoes
+	slots       chan struct{}
 	// spoofArrived is the kharej's count of the Iran server's forged probes.
 	spoofArrived chan int
 	spoofOnce    sync.Once
@@ -3156,9 +3132,7 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 		}
 		go ctKharejSpoof(ctx, link, root)
 	}
-	if link.TrafficMB > 0 {
-		fmt.Fprintf(out, "Traffic test · %d MB per transport · three trials\n", link.TrafficMB)
-	} else if link.LatencyOnly {
+	if link.LatencyOnly {
 		fmt.Fprintln(out, "Iran is checking connectivity and round-trip time.")
 	} else {
 		go ctKharejPMTU(ctx, link)
@@ -3219,14 +3193,13 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 
 // ctEchoes are the kharej's echo servers.
 type ctEchoes struct {
-	source  *trafficSource
 	mu      sync.Mutex
 	closers []io.Closer
 	closed  bool
 }
 
 func ctStartEchoes(ctx context.Context, link ConnTestLink) (*ctEchoes, error) {
-	e := &ctEchoes{source: trafficSourceFor(link)}
+	e := &ctEchoes{}
 	tl, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(link.TCP)))
 	if err != nil {
 		return nil, fmt.Errorf("port %d is taken on this server — start a new test on the Iran server: %w", link.TCP, err)
@@ -3311,10 +3284,6 @@ func ctServeTCPEcho(l net.Listener, owners ...*ctEchoes) {
 					owner.remove(c)
 				}
 			}()
-			if len(owners) > 0 && owners[0].source != nil {
-				ctServeStream(c, owners[0].source)
-				return
-			}
 			ctServeSpeedOrEcho(c)
 		}()
 	}

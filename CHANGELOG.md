@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.68
+
+- Remove Traffic test and the traffic multipliers from Add Tunnel and Edit Tunnel. A transfer between servers cannot determine how much a provider charges for each tunnel.
+- Keep Connection test, core labels, tunnel charts, byte counters and traffic limits. The panel no longer loads saved test results. Existing result files are left untouched.
+
 ## v2.0.67
 
 - Add Traffic test next to Connection test. Choose which directions count on Iran, a download size, a preset and the transports to compare. Run the pairing command once on Kharej and review three verified trials per transport.
