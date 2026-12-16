@@ -1,5 +1,5 @@
 import { easyMeshName, transportOption } from '../lib/transports.js';
-import { paintTraffic } from '../ui/traffic.js';
+import { paintTraffic, bindDownloadCounter } from '../ui/traffic.js';
 import { coreError, markCoreAvailability } from '../lib/core-availability.js';
 import { normalizeForwardPorts } from '../lib/forward-ports.js';
 /* Add a tunnel: pick the side, then the transport family, then the transport,
@@ -1490,6 +1490,9 @@ export function addView(ctx, replaceName = '') {
         if (fn === 'mode3') chosen.direction = value === 'dir' ? 'direct' : 'reverse';
         if (fn === 'setTr') { chosen.transport = value; applyFields(); applyPresets(); }
         if (fn === 'setCar') chosen.carrier = value;
+        if (fn === 'setTr' || fn === 'setCar') {
+          paintRatios(el.closest('.trgrid'), fn === 'setCar' ? 'direct' : 'reverse');
+        }
         if (fn === 'setPre') chosen.preset = (el.querySelector('.key2, .k3')?.textContent
           || el.textContent).trim().toLowerCase().split(/\s+/)[0];
         applyShape();
@@ -2904,6 +2907,15 @@ export function addView(ctx, replaceName = '') {
         if (!root.isConnected) return;
         stageReplacement();
         refreshRatios();
+        // Pin the live counter to the saved transport, including its profile.
+        // Never attach it to the replacement the operator is previewing.
+        const existingGrid = replacement.direction === 'direct' ? directChoices.querySelector('.trgrid') : root.querySelector('#trlist');
+        bindDownloadCounter(existingGrid, replacement.transport, () => {
+          if (store.get().tunnelError) return null;
+          const t = store.tunnel(replaceName);
+          if (!t || t.direction !== replacement.direction || !['iran', 'server'].includes(t.role)) return null;
+          return t.inBytes;
+        });
         previousFields = readTunnelFields().body;
       }
       reveal();
