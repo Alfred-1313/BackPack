@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.64
+
+- Add Tunnel and Edit distinguish incoming download traffic (RX) from billed usage (Plan). RX uses the receive side of the original captures for 208 modes. The details retain both directions of the IP test.
+- Compare a download-only plan using two readings over the same interval. In Edit, Use live reads the existing Iran tunnel's download counter. Cumulative comparisons carry an approximation mark. The browser saves a ratio only for the selected mode.
+- See [measurement and import instructions](https://github.com/Alfred-1313/BackPack/blob/v2.0.64/docs/traffic-multipliers.md) for counter units, local files and measurement limits.
+
 ## v2.0.63
 
 - Add Tunnel and the transport picker in Edit show a measured traffic multiplier beside the core. Direct and Reverse use separate samples. Select a transport for upload and download medians or the UDP round-trip result.
