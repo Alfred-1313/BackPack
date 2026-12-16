@@ -1,5 +1,13 @@
 # Clean installation verification
 
+<div dir="rtl">
+
+**خلاصهٔ فارسی**
+
+این گزارش آزمون نصب روی اوبونتوی ۲۴٫۰۴ خام در ۲ دسامبر ۲۰۲۶ است. آزمون شامل ورود گزینهٔ نامعتبر و سپس انتخاب همهٔ هسته‌های پشتیبانی‌شده بود.
+
+</div>
+
 Verified on 2026-12-02 using a fresh `ubuntu:24.04` amd64 container with no
 BackPack installation or helper directory. Only curl and CA certificates were
 prepared before running the installer. The interactive test entered an invalid

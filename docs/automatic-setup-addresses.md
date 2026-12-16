@@ -1,5 +1,13 @@
 # Automatic endpoint addresses in Setup
 
+<div dir="rtl">
+
+**خلاصهٔ فارسی**
+
+در راه‌اندازی تونل، آدرس ایران را پنل تشخیص می‌دهد و آدرس خارج هنگام اجرای فرمان Setup مشخص می‌شود. برای شرایط هر مسیر، قانون TR-04 و محدودیت‌های ثبت‌شده در این سند را بررسی کنید.
+
+</div>
+
 The current owner requirement is [TR-04 in the transport rules](transmission-rules.md#tr-04--تشخیص-خودکار-آدرس-دو-سرور).
 Keep this implementation guidance aligned when that rule changes. The dated
 audit below records the inspected baseline, not a promise about later builds.

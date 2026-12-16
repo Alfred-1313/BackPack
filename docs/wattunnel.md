@@ -1,5 +1,13 @@
 # WatTunnel carriers
 
+<div dir="rtl">
+
+**خلاصهٔ فارسی**
+
+ترنسمیشن‌های این صفحه با هستهٔ امضاشدهٔ WatTunnel اجرا می‌شوند. هنگام انتخاب گزینه، جهت تونل و نسخهٔ هستهٔ نصب‌شده را با فهرست زیر تطبیق دهید.
+
+</div>
+
 BackPack runs these transports with the signed `Alfred-1313/WatTunnel` core,
 version 4.1.1. The audited source revision is
 [`830d60c`](https://github.com/Alfred-1313/WatTunnel/commit/830d60c).

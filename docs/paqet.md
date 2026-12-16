@@ -1,5 +1,13 @@
 # Paqet
 
+<div dir="rtl">
+
+**خلاصهٔ فارسی**
+
+برای Paqet از هستهٔ مستقل و امضاشدهٔ لینوکس amd64 استفاده می‌شود. نصب این هسته به نصب پنل جداگانهٔ Paqet نیازی ندارد.
+
+</div>
+
 The external Paqet optimized v2.5.0 core is provided unmodified from
 `Alfred-1313/Paqet-Tunnel-Manager`, forked from the core repository selected by
 `behzadea12/Paqet-Panel`. Its Linux amd64 release is signed separately under

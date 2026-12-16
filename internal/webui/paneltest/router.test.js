@@ -95,3 +95,18 @@ test('a teardown that navigates does not override the route being resolved', () 
   router.resolve();
   assert.equal(globalThis.location.hash, '#/tunnels');
 });
+
+test('unknown bookmarks render Overview even without a hashchange', () => {
+  const prior = history.replaceState;
+  const paths = [];
+  try {
+    location.hash = '#/old-screen';
+    history.replaceState = (_, __, hash) => { location.hash = hash; };
+    router.start(path => paths.push(path));
+    assert.equal(location.hash, '#/');
+    assert.deepEqual(paths, ['/']);
+  } finally {
+    history.replaceState = prior;
+    location.hash = '#/';
+  }
+});
