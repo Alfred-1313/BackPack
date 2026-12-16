@@ -38,21 +38,28 @@ func TestWaterWallSetupLinkMirrorsThePacketTunnel(t *testing.T) {
 	}
 }
 
-func TestWaterWallConnectionTestMatchesPermanentSetup(t *testing.T) {
+func TestWaterWallConnectionTestUsesProtocol17(t *testing.T) {
 	iran := &ConnTestIran{}
 	c := &connTestCase{tr: l3.CarrierWaterWall, kind: "direct", name: "ct-waterwall-fixture"}
 	if err := iran.startPortlessCase(c, 99, c.tr, "192.0.2.1", "turbo"); err != nil {
 		t.Fatal(err)
 	}
 	peer := MirrorForPeer(c.link)
+	if c.l3.WaterWallProtocol != waterwall.TestProtocol || peer.WaterWallProtocol != waterwall.TestProtocol ||
+		peer.ServerAddr != "192.0.2.1" {
+		t.Fatalf("both Connection Test endpoints must use IP protocol %d (got local=%d peer=%d)",
+			waterwall.TestProtocol, c.l3.WaterWallProtocol, peer.WaterWallProtocol)
+	}
+	if got := ctName(l3.CarrierWaterWall); got != "Packet Tunnel / 17" {
+		t.Fatalf("unexpected Connection Test WaterWall label %q", got)
+	}
 	permanent, err := (NewDirectTunnel{Carrier: l3.CarrierWaterWall, Name: "ww-default", Side: "iran",
 		GRELocal: "192.0.2.1", PeerAddr: "192.0.2.2", LocalIP: "10.213.251.1/30", PeerIP: "10.213.251.2"}).spec()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.l3.WaterWallProtocol != permanent.WaterWallProtocol || peer.WaterWallProtocol != waterwall.DefaultProtocol ||
-		peer.ServerAddr != "192.0.2.1" {
-		t.Fatal("Connection Test and permanent setup must use the same default outer IP protocol")
+	if permanent.WaterWallProtocol != waterwall.DefaultProtocol {
+		t.Fatalf("permanent WaterWall setup default changed: got %d, want %d", permanent.WaterWallProtocol, waterwall.DefaultProtocol)
 	}
 }
 

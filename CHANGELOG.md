@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.65
+
+- **WaterWall Connection Test uses outer IP protocol `17`**:
+  - Switched Connection Test's `waterwall-packet` case (`internal/manage/conntestrouted.go`, `conntestboard.go`) from protocol `136` to protocol `17` (`waterwall.TestProtocol`), ensuring the pinned WaterWall `v1.44.3` protocol-17 helper is prepared on both Iran and Kharej and displaying **`Packet Tunnel / 17`** in WebUI & CLI Connection Test.
+  - Permanent WaterWall tunnel creation in Add Tunnel keeps its `136` default (with protocol `17` selectable as before).
+
 ## v2.0.64
 
 - Add Tunnel and Edit distinguish incoming download traffic (RX) from billed usage (Plan). RX uses the receive side of the original captures for 208 modes. The details retain both directions of the IP test.
