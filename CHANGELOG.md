@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.70
+
+- Install XanMod MAIN or LTS for BBRv3 from TCP acceleration or the CLI on supported Debian and Ubuntu hosts. The installer selects a CPU-compatible build, verifies signed APT metadata and package hashes, uses temporary APT settings, checks boot files, preserves previous kernels and leaves reboot to the operator.
+- Separate active BBR from the version offered for installation. Explain unsupported legacy actions and use compatible installed modules when available.
+
 ## v2.0.69
 
 - Render Overview immediately when an old or unknown bookmark is opened.

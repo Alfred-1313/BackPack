@@ -135,6 +135,9 @@ func netSpeedAfterRestart(state netSpeedState) netSpeedState {
 			if version := expected[state.Choice]; version != "" && !strings.HasPrefix(kernel, version) {
 				state.Phase, state.Message = "failed", "The server rebooted but did not load the installed kernel. Running Linux "+kernel+"."
 			}
+			if state.Choice == bbr3Action {
+				state.Phase, state.Message = bbrBootResult(kernel, runningBBRVersion(), netSpeedCongestion())
+			}
 			state.RebootRequired, state.RebootOffered = false, false
 		} else if state.Phase == "rebooting" {
 			state.Phase, state.Message = "finished", "The server has not completed the requested reboot. You can retry when ready."
@@ -184,18 +187,24 @@ func netSpeedCompatibility(kernel, congestion string, available []string, osRele
 	major, _, _ := strings.Cut(kernel, ".")
 	kernelMajor, _ := strconv.Atoi(major)
 	for _, choice := range []string{"5", "6"} {
-		if congestion == netSpeedAlgorithms[choice] || kernel == "" {
+		algorithm := netSpeedAlgorithms[choice]
+		if congestion == algorithm || kernel == "" || slices.Contains(available, algorithm) || moduleAvailable("tcp_"+algorithm) {
 			continue
 		}
 		// Both upstream sources use the old skb_mstamp networking API.
 		switch {
 		case kernelMajor >= 5:
-			blocked[choice] = fmt.Sprintf("The Linux-NetSpeed v1.4.0 module cannot build against Linux %s. This action requires a compatible kernel module.", kernel)
+			blocked[choice] = fmt.Sprintf("Linux %s lacks tcp_%s. Its legacy source targets Linux 4.x. Choose BBR or BBRv3.", kernel, algorithm)
 		case !headers:
 			blocked[choice] = fmt.Sprintf("Build headers for Linux %s are missing.", kernel)
 		}
 	}
 
+	if kernelMajor >= 5 {
+		for _, id := range []string{"1", "2", "3"} {
+			blocked[id] = "This legacy installer removes existing kernels. Downgrading this server to Linux 4.x is not supported."
+		}
+	}
 	var distro, version string
 	for _, line := range strings.Split(osRelease, "\n") {
 		key, value, _ := strings.Cut(line, "=")
@@ -347,6 +356,12 @@ func (j *netSpeedRunner) snapshotLocked() netSpeedState {
 	state.Kernel = netSpeedKernel()
 	state.BlockedActions = netSpeedBlockedActions(state.Kernel, state.Congestion)
 	state.PeerCommands = netSpeedPeerCommands()
+	state.PeerCommands[bbr3Action] = "sudo backpack network netspeed bbr3"
+	if state.BBRVersion != "3" && !(state.Choice == bbr3Action && j.cancel != nil) {
+		if _, err := bbr3Preflight(); err != nil {
+			state.BlockedActions[bbr3Action] = err.Error()
+		}
+	}
 	state.Qdisc = netSpeedQdisc()
 	if state.Congestion != "" && state.Qdisc != "" {
 		content, _ := os.ReadFile(netSpeedTCPPath)
@@ -407,7 +422,7 @@ func (j *netSpeedRunner) run(ctx context.Context) {
 		j.state.Stage = "verify"
 	}
 	switch {
-	case ctx.Err() != nil:
+	case ctx.Err() != nil && !(j.choice == bbr3Action && j.state.Phase == "running"):
 		j.state.Phase, j.state.Message = "stopped", "The run was interrupted. Review the log for any changes already applied."
 	case err != nil:
 		j.state.Phase, j.state.Message = "failed", err.Error()
@@ -418,8 +433,11 @@ func (j *netSpeedRunner) run(ctx context.Context) {
 	case code != 0:
 		j.state.Phase, j.state.Message = "failed", fmt.Sprintf("tcp.sh exited with code %d.", code)
 	default:
-		j.state.Phase, j.state.Message = "finished", "tcp.sh exited with code 0. Review the output for details."
+		j.state.Phase = "finished"
 		switch j.choice {
+		case bbr3Action:
+			j.state.Phase, j.state.RebootRequired = "reboot-required", true
+			// The final verification message identifies the kernel to boot.
 		case "9":
 			j.state.Message = fmt.Sprintf("TCP defaults restored. TCP: %s. Queue: %s.", netSpeedCongestion(), netSpeedQdisc())
 		case "4", "5", "6", "7":
@@ -429,6 +447,8 @@ func (j *netSpeedRunner) run(ctx context.Context) {
 			} else {
 				j.state.Message = fmt.Sprintf("The kernel reports %s as the active TCP congestion algorithm.", expected)
 			}
+		default:
+			j.state.Message = "tcp.sh exited with code 0. Review the output for details."
 		}
 		offerNetSpeedReboot(&j.state, j.choice)
 	}
@@ -452,6 +472,12 @@ func canRebootNetSpeed(state netSpeedState) bool {
 }
 
 func netSpeedActionStatus(choice string) (active bool, reason string) {
+	if choice == bbr3Action {
+		if _, err := bbr3Preflight(); err != nil {
+			return false, err.Error()
+		}
+		return false, ""
+	}
 	congestion := netSpeedCongestion()
 	if algorithm := netSpeedAlgorithms[choice]; algorithm != "" && algorithm == congestion {
 		return true, ""
@@ -465,7 +491,9 @@ func (j *netSpeedRunner) beginLocked(parent context.Context, choice string) cont
 	j.choice, j.pendingChoice, j.failure = choice, choice, ""
 	j.menuExit = false
 	j.state = netSpeedState{ID: j.state.ID + 1, Phase: "downloading", Stage: "download", Started: time.Now().Unix(), Choice: choice, BootID: netSpeedBootID()}
-	if netSpeedNativeTCP(choice) {
+	if choice == bbr3Action {
+		j.noteLocked("Preparing the signed XanMod kernel packages.")
+	} else if netSpeedNativeTCP(choice) {
 		j.state.Phase, j.state.Stage = "running", "run"
 		j.noteLocked("Applying and saving TCP defaults.")
 	} else {
@@ -487,6 +515,9 @@ func (j *netSpeedRunner) rememberLocked() {
 }
 
 func (j *netSpeedRunner) execute(ctx context.Context) (int, error) {
+	if j.choice == bbr3Action {
+		return 0, j.installXanMod(ctx)
+	}
 	if netSpeedNativeTCP(j.choice) {
 		return 0, j.applyTCPDefaults(ctx)
 	}
@@ -677,12 +708,17 @@ func (s *server) handleNetSpeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.Action {
-	case "start":
+	case "start", "install-bbr3":
 		if j.cancel != nil || j.state.Phase == "rebooting" {
 			http.Error(w, "Linux-NetSpeed is already running or the server is about to reboot", http.StatusConflict)
 			return
 		}
-		if !allowedNetSpeedAnswer("menu", body.Answer) {
+		if body.Action == "install-bbr3" {
+			if body.Answer != bbr3Action || body.ID != j.state.ID || j.results[bbr3Action].Phase == "reboot-required" || runningBBRVersion() == "3" {
+				http.Error(w, "Review the current kernel status before installing BBRv3", http.StatusConflict)
+				return
+			}
+		} else if !validNetSpeedTokenChoice(body.Answer) {
 			http.Error(w, "Choose an action from the Linux-NetSpeed menu", http.StatusBadRequest)
 			return
 		}
@@ -763,6 +799,10 @@ func (s *server) handleNetSpeed(w http.ResponseWriter, r *http.Request) {
 	case "stop":
 		if body.ID != j.state.ID || j.cancel == nil || j.state.Finished != 0 {
 			http.Error(w, "That run is no longer active", http.StatusConflict)
+			return
+		}
+		if j.choice == bbr3Action && j.state.Phase == "running" {
+			http.Error(w, "Package installation has started. Wait for verification.", http.StatusConflict)
 			return
 		}
 		j.state.Phase = "stopping"

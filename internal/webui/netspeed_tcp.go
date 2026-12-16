@@ -96,6 +96,11 @@ func netSpeedQdisc() string {
 }
 
 func netSpeedNativeTCP(choice string) bool {
+	if choice == "5" || choice == "6" {
+		raw, _ := os.ReadFile("/proc/sys/net/ipv4/tcp_available_congestion_control")
+		name := netSpeedAlgorithms[choice]
+		return slices.Contains(strings.Fields(string(raw)), name) || netSpeedModuleAvailable("tcp_"+name)
+	}
 	return choice == "4" || choice == "7" || choice == "9"
 }
 
