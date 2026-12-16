@@ -1,5 +1,5 @@
 import { easyMeshName, transportOption } from '../lib/transports.js';
-import { paintTraffic, bindDownloadCounter } from '../ui/traffic.js';
+import { paintTraffic } from '../ui/traffic.js';
 import { coreError, markCoreAvailability } from '../lib/core-availability.js';
 import { normalizeForwardPorts } from '../lib/forward-ports.js';
 /* Add a tunnel: pick the side, then the transport family, then the transport,
@@ -43,6 +43,7 @@ export function addView(ctx, replaceName = '') {
       if (!root.isConnected) return;
       dialogSubtitle(root, store.get().stats, 'this server’s end — the other is built from its setup link');
       let opts = { families: [], presets: [] };
+      const measurements = api.trafficReadings().catch(() => null);
       try { opts = await api.tunnelOptions(); } catch (e) { oops(e); }
       const coreWarning = el('p', { class: 'core-setup-error', role: 'alert', hidden: true });
       // Run before screen.js changes the selected card or dispatches a pick.
@@ -699,6 +700,7 @@ export function addView(ctx, replaceName = '') {
          engine, and the lists its fine-tune menus offer. */
       let directOpts = null;
       const directCarriers = () => directOpts?.carriers || [];
+      let readings = await measurements || {};
       function paintRatios(grid, direction) {
         paintTraffic(grid, direction, {
           xdi: root.querySelector('input[name="fec"]')?.checked ? 'fec' : '',
@@ -707,7 +709,7 @@ export function addView(ctx, replaceName = '') {
           'easytier-reverse': easyTierProtocol.value,
           'backhaul-tun-ipx': backhaulProfile.value,
           'dagger-tun': root.querySelector('#dagger-tunProfile')?.value,
-        });
+        }, readings);
       }
       function refreshRatios() {
         paintRatios(directChoices.querySelector('.trgrid'), 'direct');
@@ -2939,15 +2941,6 @@ export function addView(ctx, replaceName = '') {
         if (!root.isConnected) return;
         stageReplacement();
         refreshRatios();
-        // Pin the live counter to the saved transport, including its profile.
-        // Never attach it to the replacement the operator is previewing.
-        const existingGrid = replacement.direction === 'direct' ? directChoices.querySelector('.trgrid') : root.querySelector('#trlist');
-        bindDownloadCounter(existingGrid, replacement.transport, () => {
-          if (store.get().tunnelError) return null;
-          const t = store.tunnel(replaceName);
-          if (!t || t.direction !== replacement.direction || !['iran', 'server'].includes(t.role)) return null;
-          return t.inBytes;
-        });
         previousFields = readTunnelFields().body;
       }
       reveal();

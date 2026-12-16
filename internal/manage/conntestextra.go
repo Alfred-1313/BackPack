@@ -245,6 +245,7 @@ type ctExtraWorker struct {
 }
 
 type ctExtraInstance struct {
+	source      *trafficSource
 	dir         string
 	mode, name  string
 	echo        *ctEchoes
@@ -344,7 +345,7 @@ func (w *ctExtraWorker) perform(ctx context.Context, link ConnTestLink, job ctEx
 		if w.instances[job.Name] != nil || len(w.instances) >= len(ctExtraCases())+len(ctDaggerCases()) {
 			return 0, errors.New("no slot for this temporary test tunnel")
 		}
-		instance := &ctExtraInstance{dir: w.dir}
+		instance := &ctExtraInstance{dir: w.dir, source: trafficSourceFor(link)}
 		err := instance.join(ctx, link, job)
 		if instance.name != "" {
 			w.instances[job.Name] = instance
@@ -431,7 +432,7 @@ func (w *ctExtraInstance) join(ctx context.Context, link ConnTestLink, job ctExt
 	if err != nil || l == nil {
 		return fmt.Errorf("cannot bind the tunnel echo on Kharej: %w", err)
 	}
-	w.echo = &ctEchoes{}
+	w.echo = &ctEchoes{source: w.source}
 	w.echo.add(l)
 	go ctServeTCPEcho(l, w.echo)
 	return nil
@@ -567,7 +568,7 @@ func (w *ctExtraInstance) listenRoutedTestEcho(ctx context.Context, ip string, p
 	if err != nil {
 		return err
 	}
-	w.echo = &ctEchoes{}
+	w.echo = &ctEchoes{source: w.source}
 	w.echo.add(listener)
 	go ctServeTCPEcho(listener, w.echo)
 	return nil
@@ -666,6 +667,9 @@ func (s *ConnTestIran) setupExtra(ctx context.Context, c *connTestCase, mode str
 		port = strconv.Itoa(r.Port)
 	}
 	if gostVersion != 0 {
+		if c.traffic != nil {
+			c.traffic.extraPort = port
+		}
 		c.entry = ctPickPort(map[int]bool{}, false)
 		if c.entry == 0 {
 			return errors.New("no free GOST ingress port on Iran")

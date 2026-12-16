@@ -386,10 +386,16 @@ func ctSpeedReceive(c net.Conn, payload []byte, count func(uint64) error) error 
 // Ordinary random echo probes still work, including those from older Iran
 // binaries. Only the reserved prefix switches a disposable echo connection
 // into a bounded, directional speed stream.
-func ctServeSpeedOrEcho(c net.Conn) {
+func ctServeSpeedOrEcho(c net.Conn) { ctServeStream(c, nil) }
+
+func ctServeStream(c net.Conn, source *trafficSource) {
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
 	head := make([]byte, len(ctSpeedMagic))
 	if _, err := io.ReadFull(c, head); err != nil {
+		return
+	}
+	if source != nil && string(head) == trafficMagic {
+		source.send(c)
 		return
 	}
 	if string(head) != ctSpeedMagic {

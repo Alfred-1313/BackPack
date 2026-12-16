@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.67
+
+- Add Traffic test next to Connection test. Choose which directions count on Iran, a download size, a preset and the transports to compare. Run the pairing command once on Kharej and review three verified trials per transport.
+- Show the useful download, received and sent IP bytes, counted traffic and median factor. Stop a run or retry unfinished modes with a fresh command.
+- Replace the manual plan comparison with Apply results. Add and Edit show saved measurements on this server with the original RX reference retained for comparison. These measurements estimate inter-server traffic and can differ from provider billing.
+
 ## v2.0.66
 
 - Keep the selected performance preset and its actual settings together when creating or editing a tunnel. Changing port protocol, encryption, speed, logging or MSS no longer turns a named BackPack preset into Custom.

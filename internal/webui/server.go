@@ -236,7 +236,10 @@ type server struct {
 	// one thing at a time in the background. Values rather than pointers so a
 	// server built as a literal in a test has them too. See handlers_conntest.go
 	// and handlers_manage.go.
-	conntest conntestRunner
+	conntest     conntestRunner
+	trafficTest  conntestRunner
+	testStart    sync.Mutex
+	trafficFiles sync.Mutex
 	// terminals counts the open root shells; see terminal.go.
 	terminals terminalCount
 	hostTools hostToolJobs
@@ -539,6 +542,8 @@ func (s *server) routes() *http.ServeMux {
 	// The Connection Test and Manage sections: the menu's tools, from the
 	// browser. See handlers_conntest.go and handlers_manage.go.
 	mux.HandleFunc("/api/conntest", s.requireAuth(s.handleConnTest))
+	mux.HandleFunc("/api/traffic-test", s.requireAdmin(s.handleTrafficTest))
+	mux.HandleFunc("/api/traffic-readings", s.requireAuth(s.handleTrafficReadings))
 	mux.HandleFunc("/api/manage", s.requireAuth(s.handleManage))
 	mux.HandleFunc("/api/manage/refresh", s.requireAuth(s.handleAutoRefresh))
 	mux.HandleFunc("/api/manage/proxy", s.requireAdmin(s.handleProxy))

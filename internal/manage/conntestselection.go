@@ -83,13 +83,17 @@ func ConnTestSelection(scope, measurement string, protocols ConnTestProtocols, r
 }
 
 func ctSelectedProtocols(kind string, ids []string, included bool) ([]string, error) {
+	return ctSelectedFrom(kind, ids, included, ConnTestTransportOptions)
+}
+
+func ctSelectedFrom(kind string, ids []string, included bool, catalog func(string) []ConnTestTransport) ([]string, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
 	if !included {
 		return nil, fmt.Errorf("%s transports can only be selected when that direction is included", kind)
 	}
-	options := ConnTestTransportOptions(kind)
+	options := catalog(kind)
 	if len(ids) > len(options) {
 		return nil, fmt.Errorf("too many %s transports", kind)
 	}

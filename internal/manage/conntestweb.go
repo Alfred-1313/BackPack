@@ -36,6 +36,9 @@ func ConnTestEstimate(o ConnTestOptions) time.Duration {
 			return total
 		}
 	}
+	if o.Traffic != nil {
+		return trafficTimeout + 2*time.Minute
+	}
 	if o.scope == "spoof" {
 		return time.Duration(connTestSoak)*time.Second + 30*time.Second
 	}

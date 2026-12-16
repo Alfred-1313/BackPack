@@ -189,7 +189,7 @@ func (w *ctExtraInstance) joinPengu(ctx context.Context, test ConnTestLink, job 
 	defer cancel()
 	for window.Err() == nil {
 		if l, err := net.Listen("tcp4", addr); err == nil {
-			w.echo = &ctEchoes{}
+			w.echo = &ctEchoes{source: w.source}
 			w.echo.add(l)
 			go ctServeTCPEcho(l, w.echo)
 			return ctBackhaulStartupCheck(ctx, w.helper)
