@@ -40,18 +40,20 @@ const (
 
 // conntestRow is one tunnel under test, as the browser draws it.
 type conntestRow struct {
-	Kind       string  `json:"kind"`
-	Tr         string  `json:"tr"`
-	Name       string  `json:"name"`
-	Status     string  `json:"status"`
-	Failure    string  `json:"failure,omitempty"`
-	Detail     string  `json:"detail,omitempty"`
-	OK         int     `json:"ok"`
-	Tried      int     `json:"tried"`
-	Total      int     `json:"total"`
-	RTTms      int     `json:"rtt,omitempty"`
-	Mbps       float64 `json:"mbps,omitempty"`
-	UploadMbps float64 `json:"uploadMbps,omitempty"`
+	Core       string                 `json:"core,omitempty"`
+	Traffic    *manage.TrafficReading `json:"traffic,omitempty"`
+	Kind       string                 `json:"kind"`
+	Tr         string                 `json:"tr"`
+	Name       string                 `json:"name"`
+	Status     string                 `json:"status"`
+	Failure    string                 `json:"failure,omitempty"`
+	Detail     string                 `json:"detail,omitempty"`
+	OK         int                    `json:"ok"`
+	Tried      int                    `json:"tried"`
+	Total      int                    `json:"total"`
+	RTTms      int                    `json:"rtt,omitempty"`
+	Mbps       float64                `json:"mbps,omitempty"`
+	UploadMbps float64                `json:"uploadMbps,omitempty"`
 	// The best second of either direction; see manage.ConnTestResult.
 	PeakMbps       float64 `json:"peakMbps,omitempty"`
 	UploadPeakMbps float64 `json:"uploadPeakMbps,omitempty"`
@@ -75,6 +77,7 @@ type conntestPath struct {
 }
 
 type conntestView struct {
+	Traffic        *trafficSession            `json:"traffic,omitempty"`
 	BatchSize      int                        `json:"batchSize,omitempty"`
 	Batch          int                        `json:"batch,omitempty"`
 	Batches        int                        `json:"batches,omitempty"`
@@ -151,6 +154,9 @@ func conntestBusy(state string) bool {
 func (c *conntestRunner) stop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.stopLocked()
+}
+func (c *conntestRunner) stopLocked() {
 	if conntestBusy(c.v.State) && c.v.State != ctStopping {
 		c.v.State = ctStopping
 		for i := range c.v.Paths {
@@ -180,7 +186,7 @@ func (c *conntestRunner) finish(ctx context.Context, failure string, best *manag
 
 func rowOf(r manage.ConnTestResult) conntestRow {
 	return conntestRow{
-		Kind: r.Kind, Tr: r.Transport, Name: manage.ConnTestNameOf(r.Kind, r.Transport),
+		Core: manage.ConnTestCoreName(r.Transport), Traffic: r.Traffic, Kind: r.Kind, Tr: r.Transport, Name: manage.ConnTestNameOf(r.Kind, r.Transport),
 		Status: r.Status, Failure: r.Failure, Detail: r.Detail, OK: r.OK, Tried: r.Tried, Total: r.Total,
 		RTTms: r.RTTms, Mbps: r.Mbps, Connect: r.Connect,
 		UploadMbps: r.UploadMbps, Phase: r.Phase,
@@ -235,7 +241,7 @@ func (v *conntestView) applyPaths(paths []manage.ConnTestPath, estimate time.Dur
 
 // start begins a test in the background and returns once the test tunnels are
 // up and the link exists, or they could not be started.
-func (c *conntestRunner) start(parent context.Context, hosts []string, scope string, options manage.ConnTestOptions) error {
+func (c *conntestRunner) start(parent context.Context, hosts []string, scope string, options manage.ConnTestOptions, session ...*trafficSession) error {
 	ctx, cancel := context.WithCancel(parent)
 	c.mu.Lock()
 	if conntestBusy(c.v.State) {
@@ -249,6 +255,10 @@ func (c *conntestRunner) start(parent context.Context, hosts []string, scope str
 		measurement = "latency"
 	}
 	c.v = conntestView{State: ctStarting, Host: hosts[0], Preset: options.Preset, Scope: scope, Measurement: measurement, BatchSize: options.BatchSize, Started: time.Now().Unix()}
+	if options.Traffic != nil && len(session) > 0 {
+		c.v.Measurement = "traffic"
+		c.v.Traffic = session[0]
+	}
 	c.mu.Unlock()
 	options.Context = ctx
 	suite, link, err := manage.StartConnTestSuite(options, hosts)
@@ -278,6 +288,17 @@ func (c *conntestRunner) start(parent context.Context, hosts []string, scope str
 			})
 		})
 		suite.Close()
+		if options.Traffic != nil && len(paths) == 1 {
+			c.update(func(v *conntestView) {
+				v.Rows = nil
+				for _, r := range paths[0].Rows {
+					v.Rows = append(v.Rows, rowOf(r))
+				}
+				v.Kharej = paths[0].Kharej
+				v.Error = paths[0].Error
+				v.Command, v.Link, v.Install = "", "", ""
+			})
+		}
 		best := manage.ConnTestSuiteBest(paths)
 		var recommendation *manage.ConnTestBest
 		if best.Transport != "" {
@@ -321,6 +342,15 @@ func (s *server) handleConnTest(w http.ResponseWriter, r *http.Request) {
 		}
 		switch r.FormValue("action") {
 		case "start":
+			if !s.testStart.TryLock() {
+				http.Error(w, "another test is starting", http.StatusConflict)
+				return
+			}
+			defer s.testStart.Unlock()
+			if s.trafficTest.busy() {
+				http.Error(w, "stop Traffic test first", http.StatusConflict)
+				return
+			}
 			if s.conntest.busy() {
 				http.Error(w, "a connection test is already running — stop it first", http.StatusConflict)
 				return

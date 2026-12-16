@@ -25,6 +25,9 @@ const ctBackhaulPrefix = "native-"
 const ctBackhaulIPX = backhaulpremium.Prefix + "tun-ipx"
 
 func ctBackhaulMode(id string) (backhaulpremium.Option, bool, bool) {
+	if trafficIPXProfile(id) != "" {
+		id = ctBackhaulIPX
+	}
 	if value, native := strings.CutPrefix(id, ctBackhaulPrefix); native {
 		option, ok := nativebackhaul.Find(value)
 		return option, true, ok
@@ -50,8 +53,8 @@ func ctBackhaulCases() []*connTestCase {
 }
 
 func ctBackhaulLabel(tr string) string {
-	if tr == ctBackhaulIPX {
-		return "TUN / IPX (" + strings.ToUpper(defaultBackhaulIPXProfile) + ")"
+	if profile := trafficIPXProfile(tr); profile != "" {
+		return "TUN / IPX (" + strings.ToUpper(profile) + ")"
 	}
 	item, _, ok := ctBackhaulMode(tr)
 	if !ok {
@@ -166,7 +169,7 @@ func (s *ConnTestIran) setupBackhaul(ctx context.Context, c *connTestCase, tr st
 		}
 		switch mode {
 		case "tun-ipx":
-			cfg.KharejIP, cfg.IPXProfile, cfg.MTU = s.Kharej(), defaultBackhaulIPXProfile, value
+			cfg.KharejIP, cfg.IPXProfile, cfg.MTU = s.Kharej(), trafficIPXProfile(tr), value
 		case "tun-tcp":
 			cfg.PacketQueue = value
 		default:
@@ -228,7 +231,7 @@ func (w *ctExtraInstance) joinBackhaul(ctx context.Context, link ConnTestLink, j
 	mode := option.Value
 	if !ok || c.Native != native || c.Role != "client" || c.Mode != mode || c.IranHost != link.Host || len(c.Ports) != 0 ||
 		(!native && backhaulpremium.UsesTLS(mode)) != (peer.CA != "") ||
-		mode == "tun-ipx" && (c.Port != 0 || c.IPXProfile != defaultBackhaulIPXProfile) {
+		mode == "tun-ipx" && (c.Port != 0 || c.IPXProfile != trafficIPXProfile(job.Mode)) {
 		return errors.New("unexpected Backhaul test configuration")
 	}
 	if backhaulpremium.IsTUN(mode) {
@@ -257,7 +260,7 @@ func (w *ctExtraInstance) joinBackhaul(ctx context.Context, link ConnTestLink, j
 	defer cancel()
 	for echoCtx.Err() == nil {
 		if l, err := net.Listen("tcp4", address); err == nil {
-			w.echo = &ctEchoes{}
+			w.echo = &ctEchoes{source: w.source}
 			w.echo.add(l)
 			go ctServeTCPEcho(l, w.echo)
 			return ctBackhaulStartupCheck(ctx, w.helper)

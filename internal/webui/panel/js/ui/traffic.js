@@ -1,31 +1,21 @@
 import { samples } from '../lib/traffic-samples.js';
 import { trafficKey, trafficReading } from '../lib/traffic.js';
 import { downloadReference } from '../lib/traffic-plan.js';
-import { planEditor, savedPlan } from './traffic-plan.js';
+import { measuredLabel } from '../lib/traffic-test.js';
 
-const editors = new WeakMap();
-
-export function bindDownloadCounter(grid, transport, read) {
-  const saved = grid.querySelector('button.on [data-traffic]');
-  if (saved?.dataset.traffic === transport) editors.get(grid)?.bindCounter(saved.dataset.trafficKey, read);
-}
-
-export function paintTraffic(grid, direction, profiles) {
+export function paintTraffic(grid, direction, profiles, readings = {}) {
   let summary = grid.parentElement.querySelector('.traffic-summary');
   if (!summary) {
     summary = document.createElement('div');
     summary.className = 'traffic-summary';
     const caption = document.createElement('span');
-    caption.textContent = 'RX = test download   /   Plan = billed usage';
-    caption.title = 'RX counts incoming IP bytes at the Iran end in the Türkiye–Finland Turbo test. Only Plan uses provider readings.';
+    caption.textContent = 'RX = reference   /   Test = saved measurement';
+    caption.title = 'RX counts incoming IP bytes at the Iran end in the Türkiye–Finland Turbo test. Test uses the selected path and billing directions.';
     const current = document.createElement('span');
     current.setAttribute('aria-live', 'polite');
     summary.append(caption, current);
     grid.before(summary);
-    editors.set(grid, planEditor(grid, () => paintTraffic(grid, direction, editor.profiles)));
   }
-  const editor = editors.get(grid);
-  editor.profiles = profiles;
   const current = summary.lastElementChild;
   function updateBadge(badge) {
     const id = badge.dataset.traffic;
@@ -43,7 +33,7 @@ export function paintTraffic(grid, direction, profiles) {
       const profile = profiles[id] || (id === 'backhaul-tun-ipx' ? 'icmp' : 'tcp');
       detail = profile.toUpperCase() + ' · ' + detail;
     }
-    const plan = savedPlan(key);
+    const measured = measuredLabel(readings[key]);
     const rx = reading && downloadReference(key, samples[key]);
     if (rx) {
       const factor = (rx.variable ? '≈' : '') + rx.ratio.toFixed(2) + '×';
@@ -52,13 +42,13 @@ export function paintTraffic(grid, direction, profiles) {
     } else {
       badge.textContent = '—';
     }
-    if (plan) {
-      badge.textContent = 'Plan ' + plan.label;
-      detail = plan.detail + ' · ' + detail;
+    if (measured) {
+      badge.textContent = 'Test ' + measured.label;
+      detail = measured.detail + ' · ' + detail;
     }
     badge.title = detail;
     badge.setAttribute('role', 'img');
-    badge.classList.toggle('unmeasured', !plan && !rx);
+    badge.classList.toggle('unmeasured', !measured && !rx);
     badge.setAttribute('aria-label', 'Traffic multiplier ' + badge.textContent + ' · ' + detail);
   }
   for (const badge of grid.querySelectorAll('[data-traffic]')) {
@@ -69,11 +59,6 @@ export function paintTraffic(grid, direction, profiles) {
   }
   const button = grid.querySelector('button.on');
   show(button);
-  const key = button?.querySelector('[data-traffic]')?.dataset.trafficKey;
-  const title = key && [direction === 'direct' ? 'Direct' : 'Reverse',
-    button.querySelector('b')?.textContent, button.querySelector('.transport-key')?.textContent,
-  ].filter(Boolean).join(' · ');
-  editor.select(key, title);
   if (!grid.dataset.trafficBound) {
     grid.dataset.trafficBound = '1';
     grid.addEventListener('focusin', e => show(e.target.closest('button')));

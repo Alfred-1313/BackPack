@@ -100,6 +100,7 @@ function lazy(load, pick) {
     });
   };
 }
+const trafficTestView = lazy(() => import('./views/traffic-test.js'), 'trafficTestView');
 const connTestView = lazy(() => import('./views/conntest.js'), 'connTestView');
 const terminalView = lazy(() => import('./views/terminal.js'), 'terminalView');
 const manageView   = lazy(() => import('./views/manage.js'), 'manageView');
@@ -125,6 +126,7 @@ const supportView  = lazy(() => import('./views/support.js'), 'supportView');
    and belongs to no section. */
 router.route('/', overview);
 router.route('/conntest', connTestView);
+router.route('/traffic-test', trafficTestView);
 router.route('/tunnels', dashboard);
 router.route('/terminal', terminalView);
 router.route('/manage', manageView);
@@ -139,7 +141,7 @@ router.route('/servers', serversView);
 /* The pages a dialog can be opened over. Which one is drawn underneath is the
    page you were on, not a guess — see router.setHome. */
 const PAGES = {
-  '/': overview, '/conntest': connTestView, '/tunnels': dashboard,
+  '/': overview, '/conntest': connTestView, '/traffic-test': trafficTestView, '/tunnels': dashboard,
   '/terminal': terminalView, '/manage': manageView, '/servers': serversView,
 };
 
@@ -291,7 +293,7 @@ document.addEventListener('DOMContentLoaded', () => {
     /* A dialog opened over a section leaves that section marked, because it is
        still where you are. Settings is one of those dialogs now: the overview
        has a button for it, so the dock does not carry a second door to it. */
-    const at = ['/conntest', '/tunnels', '/terminal', '/manage'].find(p => path.startsWith(p))
+    const at = ['/conntest', '/traffic-test', '/tunnels', '/terminal', '/manage'].find(p => path.startsWith(p))
       || (path.startsWith('/t/') || path === '/add' ? '/tunnels'
         : PAGES[router.getHome()] && router.getHome() !== '/servers' ? router.getHome() : '/');
     document.querySelectorAll('#dock [data-dock]').forEach(b => {

@@ -44,5 +44,10 @@
   .panel .dock button:not(.on) .n{display:none}
 }
 
-/* Five sections now: the one label shown on a phone stays on one line. */
+/* Six sections now: the one label shown on a phone stays on one line. */
 .panel .dock button span{white-space:nowrap}
+
+@container pg (max-width:440px){
+  .panel .dock button{padding-inline:4px;min-width:0}
+  .panel .dock button.on .n{display:none}
+}

@@ -1,29 +1,24 @@
-# Traffic multipliers in Add Tunnel
+# Traffic test and Add Tunnel multipliers
 
-The badge next to the core identifies the source of the number. Add and Edit use the same calculation for Direct and Reverse.
+## Measure your own route
 
-- **RX** measures incoming IP bytes from the other server per useful download byte in the Türkiye–Finland IPv4 test, using Turbo where available. It excludes traffic from the end user into the server. It cannot predict how much a provider will charge.
-- **Plan** compares the provider's recorded usage with the tunnel's download counter. A saved comparison takes precedence for that exact transport, direction and encapsulation in this browser on this panel. The details retain the IP test. Other routes, traffic mixes and presets can produce different results.
-- **—** means no usable measurement. A transport never borrows a number from a similarly named transport on a different core.
+Open **Traffic test** next to **Connection test** on Iran. Run the same BackPack release on both servers. This tool uses temporary tunnels, with one active test transport at a time. It does not need your hosting account credentials.
 
-## Compare a download-only plan
+1. Choose the address that Kharej can reach and select how Iran counts traffic. **Upload is free** counts received IP bytes. **Both count** includes sent and received bytes. **Download is free** counts sent bytes, including acknowledgements.
+2. Select a performance preset and total useful download **per transport**. Quick is 100 MB, Normal is 500 MB and Accurate is 1 GB. Custom accepts 1–1,000 MB. The estimate uses decimal units. Selecting all modes can transfer many gigabytes. Start with one mode and a small sample. Actual usage includes headers, retransmissions, setup and warmup. UDP echo also sends an equal useful payload in the other direction.
+3. Filter by direction, transport or core. Select the modes to compare and press **Start the test**. Keep the path quiet. Copy the private command once to Kharej. Keep its process running through cleanup. Both panels require root for network measurements. Connection test and Traffic test cannot overlap on this panel.
+4. You can leave the tab and return while the panel is running. **Stop test** cancels the run. **Retry unfinished** skips completed modes, starts a new session and needs a fresh command on the same Kharej. Each valid row records its actual peer. Unapplied sessions live in panel memory until another test starts or the panel restarts.
+5. **Apply results** saves only successful measurements to the Iran server. Add and Edit show the latest saved **Test** factor for the matching direction, transport and encapsulation. The detail identifies the tested route, date, preset and release. A new measurement replaces the previous one for that exact mode. Repeat after changing route, load or preset. No background test starts in the wizard.
 
-1. Select the transport and open **Compare plan usage**. For an existing tunnel, open Edit on Iran. Choose **Start and end**.
-2. Record the provider's used volume and the tunnel's ↓ counter at the start and end of the same interval. In Edit, **Use live** copies the selected tunnel's download counter from the panel in GiB. Switching to a replacement transport disables that shortcut. Keep other host traffic idle and allow for the provider's meter delay. Never mix billing periods or use an interval across a counter reset.
-3. Choose **GB as billed** to compare the displayed plan units with the downloaded GiB. The historical BackPack card labels binary units GB and TB. Multiply the card's TB by 1024 to enter GiB. If the provider confirms decimal GB, binary GiB or raw bytes, select that unit for a byte-for-byte comparison.
-4. Review the result, then choose **Save ratio**. The browser keeps only the ratio, unit choice and whether it is a totals comparison. **Clear ratio** restores the RX badge. Nothing in this form changes a tunnel or sends the readings to a server.
+## What the factor means
 
-The interval result divides the increase in plan usage by the increase in downloaded GiB. With decimal GB selected, the numerator is multiplied by `10^9 / 2^30` first. The panel never adds the tunnel's upload to the denominator. A server may also receive user requests and other inbound traffic when outgoing traffic is free. The plan meter covers the whole server. Even with correct units, this comparison cannot isolate one tunnel on a busy server.
+Each test first verifies an application echo. It splits the chosen download across three trials. TCP transfers random data and checks a SHA-256 digest for each trial. UDP verifies distinct random datagrams echoed through the tunnel. A missing reply or incomplete stream invalidates the run. The useful denominator always counts downloaded bytes, including for UDP. A test of 3 MB uses three 1 MB trials.
 
-**Totals only** is a rough comparison marked ≈. It is meaningful only if both counters started together. Tunnel counters may survive restarts and restores. Two positive endpoint readings with a common time window give a better comparison.
+For each trial, divide counted IP bytes on Iran by the useful download. The displayed factor is the median of those three ratios. Useful and Counted in the results are totals, so their ratio can differ slightly from the median. A spread above 15% is marked ≈. For example, 1.30× means an estimated 1.30 GB of counted IP traffic per GB downloaded in this workload.
 
-**Load readings** previews a local JSON file up to 4 KiB. Choose the matching transport and profile first. These synthetic readings represent 130 plan units for 100 downloaded GiB.
+The Linux meter uses a packet socket on the selected Ethernet route. It filters by peer, excludes SSH and the test coordinators, and restricts measurements to the temporary port or GRE protocol where identified. It accounts for segmentation metadata. Packet drops, unresolved offload sizes, insufficient counters or a busy baseline prevent a result. A busy peer, a shared raw protocol or a helper using several flows can still introduce unrelated packets during a trial. Keep existing traffic to that peer idle. Some modes may require additional cores, addressing or system capabilities.
 
-```json
-{"key":"reverse/ws","unit":"billed","snapshot":false,"startUsed":"210","endUsed":"340","startDown":"180","endDown":"280"}
-```
-
-The key is the exact ID in [the reference table](../internal/webui/panel/js/lib/traffic-samples.js). Units are `billed`, `GB`, `GiB` or `bytes`. Set `snapshot` to true for totals only and omit the two start values.
+**Test** measures the inter-server path. It excludes access traffic between end users and Iran. It cannot read a provider's billing counters or predict their accounting policy. The manual **Compare plan usage** form has been retired. Browser-only comparisons are no longer consulted. **RX** remains the reference below when no test has been applied. **—** means no usable measurement.
 
 ## Reproducing RX and the IP test
 

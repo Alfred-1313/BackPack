@@ -337,24 +337,6 @@ svg.x{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke
 .dlg.add .trgrid [data-traffic]{font-size:12px;line-height:1.4;font-weight:600;white-space:nowrap;
   font-variant-numeric:tabular-nums;color:var(--tx);cursor:help}
 .dlg.add .trgrid [data-traffic].unmeasured{color:var(--dim)}
-.dlg.add .plan-compare{color:var(--mu);font-size:12px;line-height:1.55;margin-bottom:12px}
-.dlg.add .plan-compare summary{cursor:pointer;color:var(--tx);font-weight:550;width:fit-content}
-.dlg.add .plan-body{background:var(--s2);border:1px solid var(--ln);border-radius:14px;padding:14px;margin-top:8px}
-.dlg.add .plan-body b,.dlg.add .plan-body output{color:var(--tx);overflow-wrap:anywhere}
-.dlg.add .plan-body p{margin:6px 0 10px}
-.dlg.add .plan-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
-.dlg.add .plan-fields label{min-width:0}
-.dlg.add .plan-down{position:relative;min-width:0}
-.dlg.add .plan-down:has(button:not([hidden])) label{display:block;padding-right:60px}
-.dlg.add .plan-fields .use-down{position:absolute;right:0;bottom:0;height:42px;font:inherit;color:var(--tx);text-decoration:underline;cursor:pointer}
-.dlg.add .plan-fields :is(input,select){margin-top:3px;min-width:0;font-variant-numeric:tabular-nums}
-.dlg.add .plan-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.dlg.add .plan-actions .mini3{height:34px;padding:0 12px;border-radius:10px}
-.dlg.add .plan-actions .plan-save{background:var(--tx);color:var(--s1)}
-.dlg.add .plan-actions button:disabled{opacity:.5;cursor:default}
-.dlg.add .plan-compare [hidden]{display:none}
-@media (max-width:480px){.dlg.add .plan-fields{grid-template-columns:1fr}}
-
 @media (max-width:640px){ .dlg.add #trlist,.dlg.add .step3direct .trgrid{grid-template-columns:1fr} }
 .dlg.add .trgrid .rp{position:relative;text-align:left;background:var(--field);border:1px solid var(--ln);
   border-radius:12px;padding:11px 13px;cursor:pointer;overflow:hidden;color:var(--tx);
