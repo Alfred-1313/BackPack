@@ -78,7 +78,7 @@ func xanRelease(metadata, pkg string) (string, error) {
 
 // Ask APT to validate InRelease, the package index and all three .deb hashes.
 // No edits to /etc/apt or global keyrings. Use fresh lists for every mirror.
-func downloadXanMod(ctx context.Context, work, suite, mirror, pkg string) (kernelPlan, error) {
+func downloadXanMod(ctx context.Context, work, suite, mirror, pkg, exact string) (kernelPlan, error) {
 	var empty kernelPlan
 	dir, err := os.MkdirTemp(work, "repo-")
 	if err != nil {
@@ -107,15 +107,20 @@ func downloadXanMod(ctx context.Context, work, suite, mirror, pkg string) (kerne
 	if _, err = aptCommand(ctx, dir, "apt-get", append(opts, "-o", "APT::Update::Error-Mode=any", "update")...); err != nil {
 		return empty, err
 	}
-	meta, err := aptCommand(ctx, dir, "apt-cache", append(opts, "--no-all-versions", "show", pkg)...)
-	if err != nil {
-		return empty, err
+	release := exact
+	var packages []string
+	if release == "" {
+		meta, err := aptCommand(ctx, dir, "apt-cache", append(opts, "--no-all-versions", "show", pkg)...)
+		if err != nil {
+			return empty, err
+		}
+		release, err = xanRelease(meta, pkg)
+		if err != nil {
+			return empty, err
+		}
+		packages = append(packages, pkg)
 	}
-	release, err := xanRelease(meta, pkg)
-	if err != nil {
-		return empty, err
-	}
-	packages := []string{pkg, "linux-image-" + release, "linux-headers-" + release}
+	packages = append(packages, "linux-image-"+release, "linux-headers-"+release)
 	if _, err = aptCommand(ctx, dir, "apt-get", append(append(opts, "download"), packages...)...); err != nil {
 		return empty, err
 	}
@@ -130,7 +135,7 @@ func downloadXanMod(ctx context.Context, work, suite, mirror, pkg string) (kerne
 	return plan, nil
 }
 
-func runXanMod(ctx context.Context, suite string, mirrors []string, progress xanProgress, confirm func() bool) error {
+func runXanMod(ctx context.Context, suite string, mirrors []string, exact string, progress xanProgress, confirm func() bool, verified func(string)) error {
 	work, err := os.MkdirTemp("/var/cache", "backpack-kernel-")
 	if err != nil {
 		return err
@@ -143,11 +148,21 @@ func runXanMod(ctx context.Context, suite string, mirrors []string, progress xan
 		return errors.New("no XanMod source configured")
 	}
 	pkg := xanPackage()
+	if exact != "" {
+		if !xanKernel.MatchString(exact) {
+			return errors.New("invalid XanMod kernel release")
+		}
+		if strings.Contains(exact, "-x64v1-") {
+			pkg = xanLTS
+		} else if pkg != xanMain {
+			return errors.New("the requested kernel requires an x86-64-v2 CPU")
+		}
+	}
 	var plan kernelPlan
 	for i, mirror := range mirrors {
 		progress("download", fmt.Sprintf("Checking signed %s packages · source %d of %d", pkg, i+1, len(mirrors)))
 		fetch, cancel := context.WithTimeout(ctx, 6*time.Minute)
-		plan, err = downloadXanMod(fetch, work, suite, mirror, pkg)
+		plan, err = downloadXanMod(fetch, work, suite, mirror, pkg, exact)
 		cancel()
 		if err == nil {
 			break
@@ -182,6 +197,12 @@ func runXanMod(ctx context.Context, suite string, mirrors []string, progress xan
 	}
 	if err := verifyBootFiles("/boot", netSpeedKernel()); err != nil {
 		return fmt.Errorf("Check the previous kernel before rebooting. %w", err)
+	}
+	if err := stageBootBBR(plan.release); err != nil {
+		return err
+	}
+	if verified != nil {
+		verified(plan.release)
 	}
 	progress("verify", "Kernel ready. Reboot into Linux "+plan.release+" to use BBRv3.")
 	return nil

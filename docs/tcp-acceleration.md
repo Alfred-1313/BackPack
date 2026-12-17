@@ -7,15 +7,18 @@ new TCP connections. Existing connections can keep their previous algorithm.
 
 ## Choose a kernel
 
-- **BBR · current kernel** activates the local implementation without replacing
-  the kernel. BackPack tries to load tcp_bbr when needed.
+- **BBR · current kernel** shows **Prepare BBR** if no usable BBR module is
+  registered. Confirm to load the modules. On Ubuntu generic amd64 this can
+  install matching modules from the system package sources. Preparation leaves
+  the active TCP settings alone.
+- Choose **BBR algorithm** and click **Enable**. The list includes only registered
+  BBR algorithms that work on a temporary TCP socket. An Ubuntu generic kernel
+  may offer just BBR. BackPack does not compile old third-party modules or
+  install a Linux 4.x kernel to populate the menu.
 - **BBRv3 · XanMod** uses BBRv3 if the running kernel already provides it.
   Otherwise, on compatible Debian or Ubuntu amd64 hosts, **Install BBRv3** offers
   to add a [XanMod](https://xanmod.org/) kernel. BackPack selects MAIN for CPUs
-  supporting x86-64-v2 or LTS for older x86-64 CPUs.
-- **Modified BBR**, **Aggressive BBR** and **BBRplus** are different algorithms.
-  They need compatible kernel modules. The panel separates unavailable choices
-  and keeps their Kharej commands for peers with a compatible kernel.
+  supporting x86-64-v2 or LTS for older x86-64 CPUs. No second choice is needed.
 
 ## Installing BBRv3
 
@@ -28,7 +31,7 @@ new TCP connections. Existing connections can keep their previous algorithm.
    simulates the install and disallows package removals. It checks both the new
    and previous kernel images, initramfs files and GRUB entries. If verification
    fails, resolve the reported problem before rebooting.
-4. Reboot separately when ready. Select the indicated XanMod kernel in GRUB
+4. BackPack saves BBR for the next boot. Reboot separately when ready. Select the indicated XanMod kernel in GRUB
    if necessary. A reboot interrupts active connections.
 5. Check TCP acceleration again. If BBRv3 is available but inactive, choose
    **Enable BBRv3**. The kernel reports the version in
@@ -39,3 +42,22 @@ new TCP connections. Existing connections can keep their previous algorithm.
 BackPack uses a temporary APT source. It does not configure future XanMod
 kernel updates. Plan those updates separately. To revert the kernel, select
 the previous boot entry. **Restore server defaults** changes TCP settings only.
+
+## Install on Kharej
+
+After BackPack verifies the active algorithm or checks a staged XanMod installation,
+select **Copy** under **Install on Kharej**. Run the command on Kharej with
+BackPack v2.0.71 or later. Copy a new command after each change.
+
+The token carries the architecture, exact kernel release, algorithm and BBR
+version if known. It does not grant access. Review the target before approving
+any package installation. With a matching kernel, BackPack activates the
+selected algorithm if needed. With a different kernel it can offer to install
+the requested Ubuntu generic, Debian amd64 or XanMod kernel alongside the
+running one. This requires compatible hardware, available packages and a
+supported boot setup. Other builds and custom modules may require manual setup.
+BackPack stops if it cannot use the exact selection.
+
+After any kernel change, boot the indicated kernel on each affected server
+and rerun the command on Kharej to verify. Check **TCP acceleration** on Iran
+for the active kernel and algorithm.

@@ -117,13 +117,6 @@ func TestBBRBootRequiresVersion(t *testing.T) {
 		}
 	}
 }
-func TestBBRCompatibleModules(t *testing.T) {
-	block := netSpeedCompatibility("6.8.0-155-generic", "bbr", []string{"bbr", "tsunami"}, "ID=ubuntu", false, func(name string) bool { return name == "tcp_nanqinlang" })
-	if block["4"] != "" || block["5"] != "" || block["6"] != "" || block["7"] == "" || block["2"] == "" {
-		t.Fatal(block)
-	}
-}
-
 func TestBBRBootEntryIsExact(t *testing.T) {
 	const k = "6.18.68-x64v1-xanmod1"
 	for _, cfg := range []string{"# linux /vmlinuz-" + k + "\ninitrd /initrd.img-" + k,

@@ -24,21 +24,17 @@ const netSpeedRestoreToken = "bp-netspeed://2.Agk"
 var netSpeedActionNames = [...]string{"", "BBR kernel", "BBRplus kernel", "LotServer kernel", "BBR",
 	"Modified BBR", "Aggressive BBR", "BBRplus", "LotServer", "Restore server defaults", "System tuning"}
 
-func validNetSpeedTokenChoice(choice string) bool {
-	n, err := strconv.Atoi(choice)
-	return err == nil && n > 0 && n < len(netSpeedActionNames) && strconv.Itoa(n) == choice
-}
-
-func netSpeedPeerCommands() map[string]string {
-	commands := make(map[string]string, len(netSpeedActionNames)-1)
-	for n := 1; n < len(netSpeedActionNames); n++ {
-		token := netSpeedTokenPrefix + base64.RawURLEncoding.EncodeToString([]byte{1, byte(n)})
-		if n == 9 {
-			token = netSpeedRestoreToken
-		}
-		commands[strconv.Itoa(n)] = "sudo backpack network netspeed apply '" + token + "'"
+// Maintenance commands are independent of the selected kernel. Older
+// action tokens remain readable but are never generated for BBR setup.
+func netSpeedMaintenanceCommand(choice string) string {
+	switch choice {
+	case "9":
+		return "sudo backpack network netspeed apply '" + netSpeedRestoreToken + "'"
+	case "10":
+		token := netSpeedTokenPrefix + base64.RawURLEncoding.EncodeToString([]byte{1, 10})
+		return "sudo backpack network netspeed apply '" + token + "'"
 	}
-	return commands
+	return ""
 }
 
 func parseNetSpeedToken(token string) (string, error) {
@@ -79,6 +75,13 @@ func NetSpeedCommand(ctx context.Context, args []string, in io.Reader, out io.Wr
 	if len(args) != 2 || args[0] != "apply" {
 		return errors.New("use backpack network netspeed apply '<token>'")
 	}
+	if strings.HasPrefix(args[1], bbrPeerPrefix) {
+		p, err := parseBBRSelection(args[1])
+		if err != nil {
+			return err
+		}
+		return applyBBRPeer(ctx, p, in, out)
+	}
 	choice, err := parseNetSpeedToken(args[1])
 	if err != nil {
 		return err
@@ -105,11 +108,6 @@ func NetSpeedCommand(ctx context.Context, args []string, in io.Reader, out io.Wr
 	}
 	input := bufio.NewScanner(in)
 	switch choice {
-	case "1", "2", "3":
-		fmt.Fprintln(out, "The installer replaces the kernel and removes other kernel packages.")
-		if !netSpeedTerminalYes(ctx, input, out, "Install this kernel?") {
-			return ctx.Err()
-		}
 	case "9":
 		content, _ := os.ReadFile(netSpeedTCPPath)
 		restore := netSpeedRestorePreview(string(content), netSpeedKernel(), netSpeedTCPDefaults{netSpeedCongestion(), netSpeedQdisc()})
