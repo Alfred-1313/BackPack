@@ -5,27 +5,12 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/backpack/backpack/internal/optimize"
 )
 
-// Reporting which congestion control the tunnel actually got.
-//
-// Every TCP socket the tunnel opens asks the kernel for TCPCongestion — BBR by
-// default, because on a long path with mild loss the loss-based default reads
-// loss as congestion and backs off, and BBR does not. The request is made per
-// socket and deliberately ignores its error: a kernel without the algorithm
-// returns one, and the connection works perfectly well on whatever it falls
-// back to, so failing the connection over it would be worse than useless.
-//
-// The cost of that choice is silence. setCongestion lists four ways the request
-// can quietly do nothing — a kernel built without the bbr module, a container
-// that forbids it, an operator who never ran Optimize, a reboot that reset the
-// sysctl — and in every one of them the tunnel keeps running, a little slower,
-// with nothing said. The performance presets were tuned assuming BBR, so an
-// operator can be looking at "Turbo" while the sockets underneath run cubic.
-//
-// That is exactly the kind of thing the panel exists to say out loud, so the
-// answer is read back here rather than assumed.
-
+// A managed default applies to new sockets. Do not force BBR back on
+// after an operator disables it or selects a different algorithm.
 // CongestionControl is a net.Dialer or net.ListenConfig Control that asks for
 // TCPCongestion, as every tunnel socket does, for a socket opened outside the
 // tunnel's own dialers. Sockets a listener accepts inherit it. Best effort,
@@ -42,6 +27,10 @@ func CongestionControl(_, _ string, c syscall.RawConn) error {
 // is not on Linux, or /proc is not readable — which is reported as unknown
 // rather than guessed at.
 func TunnelCongestion() (active, requested string) {
+	if optimize.TCPManaged() {
+		actual := procSysctl("net/ipv4/tcp_congestion_control")
+		return actual, actual
+	}
 	requested = TCPCongestion
 
 	available := procSysctl("net/ipv4/tcp_available_congestion_control")

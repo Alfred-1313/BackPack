@@ -13,6 +13,15 @@ import (
 	"strings"
 )
 
+// TCPPolicyPath belongs to TCP acceleration. Its explicit settings take
+// precedence over the general optimizer and per-socket BBR defaults.
+const TCPPolicyPath = "/etc/sysctl.d/zz-backpack_tcp.conf"
+
+func TCPManaged() bool {
+	info, err := os.Stat(TCPPolicyPath)
+	return err == nil && info.Mode().IsRegular()
+}
+
 // sysctls is the tuning table applied to /etc/sysctl.d and the live kernel.
 // Values favour many concurrent connections and high throughput.
 var sysctls = [][2]string{
@@ -97,7 +106,18 @@ var engineStartupKeys = []string{
 // FullTuning returns everything Optimize applies, so a caller can be checked
 // against it rather than against a second list written by hand.
 func FullTuning() [][2]string {
-	return append([][2]string(nil), sysctls...)
+	return tuningRows(TCPManaged())
+}
+
+func tuningRows(managed bool) [][2]string {
+	rows := make([][2]string, 0, len(sysctls))
+	for _, kv := range sysctls {
+		if managed && (kv[0] == "net.ipv4.tcp_congestion_control" || kv[0] == "net.core.default_qdisc") {
+			continue
+		}
+		rows = append(rows, kv)
+	}
+	return rows
 }
 
 // EngineStartupTuning returns the settings a starting tunnel applies, taken
@@ -161,11 +181,16 @@ func Apply(logf func(string), reserve []int) {
 		return
 	}
 
-	loadBBRModule(logf)
+	managed := TCPManaged()
+	if !managed {
+		loadBBRModule(logf)
+	} else {
+		logf("Keeping TCP acceleration settings.")
+	}
 
 	// The static table plus whatever this machine has to keep. Built here
 	// rather than in the table because it depends on the tunnels configured.
-	rows := append([][2]string(nil), sysctls...)
+	rows := tuningRows(managed)
 	if list := reservedList(reserve); list != "" {
 		rows = append(rows, [2]string{"net.ipv4.ip_local_reserved_ports", list})
 		logf("Reserving ports this server listens on: " + list)
@@ -196,6 +221,9 @@ func Apply(logf func(string), reserve []int) {
 	// that, and saying so saves running Optimize again.
 	applied := 0
 	for _, kv := range rows {
+		if (kv[0] == "net.ipv4.tcp_congestion_control" || kv[0] == "net.core.default_qdisc") && TCPManaged() {
+			continue
+		}
 		out, err := exec.Command("sysctl", "-w", kv[0]+"="+kv[1]).CombinedOutput()
 		if err == nil {
 			applied++
@@ -220,7 +248,9 @@ func Apply(logf func(string), reserve []int) {
 		logf("Raised open-file / process limits in " + limitsFile)
 	}
 
-	verifyBBR(logf)
+	if !TCPManaged() {
+		verifyBBR(logf)
+	}
 	logf("Optimization complete.")
 }
 
@@ -245,7 +275,7 @@ func WasApplied() bool {
 
 // Wanted returns the value Optimize sets for key, and whether it sets one.
 func Wanted(key string) (string, bool) {
-	for _, kv := range sysctls {
+	for _, kv := range FullTuning() {
 		if kv[0] == key {
 			return kv[1], true
 		}

@@ -154,7 +154,7 @@ func installBBR3(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	lock, err := lockNetSpeed()
+	lock, err := lockNetSpeedCLI()
 	if err != nil {
 		return err
 	}

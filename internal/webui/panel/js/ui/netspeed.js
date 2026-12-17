@@ -29,6 +29,10 @@ export function netSpeedHTML() {
     <div class="netspeed-host"><span>TCP <b id="netspeed-algorithm">—</b></span>
       <span>Queue <b id="netspeed-qdisc">—</b></span><span>Kernel <b id="netspeed-kernel">—</b></span></div>
     <div class="panes"><div class="pane netspeed-body">
+      <section id="netspeed-control" hidden>
+        <div><strong id="netspeed-current"></strong><p id="netspeed-current-hint"></p></div>
+        <button type="button" class="bt" id="netspeed-disable">Disable BBR</button>
+      </section>
       <div class="f netspeed-picker">
         <label for="netspeed-choice">Action</label>
         <select class="sel" id="netspeed-choice" aria-describedby="netspeed-action-hint">
@@ -40,6 +44,10 @@ export function netSpeedHTML() {
       <div class="f netspeed-picker" id="netspeed-variants" hidden>
         <label for="netspeed-variant">BBR algorithm</label>
         <select class="sel" id="netspeed-variant" aria-describedby="netspeed-action-hint"></select>
+      </div>
+      <div class="f netspeed-picker" id="netspeed-target" hidden>
+        <label for="netspeed-release">Installed kernel</label>
+        <select class="sel" id="netspeed-release"></select>
       </div>
       <div class="netspeed-help">
         <p id="netspeed-action-hint"></p>
@@ -55,6 +63,11 @@ export function netSpeedHTML() {
         <p id="netspeed-message" hidden></p>
         <details id="netspeed-error-details" hidden><summary>Installation errors</summary><pre id="netspeed-error-log"></pre></details>
       </section>
+      <div id="netspeed-extra" hidden>
+        <p id="netspeed-extra-hint"></p>
+        <button type="button" class="bt" id="netspeed-extra-button"></button>
+      </div>
+      <p id="netspeed-change" role="status" hidden></p>
       <p id="netspeed-running-other" role="status" hidden></p>
       <div id="netspeed-review" class="netspeed-question" role="alertdialog" aria-labelledby="netspeed-question" hidden>
         <p id="netspeed-question"></p><button type="button" class="bt" id="netspeed-cancel">Cancel</button>
@@ -84,7 +97,25 @@ export function bindNetSpeed(dialog, open) {
   const find = selector => dialog.querySelector(selector);
   const picker = find('#netspeed-choice');
   const variant = find('#netspeed-variant');
+  const release = find('#netspeed-release');
+  const disable = find('#netspeed-disable');
+  const extra = find('#netspeed-extra-button');
+  const switching = () => state?.xanRunning ? picker.value === 'current'
+    : picker.value === 'bbr3' && !!release.value
+      && !(state?.choice === 'bbr3' && (active() || ['reboot-required', 'rebooting'].includes(state.phase)));
+  const changing = () => state?.choice === 'switch-kernel' && (active() || ['reboot-required', 'rebooting'].includes(state.phase));
+  const controls = ['disable-bbr', 'remove-xanmod', 'cancel-kernel'];
   function syncVariants(next) {
+    const targets = (next.bootKernels || []).filter(k => k.includes('-xanmod') !== !!next.xanRunning);
+    if (targets.join(',') !== release.dataset.signature) {
+      const current = release.value;
+      release.dataset.signature = targets.join(',');
+      release.replaceChildren(...targets.map(k => new Option(k, k)));
+      if (targets.includes(current)) release.value = current;
+    }
+    if (next.choice === 'switch-kernel' && targets.includes(next.targetKernel)
+        && ['running', 'reboot-required', 'rebooting'].includes(next.phase)) release.value = next.targetKernel;
+    picker.options[0].textContent = next.xanRunning ? 'BBR · distribution kernel' : 'BBR · current kernel';
     const ids = (next.bbrChoices || []).filter(id => Object.hasOwn(variants, id));
     const selected = variant.value;
     const signature = ids.join(',') + '/' + next.bbrVersion;
@@ -129,6 +160,9 @@ export function bindNetSpeed(dialog, open) {
   };
   function selectedResult() {
     const id = choice();
+    if (changing() || (switching() && state?.choice === 'switch-kernel' && state.targetKernel === release.value)) return state;
+    if (switching()) return state?.choice === 'bbr3' && state.phase === 'failed' ? state : null;
+    if (state?.xanRunning && id === 'bbr3' && state?.choice === '4') return state;
     if (state?.choice === id) return state;
     return state?.results?.[id];
   }
@@ -136,16 +170,41 @@ export function bindNetSpeed(dialog, open) {
     const id = choice(), action = actions[id];
     const result = selectedResult();
     const live = active();
-    const runningHere = live && state?.choice === id;
-    const preparing = id === 'prepare-bbr';
-    find('#netspeed-variants').hidden = picker.value !== 'current' || preparing;
+    const swap = changing() || switching();
+    const runningHere = live && (state?.choice === id || changing() || (state?.choice === '4' && id === 'bbr3' && state?.xanRunning));
+    const preparing = !swap && id === 'prepare-bbr';
+    const currentOn = state?.bbrActive ?? Object.values(variants).some(([, key]) => key === state?.congestion);
+    const kernelPending = state?.phase === 'reboot-required' && ['bbr3', 'switch-kernel'].includes(state.choice);
+    const locked = busy || live || !!pending || state?.phase === 'rebooting';
+    find('#netspeed-control').hidden = !state;
+    text('#netspeed-current', currentOn ? 'BBR enabled' : 'BBR disabled');
+    text('#netspeed-current-hint', state?.xanRunning
+      ? 'XanMod is running. Switch to the distribution kernel before removing XanMod.'
+      : 'Changes apply to new TCP connections. The built-in BBR module stays installed.');
+    disable.hidden = !currentOn || kernelPending;
+    disable.disabled = locked;
+    find('#netspeed-target').hidden = !swap || !release.value;
+    release.disabled = locked || kernelPending;
+    const canRemove = swap && !state?.xanRunning && release.value && !kernelPending;
+    find('#netspeed-extra').hidden = !canRemove && !kernelPending;
+    extra.disabled = locked;
+    set(extra, kernelPending ? 'Cancel switch' : 'Remove XanMod');
+    text('#netspeed-extra-hint', kernelPending ? 'Keep the running kernel and its TCP settings.'
+      : 'Remove only the selected inactive XanMod installation.');
+    const changingSettings = controls.includes(state?.choice)
+      || (state?.choice === 'switch-kernel' && state.phase === 'failed' && result !== state);
+    show('#netspeed-change', changingSettings ? live ? 'Applying changes…' : state.message : '');
+    find('#netspeed-change').classList.toggle('failed', state?.phase === 'failed');
+    find('#netspeed-variants').hidden = picker.value !== 'current' || preparing || swap;
     picker.disabled = variant.disabled = busy || live || state?.phase === 'rebooting' || state?.phase === 'reboot-required';
     const v3 = state?.bbrVersion === '3';
     const kernelSetup = id === 'bbr3';
-    const inUse = !runningHere && (kernelSetup ? v3 && state.congestion === 'bbr'
+    const inUse = !swap && !runningHere && (kernelSetup ? v3 && state.congestion === 'bbr'
       : action[2] && state?.congestion === action[2]);
-    const blocked = !runningHere && !inUse && result?.phase !== 'reboot-required' && state?.blockedActions?.[id];
-    const inactive = action[2] && result?.phase === 'finished' && !inUse;
+    const blocked = swap ? (!release.value && !kernelPending ? 'No compatible distribution kernel found in GRUB. Install one before switching.' : '')
+      : kernelSetup && state?.xanRunning && !v3 ? 'The running XanMod kernel did not report BBRv3. Check its BBR module.'
+      : !runningHere && !inUse && result?.phase !== 'reboot-required' && state?.blockedActions?.[id];
+    const inactive = !swap && (action[2] || (kernelSetup && v3)) && result?.phase === 'finished' && !inUse;
     const alreadyActive = inUse && result?.phase !== 'failed' && result?.phase !== 'reboot-required';
     const phase = alreadyActive ? 'active' : blocked ? 'unavailable' : inactive ? '' : result?.phase || '';
     const prompt = runningHere ? state.prompt : '';
@@ -166,7 +225,8 @@ export function bindNetSpeed(dialog, open) {
     find('#netspeed-legacy').hidden = id !== '10';
     text('#netspeed-kernel', state?.kernel || '—');
     text('#netspeed-qdisc', state?.qdisc || '—');
-    text('#netspeed-action-hint', id === '9' ? restoreDescription()
+    text('#netspeed-action-hint', swap ? 'Switch on the next boot. Only the selected kernel will run and provide BBR.'
+      : id === '9' ? restoreDescription()
       : kernelSetup && v3 ? 'The running kernel provides BBRv3. No kernel installation is needed.'
       : kernelSetup && result?.phase === 'reboot-required' ? 'The kernel is installed. Reboot separately to switch to BBRv3.'
       : kernelSetup ? action[1]
@@ -180,9 +240,9 @@ export function bindNetSpeed(dialog, open) {
     if (runningHere) progress.removeAttribute('value');
     else progress.value = phase === 'finished' ? 3 : phase === 'reboot-required' ? 2 : 0;
     progress.setAttribute('aria-valuetext', label);
-    const native = picker.value === 'current' || id === '9';
+    const native = swap || picker.value === 'current' || id === '9';
     find('[data-stage="download"]').hidden = native;
-    text('[data-stage="run"]', id === '9' ? 'Restore' : preparing ? 'Prepare' : native ? 'Apply' : 'Install');
+    text('[data-stage="run"]', swap ? 'Select' : id === '9' ? 'Restore' : preparing ? 'Prepare' : native ? 'Apply' : 'Install');
     const stages = ['download', 'run', 'verify'];
     const currentStage = phase === 'finished' ? 3 : stages.indexOf(result?.stage);
     for (const node of dialog.querySelectorAll('[data-stage]')) {
@@ -200,33 +260,35 @@ export function bindNetSpeed(dialog, open) {
     if (find('#netspeed-error-log').textContent !== log) details.open = false;
     details.hidden = !log;
     text('#netspeed-error-log', log);
-    show('#netspeed-running-other', live && !runningHere ? 'Another action is running.' : '');
+    show('#netspeed-running-other', live && !runningHere && !changingSettings ? 'Another action is running.' : '');
     const rebootRequired = result?.phase === 'reboot-required';
-    const rebootOffered = result?.phase === 'finished' && result.rebootOffered;
+    const rebootOffered = result?.phase === 'finished' && result.rebootOffered && result.id === state?.id;
     find('#netspeed-reboot').hidden = !(rebootRequired || rebootOffered) || deferredReboot === result?.id || !!pending;
     text('#netspeed-reboot-message', rebootRequired
       ? 'A reboot is required to finish applying the settings.'
       : 'The installation is complete. Rebooting now will pause active connections.');
-    const command = !pending && !live && !busy && (inUse || rebootRequired || result?.phase === 'finished')
-      && state?.peerCommands?.[id] || '';
+    const off = state?.choice === 'disable-bbr' && !currentOn && !swap && (state.xanRunning ? kernelSetup : picker.value === 'current');
+    const commandID = off ? 'disable-bbr' : swap ? 'switch-kernel' : id;
+    const command = !pending && !live && !busy && (off || inUse || rebootRequired || result?.phase === 'finished')
+      && state?.peerCommands?.[commandID] || '';
     peer.hidden = !command;
     if (peerCommand.value !== command) peerCommand.value = command;
     peerCopy.disabled = !command;
-    text('#netspeed-peer-label', ['9', '10'].includes(id) ? 'Apply on Kharej' : 'Install on Kharej');
+    text('#netspeed-peer-label', off ? 'Disable on Kharej' : ['9', '10'].includes(id) ? 'Apply on Kharej' : 'Install on Kharej');
     const target = rebootRequired ? result.targetKernel : state?.kernel;
-    text('#netspeed-peer-hint', ['9', '10'].includes(id) ? 'Run this command on Kharej to apply the same action.'
-      : 'Linux ' + target + ' · ' + (kernelSetup ? 'BBRv3' : variant.selectedOptions[0]?.textContent || 'BBR')
-        + '. Run with BackPack v2.0.71 or later. A kernel change requires a reboot.');
+    text('#netspeed-peer-hint', off ? 'Disable BBR on Kharej for new connections.' : ['9', '10'].includes(id) ? 'Run this command on Kharej to apply the same action.'
+      : 'Linux ' + target + ' · ' + (kernelSetup ? 'BBRv3' : swap ? 'BBR' : variant.selectedOptions[0]?.textContent || 'BBR')
+        + '. Run with BackPack v2.0.72 or later. A kernel change requires a reboot.');
     find('#netspeed-reboot-now').disabled = busy || live;
     find('#netspeed-answer').hidden = !runningHere || !['confirm', 'reboot'].includes(prompt) || !!pending;
     yes.disabled = no.disabled = busy;
     review.hidden = !pending;
     apply.disabled = busy;
-    const waiting = kernelSetup && rebootRequired;
+    const waiting = kernelPending || (kernelSetup && rebootRequired);
     load.hidden = runningHere || !!pending || waiting || !!inUse || !!blocked;
     load.disabled = busy || !state || live || load.hidden || state?.phase === 'rebooting';
-    set(load, kernelSetup && v3 ? 'Enable BBRv3' : action[0]);
-    stop.hidden = !live || (['prepare-bbr', 'bbr3'].includes(state.choice) && state.phase === 'running');
+    set(load, swap ? 'Switch kernel' : kernelSetup && v3 ? 'Enable BBRv3' : action[0]);
+    stop.hidden = !live || ([...controls, 'switch-kernel', 'prepare-bbr', 'bbr3'].includes(state.choice) && state.phase === 'running');
     stop.disabled = busy || state?.phase === 'stopping';
     show('#netspeed-activity', runningHere ? 'Last activity ' + duration(state.serverTime - state.updated) + ' ago' : '');
     if (prompt) {
@@ -237,9 +299,13 @@ export function bindNetSpeed(dialog, open) {
   function accept(next) {
     if (pending && (next.id !== state?.id || next.phase !== state?.phase || next.prompt !== state?.prompt)) pending = null;
     syncVariants(next);
+    if (!state && next.xanRunning) picker.value = 'bbr3';
     if (['downloading', 'running', 'stopping', 'reboot-required', 'rebooting'].includes(next.phase)
         || (!state && next.choice === 'bbr3' && ['failed', 'finished'].includes(next.phase))) {
-      if (['bbr3', '9', '10'].includes(next.choice)) picker.value = next.choice;
+      if (next.xanRunning && next.choice === '4') picker.value = 'bbr3';
+      else if (next.choice === 'switch-kernel') picker.value = next.xanRunning ? 'current' : 'bbr3';
+      else if (controls.includes(next.choice)) picker.value = next.xanRunning ? 'bbr3' : 'current';
+      else if (['bbr3', '9', '10'].includes(next.choice)) picker.value = next.choice;
       else {
         picker.value = 'current';
         if (next.bbrChoices?.includes(next.choice)) variant.value = next.choice;
@@ -289,8 +355,9 @@ export function bindNetSpeed(dialog, open) {
     set(apply, button);
     paint();
     find('#netspeed-cancel').focus();
+    review.scrollIntoView({ block: 'nearest' });
   }
-  for (const select of [picker, variant]) select.addEventListener('change', () => {
+  for (const select of [picker, variant, release]) select.addEventListener('change', () => {
     pending = null;
     show('#netspeed-error', '');
     paint();
@@ -298,7 +365,7 @@ export function bindNetSpeed(dialog, open) {
   open.addEventListener('click', () => { dialog.showModal(); paint(); refresh(); });
   dialog.addEventListener('close', () => {
     clearTimeout(timer); pending = null; deferredReboot = null;
-    peer.hidden = true; peerCommand.value = ''; state = undefined;
+    peer.hidden = true; peerCommand.value = ''; state = undefined; release.replaceChildren(); delete release.dataset.signature;
     variant.replaceChildren(); delete variant.dataset.signature;
     picker.value = 'current';
     if (alive) open.focus();
@@ -310,6 +377,9 @@ export function bindNetSpeed(dialog, open) {
   find('#netspeed-close').addEventListener('click', () => dialog.close());
   load.addEventListener('click', () => {
     const id = choice();
+    if (switching()) {
+      return ask('switch-kernel', release.value, 'Select Linux ' + release.value + ' in GRUB and enable BBR on the next boot? Keep console access ready. You choose when to reboot.', 'Switch kernel', state.id);
+    }
     if (id === 'prepare-bbr') {
       return ask(id, id, 'Load BBR modules for Linux ' + state.kernel + '? On Ubuntu this may install matching module packages. TCP settings stay unchanged until you choose an algorithm.', 'Prepare BBR', state.id || 0);
     }
@@ -320,6 +390,13 @@ export function bindNetSpeed(dialog, open) {
     if (id === '9') ask('start', id, restoreDescription() + '. Apply these settings on this server?', actions[id][0]);
     else if (id === '10') ask('start', id, actions[id][1] + ' Continue on this server?', actions[id][0]);
     else mutate('start', id);
+  });
+  disable.addEventListener('click', () => ask('disable-bbr', state.congestion,
+    'Turn off BBR for new TCP connections? BackPack will keep the kernel installed and use a working alternative.', 'Disable BBR', state.id));
+  extra.addEventListener('click', () => {
+    if (state.phase === 'reboot-required') return ask('cancel-kernel', state.targetKernel,
+      'Keep Linux ' + state.kernel + ' for the next boot? Installed packages will remain available.', 'Keep current kernel', state.id);
+    ask('remove-xanmod', release.value, 'Remove Linux ' + release.value + ' and its matching XanMod packages? Linux ' + state.kernel + ' will stay installed and running.', 'Remove XanMod', state.id);
   });
   stop.addEventListener('click', () => ask('stop', '', 'Stop the current installation? Changes already applied will remain on the server.', 'Stop installation'));
   yes.addEventListener('click', () => mutate('answer', 'y'));

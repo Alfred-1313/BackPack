@@ -1,6 +1,7 @@
 package network
 
 import (
+	"github.com/backpack/backpack/internal/optimize"
 	"os"
 	"runtime"
 	"strings"
@@ -17,6 +18,12 @@ import (
 // call a working setup broken.
 func TestRequestedAlgorithmIsTheOneSocketsAskFor(t *testing.T) {
 	_, requested := TunnelCongestion()
+	if optimize.TCPManaged() {
+		if requested != procSysctl("net/ipv4/tcp_congestion_control") {
+			t.Error("expected system TCP policy")
+		}
+		return
+	}
 	if requested != TCPCongestion {
 		t.Errorf("reported %q as requested, but sockets ask for %q", requested, TCPCongestion)
 	}

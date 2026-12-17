@@ -60,6 +60,9 @@ type netSpeedState struct {
 	Finished        int64                    `json:"finished"`
 	Message         string                   `json:"message"`
 	BBRChoices      []string                 `json:"bbrChoices,omitempty"`
+	BootKernels     []string                 `json:"bootKernels,omitempty"`
+	BBRActive       bool                     `json:"bbrActive"`
+	XanRunning      bool                     `json:"xanRunning"`
 	TargetKernel    string                   `json:"targetKernel,omitempty"`
 	BBRVersion      string                   `json:"bbrVersion,omitempty"`
 	Congestion      string                   `json:"congestion"`
@@ -96,6 +99,27 @@ func (j *netSpeedRunner) saveLocked() {
 	if err != nil {
 		j.noteLocked("Could not save this installation result: " + err.Error())
 	}
+}
+
+// Do not let an SSH command silently replace a selection awaiting reboot.
+func lockNetSpeedCLI() (*os.File, error) {
+	lock, err := lockNetSpeed()
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(netSpeedStatePath)
+	var saved struct {
+		State netSpeedState `json:"state"`
+	}
+	if err == nil && json.Unmarshal(data, &saved) == nil && pendingBBRBoot(saved.State, netSpeedBootID()) {
+		lock.Close()
+		return nil, errors.New("A kernel change is pending. Reboot or cancel the switch in TCP acceleration first.")
+	}
+	return lock, nil
+}
+
+func pendingBBRBoot(s netSpeedState, boot string) bool {
+	return (s.Choice == switchKernel || s.Choice == bbr3Action) && (s.Phase == "reboot-required" || s.Phase == "rebooting") && (boot == "" || s.BootID == "" || s.BootID == boot)
 }
 
 func (j *netSpeedRunner) loadLocked() {
@@ -137,8 +161,16 @@ func netSpeedAfterRestart(state netSpeedState) netSpeedState {
 			if version := expected[state.Choice]; version != "" && !strings.HasPrefix(kernel, version) {
 				state.Phase, state.Message = "failed", "The server rebooted but did not load the installed kernel. Running Linux "+kernel+"."
 			}
-			if state.Choice == bbr3Action {
-				state.Phase, state.Message = bbrBootResult(kernel, runningBBRVersion(), netSpeedCongestion())
+			if state.Choice == bbr3Action || state.Choice == switchKernel {
+				if state.Choice == switchKernel && stockKernel(state.TargetKernel) {
+					if netSpeedCongestion() != "bbr" || !probeTCP("bbr") {
+						state.Phase, state.Message = "failed", "Booted Linux "+kernel+". Enable BBR on the running kernel."
+					} else {
+						state.Message = "BBR is active on Linux " + kernel + "."
+					}
+				} else {
+					state.Phase, state.Message = bbrBootResult(kernel, runningBBRVersion(), netSpeedCongestion())
+				}
 				if state.TargetKernel != "" && kernel != state.TargetKernel {
 					state.Phase, state.Message = "failed", "Expected Linux "+state.TargetKernel+". Running "+kernel+". Check the selected GRUB entry."
 				}
@@ -298,6 +330,9 @@ func (j *netSpeedRunner) snapshotLocked() netSpeedState {
 	state.Congestion = netSpeedCongestion()
 	state.BBRVersion = runningBBRVersion()
 	state.Kernel = netSpeedKernel()
+	state.BootKernels = kernelChoices(state.Kernel)
+	state.BBRActive = isBBR(state.Congestion)
+	state.XanRunning = xanKernel.MatchString(state.Kernel)
 	state.BlockedActions = make(map[string]string)
 	state.BBRChoices = currentBBRChoices(registeredTCP(), probeTCP)
 	if state.BBRVersion != "3" && !(state.Choice == bbr3Action && j.cancel != nil) {
@@ -379,9 +414,19 @@ func (j *netSpeedRunner) run(ctx context.Context) {
 	default:
 		j.state.Phase = "finished"
 		switch j.choice {
-		case bbr3Action:
+		case bbr3Action, switchKernel:
 			j.state.Phase, j.state.RebootRequired = "reboot-required", true
-			// The final verification message identifies the kernel to boot.
+			if j.choice == switchKernel {
+				j.state.Message = "Restart into Linux " + j.state.TargetKernel + " to use BBR. The current kernel stays active until restart."
+			}
+		case disableBBR:
+			j.state.Message = "BBR is off. New TCP connections use " + netSpeedCongestion() + "."
+		case removeXan:
+			j.state.Message = "Removed XanMod " + j.state.TargetKernel + ". The running kernel was kept."
+		case cancelBoot:
+			delete(j.results, bbr3Action)
+			delete(j.results, switchKernel)
+			j.state.Message = "Kept the current kernel and its TCP settings."
 		case "9":
 			j.state.Message = fmt.Sprintf("TCP defaults restored. TCP: %s. Queue: %s.", netSpeedCongestion(), netSpeedQdisc())
 		case prepareBBR:
@@ -397,6 +442,17 @@ func (j *netSpeedRunner) run(ctx context.Context) {
 			j.state.Message = "tcp.sh exited with code 0. Review the output for details."
 		}
 		offerNetSpeedReboot(&j.state, j.choice)
+	}
+	if j.choice == cancelBoot && j.state.Phase == "failed" {
+		// A failed cancellation keeps the pending selection and can be retried.
+		for _, id := range []string{switchKernel, bbr3Action} {
+			if previous := j.results[id]; previous.Phase == "reboot-required" && previous.TargetKernel == j.state.TargetKernel {
+				j.state.Choice, j.choice = id, id
+				j.state.Phase, j.state.RebootRequired = "reboot-required", true
+				j.state.Message = "Could not cancel the switch. " + j.state.Message
+				break
+			}
+		}
 	}
 	j.noteLocked(j.state.Message)
 	j.rememberLocked()
@@ -448,9 +504,9 @@ func (j *netSpeedRunner) beginLocked(parent context.Context, choice string) cont
 	j.state = netSpeedState{ID: j.state.ID + 1, Phase: "downloading", Stage: "download", Started: time.Now().Unix(), Choice: choice, BootID: netSpeedBootID()}
 	if choice == bbr3Action {
 		j.noteLocked("Preparing the signed XanMod kernel packages.")
-	} else if choice == prepareBBR {
+	} else if choice == prepareBBR || choice == switchKernel || choice == removeXan || choice == cancelBoot {
 		j.state.Phase, j.state.Stage = "running", "run"
-		j.noteLocked("Checking TCP modules for the running kernel.")
+		j.noteLocked(map[string]string{prepareBBR: "Checking TCP modules for the running kernel.", switchKernel: "Checking the boot entry.", removeXan: "Checking XanMod packages.", cancelBoot: "Restoring the current boot selection."}[choice])
 	} else if netSpeedNativeTCP(choice) {
 		j.state.Phase, j.state.Stage = "running", "run"
 		j.noteLocked("Applying and saving TCP defaults.")
@@ -473,6 +529,14 @@ func (j *netSpeedRunner) rememberLocked() {
 }
 
 func (j *netSpeedRunner) execute(ctx context.Context) (int, error) {
+	switch j.choice {
+	case switchKernel:
+		return 0, switchBBRKernel(j.state.TargetKernel)
+	case removeXan:
+		return 0, removeXanMod(ctx, j.state.TargetKernel)
+	case cancelBoot:
+		return 0, cancelKernelSwitch()
+	}
 	if j.choice == bbr3Action {
 		return 0, j.installXanMod(ctx)
 	}
@@ -669,8 +733,41 @@ func (s *server) handleNetSpeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.Action {
+	case disableBBR, switchKernel, removeXan, cancelBoot:
+		if j.cancel != nil || j.state.Phase == "rebooting" || body.ID != j.state.ID || runtime.GOOS != "linux" || os.Geteuid() != 0 {
+			http.Error(w, "Refresh TCP acceleration and review the current settings.", http.StatusConflict)
+			return
+		}
+		pending := j.state.Phase == "reboot-required" && (j.choice == switchKernel || j.choice == bbr3Action)
+		current := netSpeedKernel()
+		ok := false
+		switch body.Action {
+		case disableBBR:
+			ok = body.Answer == netSpeedCongestion() && isBBR(body.Answer)
+		case switchKernel:
+			ok = (stockKernel(current) && xanKernel.MatchString(body.Answer) || xanKernel.MatchString(current) && stockKernel(body.Answer)) && slices.Contains(kernelChoices(current), body.Answer)
+		case removeXan:
+			ok = stockKernel(current) && xanKernel.MatchString(body.Answer) && slices.Contains(kernelChoices(current), body.Answer)
+		case cancelBoot:
+			ok = body.Answer == j.state.TargetKernel && body.Answer != ""
+		}
+		if !ok || pending != (body.Action == cancelBoot) {
+			http.Error(w, "The selected kernel or TCP setting changed. Refresh and retry.", http.StatusConflict)
+			return
+		}
+		lease, err := lockNetSpeed()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		ctx := j.beginLocked(context.Background(), body.Action)
+		if body.Action != disableBBR {
+			j.state.TargetKernel = body.Answer
+			j.saveLocked()
+		}
+		go func() { defer lease.Close(); j.run(ctx) }()
 	case "start", "install-bbr3", "prepare-bbr":
-		if j.results[bbr3Action].Phase == "reboot-required" {
+		if j.results[bbr3Action].Phase == "reboot-required" || j.results[switchKernel].Phase == "reboot-required" {
 			http.Error(w, "Reboot into the installed kernel before changing TCP settings.", http.StatusConflict)
 			return
 		}
@@ -736,7 +833,7 @@ func (s *server) handleNetSpeed(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if j.cancel != nil || !canRebootNetSpeed(target) || j.state.Phase == "rebooting" ||
+		if j.cancel != nil || !canRebootNetSpeed(target) || j.state.Phase == "rebooting" || target.ID != j.state.ID ||
 			target.BootID != "" && target.BootID != netSpeedBootID() {
 			http.Error(w, "No installation on this boot is waiting for a reboot decision", http.StatusConflict)
 			return
@@ -776,7 +873,7 @@ func (s *server) handleNetSpeed(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "That run is no longer active", http.StatusConflict)
 			return
 		}
-		if (j.choice == bbr3Action || j.choice == prepareBBR) && j.state.Phase == "running" {
+		if (j.choice == bbr3Action || j.choice == prepareBBR || j.choice == switchKernel || j.choice == removeXan || j.choice == cancelBoot || j.choice == disableBBR) && j.state.Phase == "running" {
 			http.Error(w, "Package installation has started. Wait for verification.", http.StatusConflict)
 			return
 		}

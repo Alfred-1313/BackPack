@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.72
+
+- Enable or disable BBR for new TCP connections. BackPack dialers and Optimize respect the selected system policy, including after updates.
+- Switch between a compatible distribution kernel and XanMod in TCP acceleration. Check the target boot entry, preserve the current kernel and verify the selection after a separately confirmed reboot.
+- Remove an inactive XanMod installation after booting back into a distribution kernel. Standard Linux BBR stays part of the kernel.
+
 ## v2.0.71
 
 - Separate current-kernel BBR from XanMod BBRv3. Prepare the current kernel first, then select only BBR algorithms that pass a local TCP socket check. Remove obsolete Linux 4.x installers and unavailable accelerators from the picker.

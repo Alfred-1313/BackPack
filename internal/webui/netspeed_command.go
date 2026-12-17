@@ -69,6 +69,32 @@ func lockNetSpeed() (*os.File, error) {
 // NetSpeedCommand applies an Overview token against the receiving server's
 // kernel. Installation and reboot decisions belong to that server's operator.
 func NetSpeedCommand(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
+	if len(args) == 1 && (args[0] == "enable" || args[0] == "disable") {
+		if runtime.GOOS != "linux" || os.Geteuid() != 0 {
+			return errors.New("TCP acceleration requires root on Linux")
+		}
+		lock, err := lockNetSpeedCLI()
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+		choice := "4"
+		if args[0] == "disable" {
+			if !isBBR(netSpeedCongestion()) {
+				fmt.Fprintln(out, "BBR is already off.")
+				return nil
+			}
+			choice = disableBBR
+		} else if err := prepareCurrentBBR(ctx); err != nil {
+			return err
+		}
+		j := netSpeedRunner{choice: choice, transient: true}
+		if err := j.applyTCPDefaults(ctx); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "TCP acceleration ·", netSpeedCongestion())
+		return nil
+	}
 	if len(args) == 1 && args[0] == "bbr3" {
 		return installBBR3(ctx, in, out)
 	}
@@ -89,7 +115,7 @@ func NetSpeedCommand(ctx context.Context, args []string, in io.Reader, out io.Wr
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return errors.New("TCP acceleration requires root on Linux")
 	}
-	lease, err := lockNetSpeed()
+	lease, err := lockNetSpeedCLI()
 	if err != nil {
 		return err
 	}

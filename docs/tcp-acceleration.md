@@ -40,14 +40,40 @@ new TCP connections. Existing connections can keep their previous algorithm.
    `3` and `bbr`, respectively.
 
 BackPack uses a temporary APT source. It does not configure future XanMod
-kernel updates. Plan those updates separately. To revert the kernel, select
-the previous boot entry. **Restore server defaults** changes TCP settings only.
+kernel updates. Plan those updates separately.
+
+## Disable, switch or remove BBR
+
+- **Disable BBR** keeps the kernel. BackPack tests a previously saved non-BBR
+  algorithm, then CUBIC and Reno, and saves the first working one. It leaves
+  the queue alone. To turn BBR back on, select the running kernel and click
+  **Enable**. The equivalent SSH commands for standard BBR are
+  `sudo backpack network netspeed disable` and `sudo backpack network netspeed enable`.
+  **Restore server defaults** can restore BBR if it was the original default.
+- BackPack uses one system default for new TCP connections. Optimize and
+  BackPack's TCP dialers respect the policy in `/etc/sysctl.d/zz-backpack_tcp.conf`.
+  Existing listeners and established connections may retain their original
+  settings. See the [Linux TCP settings](https://docs.kernel.org/networking/ip-sysctl.html#tcp-variables).
+- Choose **BBRv3 · XanMod** or, when running XanMod, **BBR · distribution kernel**.
+  Select an installed kernel and confirm **Switch kernel**. The panel checks
+  the versioned entry in the GRUB advanced menu, image and initramfs. It sets
+  a version-specific default in `/etc/default/grub.d/99-backpack-bbr.cfg`.
+  Review this selection when installing later kernel updates.
+- The active kernel keeps serving connections until you reboot. **Not now**
+  defers the reboot. **Cancel switch** selects the running kernel for the next
+  boot and saves its live TCP settings. Installed packages stay available.
+  After rebooting, reopen the panel to verify the kernel and active algorithm.
+- Linux supplies standard BBR with its kernel. To remove an extra XanMod
+  installation, boot the distribution kernel first. Choose **BBRv3 · XanMod**,
+  select the inactive version and confirm **Remove XanMod**. This checks dpkg
+  dependencies and removes only that image, its matching headers and XanMod
+  meta-package if applicable. It keeps the running distribution kernel selected.
 
 ## Install on Kharej
 
 After BackPack verifies the active algorithm or checks a staged XanMod installation,
 select **Copy** under **Install on Kharej**. Run the command on Kharej with
-BackPack v2.0.71 or later. Copy a new command after each change.
+BackPack v2.0.72 or later. Copy a new command after each change.
 
 The token carries the architecture, exact kernel release, algorithm and BBR
 version if known. It does not grant access. Review the target before approving

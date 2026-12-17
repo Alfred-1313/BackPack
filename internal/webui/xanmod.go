@@ -192,6 +192,9 @@ func runXanMod(ctx context.Context, suite string, mirrors []string, exact string
 		return fmt.Errorf("kernel installation failed: %w", err)
 	}
 	progress("verify", "Checking kernel, initramfs and GRUB…")
+	if err := updateGRUB(); err != nil {
+		return fmt.Errorf("refresh boot entries after kernel installation: %w", err)
+	}
 	if err := verifyBootFiles("/boot", plan.release); err != nil {
 		return err
 	}
