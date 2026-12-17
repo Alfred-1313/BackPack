@@ -121,15 +121,15 @@ func systemChecks() []Check {
 
 	// Kernel tuning: BBR + queue discipline + buffer ceilings.
 	if v := SysctlValue("net.ipv4.tcp_congestion_control"); v != "" {
-		if v == "bbr" {
-			out = append(out, Check{Group: g, Name: "Congestion control", Level: CheckOK, Detail: "bbr"})
+		if v == "bbr" || optimize.TCPManaged() {
+			out = append(out, Check{Group: g, Name: "Congestion control", Level: CheckOK, Detail: v})
 		} else {
 			out = append(out, Check{Group: g, Name: "Congestion control", Level: CheckWarn,
 				Detail: v + " (bbr gives better throughput)",
 				Fix:    optimizeFix("net.ipv4.tcp_congestion_control", v, "run Optimize from the main menu")})
 		}
 	}
-	if v := SysctlValue("net.core.default_qdisc"); v != "" && v != "fq" {
+	if v := SysctlValue("net.core.default_qdisc"); v != "" && v != "fq" && !optimize.TCPManaged() {
 		out = append(out, Check{Group: g, Name: "Queue discipline", Level: CheckWarn,
 			Detail: v + " (fq pairs with bbr)",
 			Fix:    optimizeFix("net.core.default_qdisc", v, "run Optimize from the main menu")})

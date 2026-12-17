@@ -110,6 +110,8 @@ const usage = `backpack — non-interactive commands
   backpack gost-3 install | update <version>
   backpack network optimizer apply '<token>'
                                         run Ubuntu Optimizer on Kharej
+  backpack network netspeed enable       enable BBR on the running kernel
+  backpack network netspeed disable      use a non-BBR TCP default
   backpack network netspeed bbr3        check BBRv3 or review a kernel installation
   backpack network netspeed apply '<token>'
                                         apply a TCP acceleration action on Kharej

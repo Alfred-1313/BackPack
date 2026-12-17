@@ -59,9 +59,12 @@ func verifiedPeerCommands(s netSpeedState) map[string]string {
 		}
 	}
 	if s.Phase == "reboot-required" {
-		if s.Choice == bbr3Action && s.RebootRequired && xanKernel.MatchString(s.TargetKernel) {
-			p := bbrSelection{runtime.GOARCH, s.TargetKernel, "4", "3"}
-			add(bbr3Action, p)
+		if (s.Choice == bbr3Action || s.Choice == switchKernel) && s.RebootRequired && (xanKernel.MatchString(s.TargetKernel) || (s.Choice == switchKernel && stockKernel(s.TargetKernel))) {
+			p := bbrSelection{runtime.GOARCH, s.TargetKernel, "4", ""}
+			if xanKernel.MatchString(s.TargetKernel) {
+				p.version = "3"
+			}
+			add(s.Choice, p)
 		}
 		return commands
 	}
@@ -80,6 +83,9 @@ func verifiedPeerCommands(s netSpeedState) map[string]string {
 		if p.version == "3" {
 			add(bbr3Action, p)
 		}
+	}
+	if s.Phase == "finished" && s.Choice == disableBBR && !isBBR(s.Congestion) && s.Congestion != "" {
+		commands[disableBBR] = "sudo backpack network netspeed disable"
 	}
 	if s.Phase == "finished" && (s.Choice == "9" || s.Choice == "10") {
 		commands[s.Choice] = netSpeedMaintenanceCommand(s.Choice)
@@ -110,14 +116,16 @@ func stageBootBBR(kernel string) error {
 	if v := netSpeedConfigValue(string(config), "CONFIG_NET_SCH_FQ"); v != "y" && v != "m" {
 		target.Queue = current.Queue
 	}
-	return commitNetSpeedTCP(netSpeedTCPPath, netSpeedLegacyPath, current, target, &previous, func(string, string) error { return nil })
+	return selectBootKernel(kernel, func() error {
+		return commitNetSpeedTCP(netSpeedTCPPath, netSpeedLegacyPath, current, target, &previous, func(string, string) error { return nil })
+	})
 }
 
 func applyBBRPeer(ctx context.Context, p bbrSelection, in io.Reader, out io.Writer) error {
 	if !p.valid() || runtime.GOOS != "linux" || p.arch != runtime.GOARCH || os.Geteuid() != 0 {
 		return errors.New("use root on a compatible Linux host with the same CPU architecture")
 	}
-	lock, err := lockNetSpeed()
+	lock, err := lockNetSpeedCLI()
 	if err != nil {
 		return err
 	}
@@ -165,6 +173,16 @@ func installPeerKernel(ctx context.Context, p bbrSelection, input *bufio.Scanner
 	ask := func() bool {
 		return netSpeedTerminalYes(ctx, input, out, "Install Linux "+p.kernel+" alongside your kernel and save BBR for the next boot? Keep console access ready.")
 	}
+	if slices.Contains(kernelChoices(netSpeedKernel()), p.kernel) && (stockKernel(p.kernel) || p.version == "3") {
+		if !netSpeedTerminalYes(ctx, input, out, "Select this installed kernel for the next boot and enable BBR? Keep console access ready.") {
+			return ctx.Err()
+		}
+		if err := switchBBRKernel(p.kernel); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Restart into Linux %s and repeat this command to verify.\n", p.kernel)
+		return nil
+	}
 	if xanKernel.MatchString(p.kernel) && p.version == "3" {
 		suite, err := bbr3Preflight()
 		if err != nil {
@@ -196,6 +214,9 @@ func installPeerKernel(ctx context.Context, p bbrSelection, input *bufio.Scanner
 	}
 	if err := installCheckedPackages(ctx, packages); err != nil {
 		return err
+	}
+	if err := updateGRUB(); err != nil {
+		return fmt.Errorf("refresh boot entries after kernel installation: %w", err)
 	}
 	for _, k := range []string{p.kernel, netSpeedKernel()} {
 		if err := verifyBootFiles("/boot", k); err != nil {

@@ -214,6 +214,12 @@ dialog.dlg.netspeed{width:min(740px,calc(100% - 24px))}
 .netspeed .netspeed-host{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 18px;color:var(--mu);font-size:11px;border-bottom:1px solid var(--ln)}
 .netspeed .netspeed-host b{font-weight:550;color:var(--tx2);margin-left:4px;overflow-wrap:anywhere}
 .netspeed .netspeed-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.netspeed #netspeed-control,.netspeed #netspeed-extra{display:flex;align-items:center;justify-content:space-between;
+  flex-wrap:wrap;gap:12px;padding:14px;border:1px solid var(--ln);border-radius:12px;background:var(--field)}
+.netspeed #netspeed-control div,.netspeed #netspeed-extra p{flex:1 1 200px}
+.netspeed #netspeed-control strong{font-size:13px;font-weight:600}
+.netspeed #netspeed-control p,.netspeed #netspeed-extra p{color:var(--mu);margin-top:3px}
+.netspeed #netspeed-change.failed,.netspeed #netspeed-extra-button{color:var(--er)}
 .netspeed .netspeed-picker{margin:0}
 .netspeed .netspeed-picker select{display:block;color:var(--tx);background:var(--field)}
 .netspeed .netspeed-picker p{margin-top:6px;color:var(--mu)}

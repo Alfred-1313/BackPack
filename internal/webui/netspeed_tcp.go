@@ -13,10 +13,11 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/optimize"
 )
 
 const (
-	netSpeedTCPPath    = "/etc/sysctl.d/zz-backpack_tcp.conf"
+	netSpeedTCPPath    = optimize.TCPPolicyPath
 	netSpeedLegacyPath = "/etc/sysctl.conf"
 	netSpeedTCPKey     = "net.ipv4.tcp_congestion_control"
 	netSpeedQueueKey   = "net.core.default_qdisc"
@@ -95,7 +96,9 @@ func netSpeedQdisc() string {
 	return strings.TrimSpace(string(raw))
 }
 
-func netSpeedNativeTCP(choice string) bool { return netSpeedAlgorithms[choice] != "" || choice == "9" }
+func netSpeedNativeTCP(choice string) bool {
+	return netSpeedAlgorithms[choice] != "" || choice == "9" || choice == disableBBR
+}
 
 func netSpeedTCPFile(target netSpeedTCPDefaults, previous *netSpeedTCPDefaults) []byte {
 	content := "# TCP defaults managed by BackPack.\n"
@@ -202,7 +205,13 @@ func (j *netSpeedRunner) applyTCPDefaults(ctx context.Context) error {
 	restore := netSpeedRestorePreview(string(content), netSpeedKernel(), current)
 	target := restore.netSpeedTCPDefaults
 	var previous *netSpeedTCPDefaults
-	if j.choice != "9" {
+	if j.choice == disableBBR {
+		target.Algorithm, err = disabledAlgorithm(restore.Algorithm, probeTCP)
+		if err != nil {
+			return err
+		}
+		target.Queue = current.Queue
+	} else if j.choice != "9" {
 		previous = &current
 		if restore.Source == "saved" {
 			previous = &restore.netSpeedTCPDefaults
@@ -242,7 +251,7 @@ func (j *netSpeedRunner) applyTCPDefaults(ctx context.Context) error {
 		})
 	}
 	err = apply()
-	if err != nil && j.choice != "9" && queueRejected && netSpeedCongestion() == current.Algorithm && netSpeedQdisc() == current.Queue && ctx.Err() == nil {
+	if err != nil && j.choice != "9" && j.choice != disableBBR && queueRejected && netSpeedCongestion() == current.Algorithm && netSpeedQdisc() == current.Queue && ctx.Err() == nil {
 		target.Queue = current.Queue
 		err = apply()
 	}
