@@ -159,11 +159,11 @@ func TestNetSpeedRebootRequiresCompletedInstallation(t *testing.T) {
 
 func TestNetSpeedOffersOptionalRebootAfterSuccessfulInstallation(t *testing.T) {
 	result := netSpeedState{Phase: "finished"}
-	offerNetSpeedReboot(&result, "4")
+	offerNetSpeedReboot(&result, "10")
 	if !canRebootNetSpeed(result) || result.RebootRequired || result.Phase != "finished" {
-		t.Fatalf("BBR activation should offer an optional reboot: %+v", result)
+		t.Fatalf("System tuning should offer an optional reboot: %+v", result)
 	}
-	for _, tc := range []struct{ phase, choice string }{{"failed", "4"}, {"stopped", "6"}, {"finished", "9"}, {"finished", "11"}} {
+	for _, tc := range []struct{ phase, choice string }{{"finished", "4"}, {"failed", "4"}, {"stopped", "6"}, {"finished", "9"}, {"finished", "11"}} {
 		result := netSpeedState{Phase: tc.phase}
 		offerNetSpeedReboot(&result, tc.choice)
 		if canRebootNetSpeed(result) {
@@ -173,16 +173,18 @@ func TestNetSpeedOffersOptionalRebootAfterSuccessfulInstallation(t *testing.T) {
 }
 
 func TestNetSpeedRemoteTokensCarryOnlyTheSelectedAction(t *testing.T) {
-	commands := netSpeedPeerCommands()
-	if len(commands) != 10 {
-		t.Fatalf("expected a command for each panel action, got %d", len(commands))
-	}
-	for choice, command := range commands {
+	for _, choice := range []string{"9", "10"} {
+		command := netSpeedMaintenanceCommand(choice)
 		token, ok := strings.CutPrefix(command, "sudo backpack network netspeed apply '")
 		token, closed := strings.CutSuffix(token, "'")
 		parsed, err := parseNetSpeedToken(token)
 		if !ok || !closed || err != nil || parsed != choice {
 			t.Fatalf("command %q did not carry choice %s: %q, %v", command, choice, parsed, err)
+		}
+	}
+	for choice, body := range map[string]string{"1": "AQE", "2": "AQI", "3": "AQM", "4": "AQQ", "5": "AQU", "6": "AQY", "7": "AQc", "8": "AQg"} {
+		if parsed, err := parseNetSpeedToken(netSpeedTokenPrefix + body); err != nil || parsed != choice || netSpeedMaintenanceCommand(choice) != "" {
+			t.Errorf("legacy action %s must be readable but never offered for a new installation", choice)
 		}
 	}
 	for _, invalid := range []string{"", "bp-netspeed://2.AQQ", "bp-netspeed://1.AQs", "bp-netspeed://1.AQA", "bp-netspeed://1.AQQ; reboot"} {
@@ -227,22 +229,12 @@ func TestNetSpeedClosesReturnedMenus(t *testing.T) {
 }
 
 func TestNetSpeedChecksKernelBeforeRunningLegacyActions(t *testing.T) {
-	modules := func(name string) bool { return name == "tcp_bbr" }
-	blocked := netSpeedCompatibility("6.8.0-31-generic", "cubic", []string{"reno", "cubic"}, "ID=ubuntu\nVERSION_ID=\"24.04\"", true, modules)
-	for _, choice := range []string{"1", "2", "3", "5", "6", "7", "8"} {
-		if blocked[choice] == "" {
-			t.Errorf("expected action %s to have a compatibility explanation", choice)
+	for _, id := range []string{"1", "2", "3", "8", "11"} {
+		if active, why := netSpeedActionStatus(id); active || why == "" {
+			t.Fatal(id, active, why)
 		}
 	}
-	if blocked["4"] != "" || blocked["10"] != "" {
-		t.Fatalf("preflight rejected an available action: %v", blocked)
-	}
-	loaded := netSpeedCompatibility("4.14.129-bbrplus", "bbrplus", []string{"bbrplus"}, "ID=ubuntu\nVERSION_ID=18.04", true, func(string) bool { return false })
-	if loaded["7"] != "" || loaded["5"] != "" || loaded["6"] != "" || loaded["3"] != "" {
-		t.Fatalf("preflight rejected an action on a compatible setup: %v", loaded)
-	}
 }
-
 func TestNetSpeedExposesOnlyInstallerErrorsForFailedJob(t *testing.T) {
 	state := netSpeedState{Phase: "failed", Output: "Starting installer\n/bin/sh: gcc-4.9: not found\n/bin/sh: gcc-4.9: not found\nmake: build failed: missing compiler\n[BackPack 00:00:00 UTC] The script reported an error: gcc-4.9 not found"}
 	details := netSpeedErrorDetails(state)

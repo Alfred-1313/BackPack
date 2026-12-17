@@ -213,7 +213,7 @@ dialog.dlg.netspeed{width:min(740px,calc(100% - 24px))}
 
 .netspeed .netspeed-host{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 18px;color:var(--mu);font-size:11px;border-bottom:1px solid var(--ln)}
 .netspeed .netspeed-host b{font-weight:550;color:var(--tx2);margin-left:4px;overflow-wrap:anywhere}
-.netspeed .netspeed-body{display:grid;gap:14px}
+.netspeed .netspeed-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .netspeed .netspeed-picker{margin:0}
 .netspeed .netspeed-picker select{display:block;color:var(--tx);background:var(--field)}
 .netspeed .netspeed-picker p{margin-top:6px;color:var(--mu)}
@@ -241,8 +241,21 @@ dialog.dlg.netspeed{width:min(740px,calc(100% - 24px))}
 .netspeed #netspeed-error-details summary{cursor:pointer;color:var(--er)}
 .netspeed #netspeed-error-log{margin:8px 0 0;padding:10px;border-radius:8px;
   background:var(--sunk);color:var(--tx2);white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 ui-monospace,monospace}
-.netspeed #netspeed-peer{margin:0}
-.netspeed #netspeed-peer-command{min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.netspeed #netspeed-peer{margin:0;min-width:0;padding-top:14px;border-top:1px solid var(--ln)}
+.netspeed #netspeed-peer .withbtn{min-width:0;align-items:center}
+.netspeed #netspeed-peer .withbtn button{min-height:40px}
+.netspeed #netspeed-done{margin-left:auto}
+.netspeed .netspeed-help p{color:var(--mu)}
+.netspeed #netspeed-variants label{display:block}
+.netspeed .netspeed-run-head strong{display:flex;align-items:center;gap:7px}
+.netspeed [data-phase="active"] .netspeed-run-head strong:before{content:"";width:7px;height:7px;background:var(--ok);border-radius:50%}
+.netspeed #netspeed-peer-command{flex:1;min-width:0;min-height:65px;field-sizing:content;resize:vertical;
+  padding:12px;border:1px solid var(--ln);border-radius:10px;background:var(--field);color:var(--tx);
+  font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere;word-break:break-all}
+@media (max-width:480px){
+  .netspeed #netspeed-peer .withbtn{flex-direction:column;align-items:stretch}
+  .netspeed #netspeed-peer-command{flex:auto;width:100%;min-height:100px}
+}
 .netspeed #netspeed-peer .hint{margin-top:6px;color:var(--dim)}
 .netspeed .netspeed-question{background:var(--field);border:1px solid var(--ln);border-radius:12px;padding:12px}
 .netspeed .netspeed-question p{margin-bottom:9px}

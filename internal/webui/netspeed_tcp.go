@@ -95,14 +95,7 @@ func netSpeedQdisc() string {
 	return strings.TrimSpace(string(raw))
 }
 
-func netSpeedNativeTCP(choice string) bool {
-	if choice == "5" || choice == "6" {
-		raw, _ := os.ReadFile("/proc/sys/net/ipv4/tcp_available_congestion_control")
-		name := netSpeedAlgorithms[choice]
-		return slices.Contains(strings.Fields(string(raw)), name) || netSpeedModuleAvailable("tcp_"+name)
-	}
-	return choice == "4" || choice == "7" || choice == "9"
-}
+func netSpeedNativeTCP(choice string) bool { return netSpeedAlgorithms[choice] != "" || choice == "9" }
 
 func netSpeedTCPFile(target netSpeedTCPDefaults, previous *netSpeedTCPDefaults) []byte {
 	content := "# TCP defaults managed by BackPack.\n"
@@ -219,9 +212,12 @@ func (j *netSpeedRunner) applyTCPDefaults(ctx context.Context) error {
 			if err := ensureBBR(ctx); err != nil {
 				return err
 			}
-			if current.Queue != "fq" && !netSpeedModuleAvailable("sch_fq") {
-				target.Queue = current.Queue
-			}
+		}
+		if !probeTCP(target.Algorithm) {
+			return fmt.Errorf("Linux rejected %s on a TCP socket", target.Algorithm)
+		}
+		if current.Queue != "fq" && !netSpeedModuleAvailable("sch_fq") {
+			target.Queue = current.Queue
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -246,7 +242,7 @@ func (j *netSpeedRunner) applyTCPDefaults(ctx context.Context) error {
 		})
 	}
 	err = apply()
-	if err != nil && j.choice == "4" && queueRejected && netSpeedCongestion() == current.Algorithm && netSpeedQdisc() == current.Queue && ctx.Err() == nil {
+	if err != nil && j.choice != "9" && queueRejected && netSpeedCongestion() == current.Algorithm && netSpeedQdisc() == current.Queue && ctx.Err() == nil {
 		target.Queue = current.Queue
 		err = apply()
 	}

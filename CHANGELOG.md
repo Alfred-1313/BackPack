@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.71
+
+- Separate current-kernel BBR from XanMod BBRv3. Prepare the current kernel first, then select only BBR algorithms that pass a local TCP socket check. Remove obsolete Linux 4.x installers and unavailable accelerators from the picker.
+- Show Install on Kharej after verification. The new command carries the requested kernel release and algorithm. The receiving host checks compatibility before installing or applying settings. Kernel changes require a separate reboot.
+
 ## v2.0.70
 
 - Install XanMod MAIN or LTS for BBRv3 from TCP acceleration or the CLI on supported Debian and Ubuntu hosts. The installer selects a CPU-compatible build, verifies signed APT metadata and package hashes, uses temporary APT settings, checks boot files, preserves previous kernels and leaves reboot to the operator.

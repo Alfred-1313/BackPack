@@ -59,6 +59,8 @@ type netSpeedState struct {
 	Updated         int64                    `json:"updated"`
 	Finished        int64                    `json:"finished"`
 	Message         string                   `json:"message"`
+	BBRChoices      []string                 `json:"bbrChoices,omitempty"`
+	TargetKernel    string                   `json:"targetKernel,omitempty"`
 	BBRVersion      string                   `json:"bbrVersion,omitempty"`
 	Congestion      string                   `json:"congestion"`
 	Kernel          string                   `json:"kernel"`
@@ -137,6 +139,9 @@ func netSpeedAfterRestart(state netSpeedState) netSpeedState {
 			}
 			if state.Choice == bbr3Action {
 				state.Phase, state.Message = bbrBootResult(kernel, runningBBRVersion(), netSpeedCongestion())
+				if state.TargetKernel != "" && kernel != state.TargetKernel {
+					state.Phase, state.Message = "failed", "Expected Linux "+state.TargetKernel+". Running "+kernel+". Check the selected GRUB entry."
+				}
 			}
 			state.RebootRequired, state.RebootOffered = false, false
 		} else if state.Phase == "rebooting" {
@@ -159,71 +164,10 @@ func netSpeedKernel() string {
 	return strings.TrimSpace(string(raw))
 }
 
-var netSpeedAlgorithms = map[string]string{"4": "bbr", "5": "tsunami", "6": "nanqinlang", "7": "bbrplus"}
-
 func netSpeedModuleAvailable(name string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	return exec.CommandContext(ctx, "modinfo", "-n", name).Run() == nil || exec.CommandContext(ctx, "modprobe", "-n", name).Run() == nil
-}
-
-func netSpeedBlockedActions(kernel, congestion string) map[string]string {
-	raw, _ := os.ReadFile("/proc/sys/net/ipv4/tcp_available_congestion_control")
-	available := strings.Fields(string(raw))
-	osRelease, _ := os.ReadFile("/etc/os-release")
-	headers, _ := os.Stat(filepath.Join("/lib/modules", kernel, "build", "Makefile"))
-	return netSpeedCompatibility(kernel, congestion, available, string(osRelease), headers != nil, netSpeedModuleAvailable)
-}
-
-func netSpeedCompatibility(kernel, congestion string, available []string, osRelease string, headers bool, moduleAvailable func(string) bool) map[string]string {
-	blocked := map[string]string{"8": "The LotServer download used by Linux-NetSpeed v1.4.0 is unavailable."}
-	for _, choice := range []string{"4", "7"} {
-		algorithm := netSpeedAlgorithms[choice]
-		if kernel != "" && congestion != algorithm && !slices.Contains(available, algorithm) && !moduleAvailable("tcp_"+algorithm) {
-			name := map[string]string{"4": "BBR", "7": "BBRplus"}[choice]
-			blocked[choice] = fmt.Sprintf("Linux %s does not provide %s. It requires a kernel with %s support.", kernel, name, name)
-		}
-	}
-	major, _, _ := strings.Cut(kernel, ".")
-	kernelMajor, _ := strconv.Atoi(major)
-	for _, choice := range []string{"5", "6"} {
-		algorithm := netSpeedAlgorithms[choice]
-		if congestion == algorithm || kernel == "" || slices.Contains(available, algorithm) || moduleAvailable("tcp_"+algorithm) {
-			continue
-		}
-		// Both upstream sources use the old skb_mstamp networking API.
-		switch {
-		case kernelMajor >= 5:
-			blocked[choice] = fmt.Sprintf("Linux %s lacks tcp_%s. Its legacy source targets Linux 4.x. Choose BBR or BBRv3.", kernel, algorithm)
-		case !headers:
-			blocked[choice] = fmt.Sprintf("Build headers for Linux %s are missing.", kernel)
-		}
-	}
-
-	if kernelMajor >= 5 {
-		for _, id := range []string{"1", "2", "3"} {
-			blocked[id] = "This legacy installer removes existing kernels. Downgrading this server to Linux 4.x is not supported."
-		}
-	}
-	var distro, version string
-	for _, line := range strings.Split(osRelease, "\n") {
-		key, value, _ := strings.Cut(line, "=")
-		switch key {
-		case "ID":
-			distro = strings.Trim(value, "\"'")
-		case "VERSION_ID":
-			version = strings.Trim(value, "\"'")
-		}
-	}
-	switch distro {
-	case "ubuntu", "debian":
-		blocked["1"] = "The Linux 4.11.8 installer depends on a libssl1.1 package URL that is no longer available."
-	}
-	if distro == "ubuntu" && version != "" && !slices.Contains([]string{"14.04", "16.04", "18.04"}, version) ||
-		distro == "debian" && version != "" && !slices.Contains([]string{"7", "8", "9"}, version) {
-		blocked["3"] = "The legacy LotServer kernel installer does not support this operating system release."
-	}
-	return blocked
 }
 
 var netSpeedEscape = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]")
@@ -354,9 +298,8 @@ func (j *netSpeedRunner) snapshotLocked() netSpeedState {
 	state.Congestion = netSpeedCongestion()
 	state.BBRVersion = runningBBRVersion()
 	state.Kernel = netSpeedKernel()
-	state.BlockedActions = netSpeedBlockedActions(state.Kernel, state.Congestion)
-	state.PeerCommands = netSpeedPeerCommands()
-	state.PeerCommands[bbr3Action] = "sudo backpack network netspeed bbr3"
+	state.BlockedActions = make(map[string]string)
+	state.BBRChoices = currentBBRChoices(registeredTCP(), probeTCP)
 	if state.BBRVersion != "3" && !(state.Choice == bbr3Action && j.cancel != nil) {
 		if _, err := bbr3Preflight(); err != nil {
 			state.BlockedActions[bbr3Action] = err.Error()
@@ -369,6 +312,7 @@ func (j *netSpeedRunner) snapshotLocked() netSpeedState {
 		state.RestoreDefaults = &restore
 	}
 	state.Choice = j.choice
+	state.PeerCommands = verifiedPeerCommands(state)
 	state.Results = make(map[string]netSpeedState, len(j.results))
 	for choice, result := range j.results {
 		result.Output = netSpeedDisplay(result.Output)
@@ -440,9 +384,11 @@ func (j *netSpeedRunner) run(ctx context.Context) {
 			// The final verification message identifies the kernel to boot.
 		case "9":
 			j.state.Message = fmt.Sprintf("TCP defaults restored. TCP: %s. Queue: %s.", netSpeedCongestion(), netSpeedQdisc())
-		case "4", "5", "6", "7":
+		case prepareBBR:
+			j.state.Message = "Kernel modules checked. Choose a BBR algorithm."
+		case "4", "5", "6", "7", "bbr2-native", "bbr3-native":
 			expected := netSpeedAlgorithms[j.choice]
-			if actual := netSpeedCongestion(); actual != expected {
+			if actual := netSpeedCongestion(); actual != expected || !probeTCP(expected) {
 				j.state.Phase, j.state.Message = "failed", fmt.Sprintf("The kernel did not switch to %s. Current algorithm: %s.", expected, actual)
 			} else {
 				j.state.Message = fmt.Sprintf("The kernel reports %s as the active TCP congestion algorithm.", expected)
@@ -464,7 +410,7 @@ func offerNetSpeedReboot(state *netSpeedState, choice string) {
 		state.Phase, state.Message = "reboot-required", "The script completed. Reboot to load the new kernel or finish applying the settings."
 		return
 	}
-	state.RebootOffered = choice != "9" && validNetSpeedTokenChoice(choice)
+	state.RebootOffered = choice == "10"
 }
 
 func canRebootNetSpeed(state netSpeedState) bool {
@@ -478,11 +424,20 @@ func netSpeedActionStatus(choice string) (active bool, reason string) {
 		}
 		return false, ""
 	}
-	congestion := netSpeedCongestion()
-	if algorithm := netSpeedAlgorithms[choice]; algorithm != "" && algorithm == congestion {
-		return true, ""
+	if choice == prepareBBR || choice == "9" || choice == "10" {
+		return false, ""
 	}
-	return false, netSpeedBlockedActions(netSpeedKernel(), congestion)[choice]
+	name := netSpeedAlgorithms[choice]
+	if name == "" {
+		return false, "This legacy installer has been retired. Choose a supported BBR in TCP acceleration."
+	}
+	if choice == "4" && !slices.Contains(registeredTCP(), name) {
+		return false, ""
+	} // legacy CLI can load tcp_bbr on demand
+	if !slices.Contains(currentBBRChoices(registeredTCP(), probeTCP), choice) {
+		return false, "This kernel cannot use the selected BBR algorithm."
+	}
+	return name == netSpeedCongestion(), ""
 }
 
 func (j *netSpeedRunner) beginLocked(parent context.Context, choice string) context.Context {
@@ -493,6 +448,9 @@ func (j *netSpeedRunner) beginLocked(parent context.Context, choice string) cont
 	j.state = netSpeedState{ID: j.state.ID + 1, Phase: "downloading", Stage: "download", Started: time.Now().Unix(), Choice: choice, BootID: netSpeedBootID()}
 	if choice == bbr3Action {
 		j.noteLocked("Preparing the signed XanMod kernel packages.")
+	} else if choice == prepareBBR {
+		j.state.Phase, j.state.Stage = "running", "run"
+		j.noteLocked("Checking TCP modules for the running kernel.")
 	} else if netSpeedNativeTCP(choice) {
 		j.state.Phase, j.state.Stage = "running", "run"
 		j.noteLocked("Applying and saving TCP defaults.")
@@ -517,6 +475,9 @@ func (j *netSpeedRunner) rememberLocked() {
 func (j *netSpeedRunner) execute(ctx context.Context) (int, error) {
 	if j.choice == bbr3Action {
 		return 0, j.installXanMod(ctx)
+	}
+	if j.choice == prepareBBR {
+		return 0, prepareCurrentBBR(ctx)
 	}
 	if netSpeedNativeTCP(j.choice) {
 		return 0, j.applyTCPDefaults(ctx)
@@ -708,7 +669,11 @@ func (s *server) handleNetSpeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.Action {
-	case "start", "install-bbr3":
+	case "start", "install-bbr3", "prepare-bbr":
+		if j.results[bbr3Action].Phase == "reboot-required" {
+			http.Error(w, "Reboot into the installed kernel before changing TCP settings.", http.StatusConflict)
+			return
+		}
 		if j.cancel != nil || j.state.Phase == "rebooting" {
 			http.Error(w, "Linux-NetSpeed is already running or the server is about to reboot", http.StatusConflict)
 			return
@@ -718,7 +683,12 @@ func (s *server) handleNetSpeed(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Review the current kernel status before installing BBRv3", http.StatusConflict)
 				return
 			}
-		} else if !validNetSpeedTokenChoice(body.Answer) {
+		} else if body.Action == prepareBBR {
+			if body.Answer != prepareBBR || body.ID != j.state.ID {
+				http.Error(w, "Review the current kernel before setup", http.StatusConflict)
+				return
+			}
+		} else if body.Answer != "9" && body.Answer != "10" && netSpeedAlgorithms[body.Answer] == "" {
 			http.Error(w, "Choose an action from the Linux-NetSpeed menu", http.StatusBadRequest)
 			return
 		}
@@ -729,6 +699,11 @@ func (s *server) handleNetSpeed(w http.ResponseWriter, r *http.Request) {
 		lease, err := lockNetSpeed()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		if body.Action == "start" && body.Answer == "4" && !slices.Contains(registeredTCP(), "bbr") {
+			lease.Close()
+			http.Error(w, "Prepare BBR for the current kernel first.", http.StatusConflict)
 			return
 		}
 		active, reason := netSpeedActionStatus(body.Answer)
@@ -783,7 +758,7 @@ func (s *server) handleNetSpeed(w http.ResponseWriter, r *http.Request) {
 		j.noteLocked(j.state.Message)
 		j.rememberLocked()
 	case "answer":
-		if body.ID != j.state.ID || j.state.Phase != "running" || j.pty == nil || !allowedNetSpeedAnswer(j.state.Prompt, body.Answer) {
+		if body.ID != j.state.ID || j.state.Phase != "running" || j.pty == nil || j.state.Prompt == "menu" || !allowedNetSpeedAnswer(j.state.Prompt, body.Answer) {
 			http.Error(w, "The script is no longer waiting for that answer. Check the current prompt.", http.StatusConflict)
 			return
 		}
@@ -801,7 +776,7 @@ func (s *server) handleNetSpeed(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "That run is no longer active", http.StatusConflict)
 			return
 		}
-		if j.choice == bbr3Action && j.state.Phase == "running" {
+		if (j.choice == bbr3Action || j.choice == prepareBBR) && j.state.Phase == "running" {
 			http.Error(w, "Package installation has started. Wait for verification.", http.StatusConflict)
 			return
 		}

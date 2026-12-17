@@ -103,31 +103,43 @@ func bbr3Preflight() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := bootPreflight(); err != nil {
+		return "", err
+	}
+	return suite, nil
+}
+func hostKernelAccess() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := exec.CommandContext(ctx, "systemd-detect-virt", "--container", "--quiet").Run(); err == nil {
-		return "", errors.New("Containers use the host kernel. Install BBRv3 on the host.")
+		return errors.New("Containers use the host kernel. Install BBRv3 on the host.")
 	} else if e, ok := err.(*exec.ExitError); !ok || e.ExitCode() != 1 {
-		return "", errors.New("Could not verify virtualization. Check systemd-detect-virt.")
+		return errors.New("Could not verify virtualization. Check systemd-detect-virt.")
+	}
+	return nil
+}
+func bootPreflight() error {
+	if err := hostKernelAccess(); err != nil {
+		return err
 	}
 	for _, bin := range []string{"apt-get", "apt-cache", "dpkg-query", "update-grub", "update-initramfs"} {
 		if _, err := exec.LookPath(bin); err != nil {
-			return "", fmt.Errorf("Missing %s. Verify the package manager and boot tools first.", bin)
+			return fmt.Errorf("Missing %s. Verify the package manager and boot tools first.", bin)
 		}
 	}
 	if _, err := os.Stat("/boot/grub/grub.cfg"); err != nil {
-		return "", errors.New("This installer needs GRUB. Check the provider's boot settings.")
+		return errors.New("This installer needs GRUB. Check the provider's boot settings.")
 	}
 	if _, err := os.Stat("/sys/firmware/efi"); !os.IsNotExist(err) {
 		b, err := os.ReadFile("/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c")
 		if err != nil || len(b) != 5 || b[4] != 0 {
-			return "", errors.New("Secure Boot is enabled or unknown. Verify kernel signing before switching.")
+			return errors.New("Secure Boot is enabled or unknown. Verify kernel signing before switching.")
 		}
 	}
 	if err := verifyBootFiles("/boot", netSpeedKernel()); err != nil {
-		return "", fmt.Errorf("Check the recovery kernel first. %w", err)
+		return fmt.Errorf("Check the recovery kernel first. %w", err)
 	}
-	return suite, nil
+	return nil
 }
 
 func installBBR3(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -152,9 +164,9 @@ func installBBR3(ctx context.Context, in io.Reader, out io.Writer) error {
 	if !netSpeedTerminalYes(ctx, input, out, "Download and check the signed kernel packages?") {
 		return ctx.Err()
 	}
-	return runXanMod(ctx, suite, xanMirrors, func(stage, message string) { fmt.Fprintln(out, message) }, func() bool {
+	return runXanMod(ctx, suite, xanMirrors, "", func(stage, message string) { fmt.Fprintln(out, message) }, func() bool {
 		return netSpeedTerminalYes(ctx, input, out, "Install alongside the current kernel and update GRUB?")
-	})
+	}, nil)
 }
 
 func bbrBootResult(kernel, version, congestion string) (string, string) {
@@ -172,7 +184,7 @@ func (j *netSpeedRunner) installXanMod(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return runXanMod(ctx, suite, xanMirrors, func(stage, message string) {
+	return runXanMod(ctx, suite, xanMirrors, "", func(stage, message string) {
 		j.mu.Lock()
 		defer j.mu.Unlock()
 		j.state.Stage, j.state.Message = stage, message
@@ -186,5 +198,9 @@ func (j *netSpeedRunner) installXanMod(ctx context.Context) error {
 		j.state.Phase, j.state.Stage = "running", "run"
 		j.saveLocked()
 		return true
+	}, func(release string) {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		j.state.TargetKernel = release
 	})
 }
