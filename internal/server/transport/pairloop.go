@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"github.com/backpack/backpack/internal/metrics"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -49,11 +50,12 @@ import (
 // genuinely varies: a net.Conn, a smux stream, a quic stream, a websocket
 // channel. The state machine is identical for all of them.
 type pairing[T any] struct {
-	ctx    context.Context
-	local  LocalTCPConn
-	tunnel <-chan T
-	limits *limiter
-	log    *logrus.Logger
+	dataPath *metrics.DataPathTracker
+	ctx      context.Context
+	local    LocalTCPConn
+	tunnel   <-chan T
+	limits   *limiter
+	log      *logrus.Logger
 
 	// announce tells the far end which backend this connection is for. A
 	// non-nil error means the tunnel connection is unusable.
@@ -100,6 +102,7 @@ func (p pairing[T]) run() {
 			return
 
 		case <-timer.C:
+			p.dataPath.Fail()
 			p.log.Debugf("timeouted local connection: %d ms", nowMillis()-p.local.timeCreated)
 			p.abandon()
 			return
@@ -124,6 +127,7 @@ func (p pairing[T]) run() {
 				p.askForAnother()
 				continue
 			}
+			p.dataPath.Ready()
 			p.relay(conn, p.local)
 			return
 		}

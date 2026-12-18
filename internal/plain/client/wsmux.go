@@ -166,6 +166,7 @@ func (c *WsMuxTransport) channelDialer(g *clientGen) {
 
 			c.status.Set(fmt.Sprintf("Connected (%s)", c.config.Mode))
 			core.Seated(tunnelWSConn.RemoteAddr().String())
+			g.dataPath.Publish()
 
 			go c.poolMaintainer(g)
 			go c.channelHandler(g)
@@ -176,7 +177,7 @@ func (c *WsMuxTransport) channelDialer(g *clientGen) {
 }
 
 func (c *WsMuxTransport) poolMaintainer(g *clientGen) {
-	maintainPool(g, c.config.ConnPoolSize, c.config.AggressivePool, c.logger, func() { c.tunnelDialer(g) })
+	maintainPool(g, c.config.ConnPoolSize, min(c.config.ConnPoolSize*plainPoolGrowth, plainPoolLimit(c.config.ConnPoolSize, true, c.config.MaxReceiveBuffer)), c.config.AggressivePool, c.logger, func() { c.tunnelDialer(g) })
 }
 
 func (c *WsMuxTransport) channelHandler(g *clientGen) {
@@ -184,12 +185,20 @@ func (c *WsMuxTransport) channelHandler(g *clientGen) {
 }
 
 func (c *WsMuxTransport) tunnelDialer(g *clientGen) {
+	ready, ok := g.beginPoolDial(plainPoolLimit(c.config.ConnPoolSize, true, c.config.MaxReceiveBuffer))
+	if !ok {
+		return
+	}
+	defer ready()
 	c.logger.Debugf("initiating new %s tunnel connection to address %s", c.config.Mode, c.config.RemoteAddr)
 
 	tunnelWSConn, err := g.wsPaths.Dial(g.ctx, func(path string, retries int) (*websocket.Conn, error) {
 		return core.WebSocketDialer(g.ctx, c.config.Route, c.config.Route.Data(c.config.RemoteAddr), c.config.EdgeIP, path, c.config.DialTimeOut, c.config.KeepAlive, c.config.Nodelay, c.config.Layer.Bearer(c.config.Token), c.config.Mode, retries, 2*1024*1024, 2*1024*1024)
 	})
 	if err != nil {
+		if g.ctx.Err() == nil {
+			g.dataPath.Fail()
+		}
 		c.logger.Errorf("tunnel server dialer: %v", err)
 		return
 	}
@@ -197,11 +206,16 @@ func (c *WsMuxTransport) tunnelDialer(g *clientGen) {
 	// Backpack: the tunnel's encryption on the raw stream smux runs on.
 	stream, err := c.config.Layer.Client(tunnelWSConn.NetConn())
 	if err != nil {
+		if g.ctx.Err() == nil {
+			g.dataPath.Fail()
+		}
 		c.logger.Errorf("tunnel server dialer: %s handshake: %v", c.config.Layer.Mode(), err)
 		return
 	}
 
+	g.dataPath.Ready()
 	atomic.AddInt32(&g.poolConnections, 1)
+	ready()
 
 	c.handleSession(g, tunnelWSConn, stream)
 }

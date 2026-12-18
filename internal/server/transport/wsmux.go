@@ -25,6 +25,7 @@ import (
 // builds a fresh set for the next run, so carrying them here keeps a goroutine
 // that outlives its run from reaching into the run that replaced it.
 type wsMuxGen struct {
+	dataPath       metrics.DataPathTracker
 	ctx            context.Context
 	tunnelChannel  chan *smux.Session
 	localChannel   chan LocalTCPConn
@@ -196,6 +197,7 @@ func (s *WsMuxTransport) seatClient(g *wsMuxGen, conn *websocket.Conn, session *
 			// See metrics.Snapshot.Connected: the watchdog asks the engine, not
 			// the socket table.
 			s.seated(conn.RemoteAddr().String())
+			g.dataPath.Publish()
 			s.status.set(fmt.Sprintf("Connected (%s)", s.config.Mode))
 			s.logger.Info("control channel established successfully")
 		},
@@ -294,6 +296,7 @@ func (s *WsMuxTransport) tunnelListener(g *wsMuxGen) {
 				}
 				select {
 				case g.tunnelChannel <- session: // ok
+					g.dataPath.Ready()
 				default:
 					s.logger.Warnf("forwarded port: the queue is full, dropping a client from %s", conn.RemoteAddr().String())
 					conn.Close()
@@ -411,6 +414,7 @@ func (s *WsMuxTransport) tlsSettings() network.TLSSettings {
 // opened it rather than with the generation — which now outlives its clients.
 func (s *WsMuxTransport) session(g *wsMuxGen) muxSession {
 	return muxSession{
+		dataPath:      &g.dataPath,
 		ctx:           g.seat.client(),
 		local:         g.localChannel,
 		usage:         g.usageMonitor,

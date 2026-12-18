@@ -90,7 +90,8 @@ type TunnelInfo struct {
 	// State stays "online", because the tunnel is. This is the sentence beside
 	// it that says why nothing works anyway â€” the reading an operator used to
 	// have to go and find in the far machine's journal.
-	ServiceDown string `json:"serviceDown,omitempty"`
+	ServiceDown  string `json:"serviceDown,omitempty"`
+	DataPathDown string `json:"dataPathDown,omitempty"`
 
 	// Unrunnable says this tunnel's config can no longer start, and why, in
 	// the engine's words: a [direct] stream tunnel, or an [l3] tunnel on the
@@ -448,8 +449,13 @@ func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair m
 			}
 		}
 	}
+	if info.State == "online" {
+		info.DataPathDown = th.DataPathDown
+	}
 	if d := th.ServiceDown; d != nil && info.State == "online" {
-		info.ServiceDown = th.Detail
+		if th.DataPathDown == "" {
+			info.ServiceDown = th.Detail
+		}
 	}
 	// When the forwarded service is on the far machine â€” the Iran end of a
 	// direct tunnel dials out while its users arrive here â€” only that

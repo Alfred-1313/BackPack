@@ -53,6 +53,7 @@ import (
 // transport and outlive any one session — a session that ends must leave them
 // where the next one can see them.
 type muxSession struct {
+	dataPath   *metrics.DataPathTracker
 	ctx        context.Context
 	local      chan LocalTCPConn
 	usage      *web.Usage
@@ -132,6 +133,7 @@ func (m muxSession) run(session *smux.Session) {
 		case incomingConn := <-m.local:
 			if nowMillis()-incomingConn.timeCreated > pairingTimeout.Milliseconds() {
 				m.log.Debugf("timeouted local connection: %d ms", nowMillis()-incomingConn.timeCreated)
+				m.dataPath.Fail()
 				incomingConn.conn.Close()
 
 				// Free the slot this connection took on accept. It is otherwise
@@ -174,6 +176,7 @@ func (m muxSession) run(session *smux.Session) {
 					addr = m.seal(addr)
 				}
 				if err := utils.SendBinaryString(stream, addr); err != nil {
+					m.dataPath.Fail()
 					m.log.Tracef("failed to send address over stream: %v", err)
 					// The stream is unusable and nothing else will close it.
 					stream.Close()
@@ -195,6 +198,7 @@ func (m muxSession) run(session *smux.Session) {
 					return false
 				}
 				_ = stream.SetWriteDeadline(time.Time{})
+				m.dataPath.Ready()
 				return true
 			}
 			// Handle data exchange between connections

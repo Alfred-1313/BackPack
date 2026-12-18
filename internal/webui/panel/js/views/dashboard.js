@@ -8,7 +8,7 @@
  */
 
 import { $, delegate, esc } from '../lib/dom.js';
-import { isUp, stateLabel, stateTone, serviceDown, stateDetailVisible } from '../lib/tstate.js';
+import { isUp, stateLabel, stateTone, serviceDown, dataPathDown, stateDetailVisible } from '../lib/tstate.js';
 import { bytes, speed, kindLabel, flag } from '../lib/format.js';
 import * as store from '../store.js';
 import * as api from '../api.js';
@@ -268,7 +268,7 @@ function card(t, idx) {
   const ready = periodReady(t);
   const unit = ready ? per.unit : 'rate';
 
-  return `<div class="c7 st-${serviceDown(t) ? 'offline' : up ? 'online' : esc(t.state || 'unknown')}" data-name="${esc(t.routedID || t.name)}">
+  return `<div class="c7 st-${(serviceDown(t) || dataPathDown(t)) ? 'offline' : up ? 'online' : esc(t.state || 'unknown')}" data-name="${esc(t.routedID || t.name)}">
 <div class="inner">
 ${field(t, idx, series)}
   <div class="hd">
@@ -303,7 +303,7 @@ ${field(t, idx, series)}
 
   <!-- Said in full, on the card, because it is the one failure where every
        other reading on this card is green and correct. -->
-  ${serviceDown(t) ? `<div class="nosvc">${esc(t.serviceDown)}</div>` : ''}
+  ${dataPathDown(t) ? `<div class="nosvc">${esc(t.dataPathDown)}</div>` : serviceDown(t) ? `<div class="nosvc">${esc(t.serviceDown)}</div>` : ''}
   <!-- A config v2.0.0 left unable to start — a [direct] stream tunnel, or a
        udp or quic carrier. Said in the engine's words, so "Stopped" is not
        read as something Start will fix. -->
@@ -463,7 +463,7 @@ function paintReading(el, t) {
 /* Keep readings and chart changes out of the card's structural signature. */
 function cardSig(t) {
   return JSON.stringify([
-    t.state, t.stateDetail, t.quotaHit, t.kcpLossPercent > 2, t.serviceDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.peerIP,
+    t.state, t.stateDetail, t.quotaHit, t.kcpLossPercent > 2, t.serviceDown, t.dataPathDown, t.unrunnable, t.role, t.direction, t.transport, t.carrier, t.peerIP,
     t.country, t.peerCountry, t.peerLocation, t.peerISP, t.botRelay, t.tunnelPort, t.interface, t.ports,
     t.preset, t.core, t.quotaLimit, t.quotaSettable, t.mtproxy, t.node, t.routedID, t.canRoutedSetup, t.canRoutedEdit,
   ]);

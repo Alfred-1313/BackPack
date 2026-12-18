@@ -54,6 +54,8 @@ type Snapshot struct {
 	// the socket table, as before.
 	Connected *bool `json:"connected,omitempty"`
 
+	DataPath *DataPathIssue `json:"data_path_issue,omitempty"`
+
 	// Runtime is what the process is holding: goroutines, descriptors and heap.
 	// A pointer so a snapshot written by an older binary through an upgrade is
 	// distinguishable from one reporting zero of everything.
@@ -162,6 +164,7 @@ func ReportPeer(addr string) {
 // ClearPeer forgets the connected peer, on disconnect or restart, so a stale
 // address is not reported as current.
 func ClearPeer() {
+	currentDataPath.Store(nil)
 	peerRTT.Store(nil)
 	peerAddr.Store(nil)
 	connected.Store(&no)
@@ -355,6 +358,7 @@ func (c *Collector) Snapshot() Snapshot {
 		Uptime:    time.Since(c.started).Round(time.Second).String(),
 		Peer:      currentPeer(),
 		Connected: connected.Load(),
+		DataPath:  snapshotDataPath(),
 	}
 	// The persisted baseline plus what has been carried since this collector
 	// took over from it.

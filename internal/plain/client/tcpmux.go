@@ -205,7 +205,7 @@ func (c *TcpMuxTransport) channelDialer(g *clientGen) {
 }
 
 func (c *TcpMuxTransport) poolMaintainer(g *clientGen) {
-	maintainPool(g, c.config.ConnPoolSize, c.config.AggressivePool, c.logger, func() { c.tunnelDialer(g) })
+	maintainPool(g, c.config.ConnPoolSize, min(c.config.ConnPoolSize*plainPoolGrowth, plainPoolLimit(c.config.ConnPoolSize, true, c.config.MaxReceiveBuffer)), c.config.AggressivePool, c.logger, func() { c.tunnelDialer(g) })
 }
 
 func (c *TcpMuxTransport) channelHandler(g *clientGen) {
@@ -266,6 +266,11 @@ func (c *TcpMuxTransport) channelHandler(g *clientGen) {
 }
 
 func (c *TcpMuxTransport) tunnelDialer(g *clientGen) {
+	ready, ok := g.beginPoolDial(plainPoolLimit(c.config.ConnPoolSize, true, c.config.MaxReceiveBuffer))
+	if !ok {
+		return
+	}
+	defer ready()
 	c.logger.Debugf("initiating new tunnel connection to address %s", c.config.RemoteAddr)
 
 	dial := func(addr string) (net.Conn, error) {
@@ -287,6 +292,7 @@ func (c *TcpMuxTransport) tunnelDialer(g *clientGen) {
 	}
 
 	atomic.AddInt32(&g.poolConnections, int32(len(conns)))
+	ready()
 	for _, more := range conns[1:] {
 		go c.handleSession(g, more)
 	}

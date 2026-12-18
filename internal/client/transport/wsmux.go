@@ -25,8 +25,9 @@ type WsMuxTransport struct {
 	smuxConfig *smux.Config
 	// peer is the control channel's handshake session; destinations the
 	// server sends must open under it. nil against an older server.
-	peer    peerSession
-	wsPaths network.WSDataPaths
+	peer     peerSession
+	wsPaths  network.WSDataPaths
+	dataPath metrics.DataPathTracker
 }
 type WsMuxConfig struct {
 	RemoteAddr string
@@ -154,6 +155,7 @@ func (c *WsMuxTransport) channelDialer() {
 			c.logger.Info("control channel established successfully")
 
 			c.status.set(fmt.Sprintf("Connected (%s)", c.config.Mode))
+			c.dataPath.Publish()
 
 			c.state.Go(c.poolMaintainer)
 			loop := c.control()
@@ -211,6 +213,7 @@ func (c *WsMuxTransport) tunnelDialer() {
 		return
 	}
 	if err != nil {
+		c.dataPath.Fail()
 		c.logger.Errorf("tunnel server dialer: %v", err)
 
 		return
@@ -219,6 +222,7 @@ func (c *WsMuxTransport) tunnelDialer() {
 	defer c.state.Own(tunnelWSConn)()
 
 	// Increment active connections counter
+	c.dataPath.Ready()
 	atomic.AddInt32(&c.poolConnections, 1)
 	ready()
 

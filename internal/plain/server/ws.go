@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/plain/core"
 	"github.com/backpack/backpack/internal/utils/acceptloop"
 	"github.com/backpack/backpack/internal/utils/network"
@@ -34,6 +35,7 @@ type WsTransport struct {
 }
 
 type wsGen struct {
+	dataPath       metrics.DataPathTracker
 	ctx            context.Context
 	cancel         context.CancelFunc
 	tunnelChannel  chan TunnelChannel
@@ -292,6 +294,7 @@ func (s *WsTransport) tunnelListener(g *wsGen) {
 
 				s.logger.Info("control channel established successfully")
 				core.Seated(conn.RemoteAddr().String())
+				g.dataPath.Publish()
 
 				numCPU := runtime.NumCPU()
 				if numCPU > 4 {
@@ -317,6 +320,7 @@ func (s *WsTransport) tunnelListener(g *wsGen) {
 				}
 				select {
 				case g.tunnelChannel <- wsConn:
+					g.dataPath.Ready()
 					go s.keepAlive(g, &wsConn)
 					s.logger.Debugf("websocket connection accepted from %s", conn.RemoteAddr().String())
 				default:
@@ -412,6 +416,7 @@ func (s *WsTransport) queue(g *wsGen, c LocalTCPConn) bool {
 	select {
 	case g.localChannel <- c:
 	default:
+		g.dataPath.Fail()
 		return false
 	}
 	select {
@@ -513,6 +518,9 @@ func (s *WsTransport) pairLocal(g *wsGen, localConn LocalTCPConn) {
 	for {
 		tunnel, ok := waitForCarrier(g.ctx, g.tunnelChannel, deadline)
 		if !ok {
+			if g.ctx.Err() == nil {
+				g.dataPath.Fail()
+			}
 			localConn.drop()
 			return
 		}
@@ -531,6 +539,7 @@ func (s *WsTransport) pairLocal(g *wsGen, localConn LocalTCPConn) {
 			continue
 		}
 		_ = tunnel.conn.SetWriteDeadline(time.Time{})
+		g.dataPath.Ready()
 		if localConn.udp != nil {
 			go UDPConnectionHandler(g.ctx, localConn.udp, core.Counted(core.WSStream(tunnel.conn)), s.logger, g.usageMonitor, localConn.udp.port(), s.config.Sniffer, noCongestion)
 		} else {
