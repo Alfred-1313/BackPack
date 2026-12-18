@@ -265,6 +265,12 @@ func RunContext(ctx context.Context, args []string, input io.Reader, stdout, std
 	return runContext(ctx, args, input, stdout, stderr, nil)
 }
 
+// RunTestContext uses the current bundled manager for the same installed core
+// version. An independently installed different version keeps its own manager.
+func RunTestContext(ctx context.Context, args []string, input io.Reader, stdout, stderr io.Writer) error {
+	return run(ctx, args, input, stdout, stderr, nil, SetupOptions{}, true)
+}
+
 // RunConfiguredSetup passes the optional PSK to the manager without adding it
 // to process arguments. An explicitly requested tunnel port is kept exact.
 func RunConfiguredSetup(ctx context.Context, args []string, key string, options SetupOptions, stdout, stderr io.Writer) error {
@@ -275,14 +281,14 @@ func RunConfiguredSetup(ctx context.Context, args []string, key string, options 
 	if key != "" {
 		env = append(env, "BACKPACK_OMNI_SETUP_KEY="+key)
 	}
-	return run(ctx, args, strings.NewReader(""), stdout, stderr, env, options)
+	return run(ctx, args, strings.NewReader(""), stdout, stderr, env, options, false)
 }
 
 func runContext(ctx context.Context, args []string, input io.Reader, stdout, stderr io.Writer, env []string) error {
-	return run(ctx, args, input, stdout, stderr, env, SetupOptions{})
+	return run(ctx, args, input, stdout, stderr, env, SetupOptions{}, false)
 }
 
-func run(ctx context.Context, args []string, input io.Reader, stdout, stderr io.Writer, env []string, options SetupOptions) error {
+func run(ctx context.Context, args []string, input io.Reader, stdout, stderr io.Writer, env []string, options SetupOptions, test bool) error {
 	if len(args) == 1 && args[0] == "install" {
 		return InstallBundledRelease(ctx)
 	}
@@ -345,6 +351,11 @@ func run(ctx context.Context, args []string, input io.Reader, stdout, stderr io.
 		}
 	}
 	path, err := helperPath()
+	if test && Bundled() {
+		if _, tag := activeRelease(helperRoot); tag == "" || tag == bundledRelease {
+			path, err = bundleManager(helperRoot)
+		}
+	}
 	if err != nil {
 		return err
 	}

@@ -12,6 +12,7 @@ sed -e "s#/etc/backpack/omnitunnel#$scratch/config#g" \
     -e "s#/etc/systemd/system#$scratch/units#g" "$manager" > "$scratch/manager"
 ln -s "$(dirname "$manager")/bin" "$scratch/bin"
 export OMNI_TEST_UNITS="$scratch/units"
+export OMNI_TEST_INSTANCES="$scratch/config/inst"
 cat > "$scratch/commands/systemctl" <<'EOF'
 #!/usr/bin/env bash
 set -eu
@@ -20,6 +21,10 @@ printf '%s\n' "$*" >> calls
 case "$1" in
     restart)
         [[ -f "$2" ]]
+        if [[ "$2" == backpack-omni-bpct*.service ]]; then
+            flock -n "$OMNI_TEST_INSTANCES/.alloc.lock" true
+            if [[ -n "${OMNI_FAIL_TEST_START:-}" ]]; then exit 1; fi
+        fi
         printf '%s\n' "$2" >> restarted
         touch "$2.active";;
     stop) rm -f -- backpack-omni-demo*.active;;
@@ -64,7 +69,12 @@ test_token="${token_data/demo/$test_name}"
 test_token="${test_token/27000/27002}"
 test_token="${test_token//10.201.9./10.201.10.}"
 test_encoded="$(printf '%s' "$test_token" | base64 -w 0)"
+: > "$scratch/units/calls"
 printf '%s\n' "$test_encoded" | bash "$scratch/manager" server-token
+if grep -qxF "enable backpack-omni-$test_name.service" "$scratch/units/calls"; then
+    echo 'Temporary instance was enabled at boot' >&2
+    exit 1
+fi
 test_inst="$scratch/config/inst/$test_name"
 test_lock="$scratch/run/pf.BPOMNI_BPCT0123456789AB.lock"
 other_lock="$scratch/run/pf.BPOMNI_DEMO.lock"
@@ -85,6 +95,19 @@ touch "$test_lock"
 bash "$scratch/manager" remove "$test_name"
 test ! -e "$test_lock"
 test -f "$other_lock"
+
+# Simulate a real kernel start failure, then run ordinary cleanup.
+test_token="bpctfedcba987654|gre|198.18.0.2|198.18.0.1|27003||10.201.11.2|10.201.11.1|none|16|"
+test_encoded="$(printf '%s' "$test_token" | base64 -w 0)"
+printf '#!/bin/sh\necho "RTNETLINK answers: Operation not supported"\n' > "$scratch/commands/journalctl"
+chmod +x "$scratch/commands/journalctl"
+if printf '%s\n' "$test_encoded" | OMNI_FAIL_TEST_START=1 bash "$scratch/manager" server-token > "$scratch/failed" 2>&1; then
+    echo 'Failed GRE service was reported as ready' >&2
+    exit 1
+fi
+grep -qF 'RTNETLINK answers: Operation not supported' "$scratch/failed"
+bash "$scratch/manager" remove bpctfedcba987654
+test ! -e "$scratch/config/inst/bpctfedcba987654"
 
 printf 'KEY=$(touch %q)\n' "$scratch/executed" >> "$instance/instance.conf"
 if bash "$scratch/manager" status demo; then

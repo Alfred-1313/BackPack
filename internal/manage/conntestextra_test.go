@@ -3,6 +3,7 @@ package manage
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net"
 	"os/exec"
@@ -304,5 +305,27 @@ func TestConnectionTestKeepsSimultaneousSetupJobsSeparate(t *testing.T) {
 		if got.err != nil || got.reply.Port != 21000+worker {
 			t.Fatalf("worker %d got %+v", worker, got)
 		}
+	}
+}
+
+func TestConnectionTestOmniSetupError(t *testing.T) {
+	failed := errors.New("exit status 1")
+	notice := "Created symlink '/etc/systemd/system/multi-user.target.wants/backpack-omni-bpct984b09e15bc5.service'..."
+	for _, tc := range []struct {
+		name, stderr, stdout, want string
+		contextErr                 error
+	}{
+		{"kernel", notice + "\nRTNETLINK answers: File exists\n✗ service did not start", "", "RTNETLINK answers: File exists", nil},
+		{"service", notice + "\n\x1b[31m✗\x1b[0m service did not start", "", "service did not start", nil},
+		{"deadline", notice, "", "OmniTunnel service preparation timed out", context.DeadlineExceeded},
+		{"only-notice", notice, "", failed.Error(), nil},
+		{"stdout", notice, "Error: interface not supported", "Error: interface not supported", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ctOmniSetupError(tc.contextErr, failed, tc.stderr, tc.stdout)
+			if got.Error() != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

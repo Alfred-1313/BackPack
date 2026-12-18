@@ -119,18 +119,44 @@ func ctOmniRun(ctx context.Context, input string, args ...string) (string, error
 	ctx, cancel := context.WithTimeout(ctx, 32*time.Second)
 	defer cancel()
 	var out, stderr bytes.Buffer
-	err := omni.RunContext(ctx, args, strings.NewReader(input), &out, &stderr)
+	err := omni.RunTestContext(ctx, args, strings.NewReader(input), &out, &stderr)
 	if err != nil {
-		diagnostic := strings.TrimSpace(stderr.String())
-		if diagnostic == "" {
-			diagnostic = strings.TrimSpace(out.String())
-		}
-		if diagnostic != "" {
-			return "", errors.New(diagnostic)
-		}
-		return "", err
+		return "", ctOmniSetupError(ctx.Err(), err, stderr.String(), out.String())
 	}
 	return out.String(), nil
+}
+
+// systemctl prints successful enable messages to stderr. Prefer actionable
+// failure lines and report the actual deadline if setup was interrupted.
+func ctOmniSetupError(contextErr, runErr error, stderr, stdout string) error {
+	if contextErr != nil {
+		if errors.Is(contextErr, context.DeadlineExceeded) {
+			return errors.New("OmniTunnel service preparation timed out")
+		}
+		return contextErr
+	}
+	var fallback string
+	for _, stream := range []string{stderr, stdout} {
+		for line := range strings.SplitSeq(stream, "\n") {
+			line = strings.TrimSpace(ctANSI.ReplaceAllString(line, ""))
+			if line == "" || strings.HasPrefix(line, "Created symlink ") || strings.HasPrefix(line, "Removed ") {
+				continue
+			}
+			// Kernel ip errors identify the actual reason a GRE/FoU/VXLAN
+			// link failed. A generic systemd hint is less informative.
+			if strings.Contains(line, "RTNETLINK answers:") || strings.HasPrefix(line, "Error:") {
+				return errors.New(line)
+			}
+			fallback = line
+			if strings.HasPrefix(line, "✗ ") {
+				return errors.New(strings.TrimPrefix(line, "✗ "))
+			}
+		}
+		if fallback != "" {
+			return errors.New(fallback)
+		}
+	}
+	return runErr
 }
 
 func ctOmniToken(out string) (string, error) {
