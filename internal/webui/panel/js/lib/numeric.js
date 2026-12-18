@@ -8,7 +8,7 @@
  * against those structs.
  */
 export const NUMERIC = new Set([
-  'greKey', 'maxConnections', 'bandwidthMbps',
+  'greKey', 'maxConnections', 'bandwidthMbps', 'mtu',
   'l2tpTunnelId', 'l2tpPeerTunnelId', 'l2tpSessionId', 'l2tpPeerSessionId',
   'pckConns', 'pckKcpMtu', 'pckKcpSndWnd', 'pckKcpRcvWnd',
   'limits.maxConnections', 'limits.bandwidthMbps',

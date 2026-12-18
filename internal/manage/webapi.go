@@ -744,6 +744,7 @@ type TunnelEdit struct {
 	ServerAddr string    `json:"serverAddr"` // client only
 	TunnelPort string    `json:"tunnelPort"`
 	Ports      string    `json:"ports"` // server only, comma-separated
+	AddPorts   string    `json:"addPorts,omitempty"`
 	Transport  string    `json:"transport"`
 	Preset     string    `json:"preset"`
 	Tune       *FineTune `json:"tune"`
@@ -779,9 +780,17 @@ func EditTunnelSettings(name string, e TunnelEdit) error {
 		return err
 	}
 	defer maintenance.Close()
-	s, err := LoadSpec(name)
+	s, err := editedTunnelSpec(name, e)
 	if err != nil {
 		return err
+	}
+	return applySpec(s)
+}
+
+func editedTunnelSpec(name string, e TunnelEdit) (TunnelSpec, error) {
+	s, err := LoadSpec(name)
+	if err != nil {
+		return TunnelSpec{}, err
 	}
 	// What the form was filled with, so only what the operator changed on it
 	// is applied. See changedFrom.
@@ -806,14 +815,14 @@ func EditTunnelSettings(name string, e TunnelEdit) error {
 	} {
 		c, err := step(&s)
 		if err != nil {
-			return err
+			return TunnelSpec{}, err
 		}
 		changed = changed || c
 	}
 	if !changed {
-		return fmt.Errorf("nothing to change")
+		return TunnelSpec{}, fmt.Errorf("nothing to change")
 	}
-	return applySpec(s)
+	return s, nil
 }
 
 // Each edit step below applies one part of a TunnelEdit to the spec and
@@ -989,6 +998,26 @@ func (e TunnelEdit) editServerAddr(s *TunnelSpec) (bool, error) {
 // mapping the operator never sees.
 func (e TunnelEdit) editPorts(s *TunnelSpec) (bool, error) {
 	raw := strings.TrimSpace(e.Ports)
+	if added := strings.TrimSpace(e.AddPorts); added != "" {
+		if raw != "" || s.Role != "server" {
+			return false, fmt.Errorf("Add port requires a reverse tunnel on its listening server")
+		}
+		newPorts := parsePorts(added)
+		if len(newPorts) == 0 {
+			return false, fmt.Errorf("enter at least one new port")
+		}
+		if err := validatePortSpecs(newPorts); err != nil {
+			return false, err
+		}
+		check := ForwardPortCheck{Ports: strings.Join(s.Ports, ",") + "," + added, TCP: s.PortProtocol() != "udp", UDP: s.PortProtocol() != "tcp", TunnelPort: s.BindAddr, TunnelTransport: s.Transport}
+		previous := check
+		previous.Ports = strings.Join(s.Ports, ",")
+		check.Previous = &previous
+		if conflicts := CheckForwardPorts(check); conflicts.Ports != "" {
+			return false, fmt.Errorf("%s", conflicts.Ports)
+		}
+		raw = check.Ports
+	}
 	if raw == "" {
 		return false, nil
 	}

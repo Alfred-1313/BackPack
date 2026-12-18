@@ -350,6 +350,12 @@ func ConnTestSuiteBest(paths []ConnTestPath) ConnTestBest {
 			continue
 		}
 		bm, curm := ctSpeedMetric(b.Mbps, b.UploadMbps), ctSpeedMetric(best.Mbps, best.UploadMbps)
+		if best.Transport != "" && b.Gaming && best.Gaming {
+			if ctGamingScore(b.RTTms, b.JitterMs, b.LossPct) < ctGamingScore(best.RTTms, best.JitterMs, best.LossPct) {
+				best = b
+			}
+			continue
+		}
 		if best.Transport == "" || bm > curm || (bm == curm && b.RTTms < best.RTTms) {
 			best = b
 		}

@@ -790,7 +790,7 @@ func (s *ConnTestIran) removeExtraLocal(ctx context.Context, c *connTestCase) er
 }
 
 func (s *ConnTestIran) prepareExtra(ctx context.Context, c *connTestCase, report func(ConnTestResult)) bool {
-	row := ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: connTestSoak}
+	row := ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: c.soakTotal(), Gaming: c.gaming}
 	if ctx.Err() != nil {
 		row.Status, row.Detail = ctStopped, "test stopped before tunnel setup"
 		report(row)

@@ -181,7 +181,8 @@ type L3Config struct {
 	FECData int `toml:"fec_data"`
 	// FECParity is how many parity packets accompany each group. Both ends must
 	// agree on this and on fec_data.
-	FECParity int `toml:"fec_parity"`
+	FECParity int  `toml:"fec_parity"`
+	FECAuth   bool `toml:"fec_auth"`
 
 	// Preset is the name of the tuning profile the two keys below came from.
 	// It is a label: the engine reads the values, not this.

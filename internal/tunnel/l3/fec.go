@@ -81,6 +81,7 @@ const fecWindow = 16
 type FECConfig struct {
 	Data   int
 	Parity int
+	Auth   bool
 }
 
 // Enabled reports whether a scheme was asked for. A half-configured pair is not
@@ -92,6 +93,9 @@ func (f FECConfig) Enabled() bool { return f.Data > 0 && f.Parity > 0 }
 // Validate rejects a scheme the encoder cannot build, so a configuration is
 // refused where it is written rather than at the first packet.
 func (f FECConfig) Validate() error {
+	if f.Auth && !f.Enabled() {
+		return fmt.Errorf("l3: fec_auth needs fec_data and fec_parity")
+	}
 	if !f.Enabled() {
 		if f.Data != 0 || f.Parity != 0 {
 			return fmt.Errorf("l3: fec needs both fec_data and fec_parity set (got %d and %d); "+

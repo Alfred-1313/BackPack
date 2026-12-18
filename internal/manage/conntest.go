@@ -408,6 +408,9 @@ func unGzipB64(s string) ([]byte, error) {
 
 // ConnTestResult is one tunnel's verdict.
 type ConnTestResult struct {
+	Gaming     bool    `json:"gaming,omitempty"`
+	JitterMs   int     `json:"jitter_ms,omitempty"`
+	WorstMs    int     `json:"worst_ms,omitempty"`
 	Kind       string  `json:"k"` // "reverse" or "direct"
 	Transport  string  `json:"t"`
 	Status     string  `json:"s"` // ok, unstable, down, skipped
@@ -484,14 +487,15 @@ type connTestCase struct {
 	name                      string
 	udp                       bool // the forwarded traffic is UDP (the udp transport)
 	latencyOnly               bool
+	gaming                    bool
 	testIface                 string
 	entry                     int    // reverse: where on this server the tunnel's users arrive
 	peerIP                    string // direct: the kharej's tunnel address, where its echo listens
 	l3                        l3Spec // direct: this side's spec, finished once the kharej's address is known
 	link                      ShareLink
-	skip        string
-	failure     string
-	peerFailure func() string
+	skip                      string
+	failure                   string
+	peerFailure               func() string
 	httpsProbe                string          // frozen from the authenticated coordinator before measurements start
 	rtts                      []time.Duration // every echo's round trip, for the recommendation
 }
@@ -547,6 +551,7 @@ type ConnTestOptions struct {
 	Direct          bool
 	ExtraTransports bool // include transports started through helper programs
 	LatencyOnly     bool // measure stability and round trip without transferring bulk data
+	Gaming          bool // paced, pipelined small echoes without a speed test
 	// The DaggerConnect PSK stays local until sent through the encrypted test channel.
 	DaggerLicense string
 	DaggerIPv4    string // license endpoint for DC6 when measuring an IPv6 path
@@ -910,6 +915,7 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 	}
 	for _, c := range s.cases {
 		c.latencyOnly = o.LatencyOnly
+		c.gaming = o.Gaming && c.kind != "spoof"
 		if c.skip == "" && c.kind != "spoof" && !c.extra {
 			s.link.Cases = append(s.link.Cases, c.link)
 		}
@@ -1392,7 +1398,7 @@ func (s *ConnTestIran) Run(ctx context.Context, progress func(int, ConnTestResul
 		}
 	}
 	for i, c := range s.cases {
-		results[i] = ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: connTestSoak}
+		results[i] = ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: c.soakTotal(), Gaming: c.gaming}
 		results[i] = ctHTTPSResult(results[i], c)
 		if c.skip != "" {
 			results[i] = c.skippedResult(results[i])
@@ -1836,7 +1842,7 @@ func (s *ConnTestIran) Close() {
 // report is told the tunnel's state whenever it changes: after every echo,
 // and once more with the verdict, which is also returned.
 func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnTestResult)) ConnTestResult {
-	r := ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: connTestSoak}
+	r := ConnTestResult{Kind: c.kind, Transport: c.tr, Status: ctTesting, Total: c.soakTotal(), Gaming: c.gaming}
 	say := func(string) {
 		if report != nil {
 			report(r)
@@ -1896,6 +1902,9 @@ func ctProbe(ctx context.Context, c *connTestCase, l3Echo int, report func(ConnT
 	r.Connect = time.Since(start).Seconds()
 	r.Phase, r.Detail = "", ""
 	say(fmt.Sprintf("up after %.0fs", r.Connect))
+	if c.gaming {
+		return ctGamingProbe(ctx, c, conn, r, report, ctGameSamples, ctGameInterval)
+	}
 
 	// Staying up: an echo a second over the same connection, and a new one
 	// only when that one is lost — which is exactly what a user's connection
@@ -2346,11 +2355,11 @@ type ctCoordinator struct {
 	// kharejFirewall is what the kharej reported its firewall drops.
 	kharejFirewall string
 	joined         chan struct{}
-	fetched     chan struct{}
-	joinOne     sync.Once
-	fetchOn     sync.Once
-	sockets     ctEchoes
-	slots       chan struct{}
+	fetched        chan struct{}
+	joinOne        sync.Once
+	fetchOn        sync.Once
+	sockets        ctEchoes
+	slots          chan struct{}
 	// spoofArrived is the kharej's count of the Iran server's forged probes.
 	spoofArrived chan int
 	spoofOnce    sync.Once

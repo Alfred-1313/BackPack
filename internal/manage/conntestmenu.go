@@ -94,10 +94,13 @@ func connTestIranMenu() {
 		switch tui.ChooseOpt("Measurement", []tui.Option{
 			{Title: "Ping and bandwidth", Desc: "round trip, loss, download and upload"},
 			{Title: "Ping only", Desc: "round trip and loss"},
+			{Title: "Gaming", Desc: "300 small echoes, RTT, jitter and loss"},
 		}) {
 		case 0:
 			measurement = "bandwidth"
 		case 1:
+		case 2:
+			measurement = "gaming"
 		default:
 			return
 		}
@@ -168,6 +171,16 @@ func connTestIranMenu() {
 		}
 	})
 	suite.Close()
+	measurement = "bandwidth"
+	if options.LatencyOnly {
+		measurement = "latency"
+	}
+	if options.Gaming {
+		measurement = "gaming"
+	}
+	if err := SaveConnTestHistory(options.Preset, measurement, paths, ctx.Err() == nil && !ConnTestPathsStopped(paths)); err != nil {
+		tui.Warn("Could not save the test history.")
+	}
 	if ctx.Err() != nil || ConnTestPathsStopped(paths) {
 		for _, test := range suite.tests {
 			if test != nil {

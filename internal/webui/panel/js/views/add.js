@@ -377,6 +377,8 @@ export function addView(ctx, replaceName = '') {
           : opts.setupPerformance?.[currentSetupID()];
       const setupChoices = new Map();
       let greMTUChanged = false;
+      let nativeMTU, nativeMTUCarrier, nativeFECAuth;
+      const nativeTunMTU = () => chosen.direction === 'direct' && ['xdi','spoof','sni'].includes(chosen.carrier);
       let defaultsRequest = 0;
       let pckPresetShown = null;
       let savedCustomTune = null;
@@ -2032,6 +2034,15 @@ export function addView(ctx, replaceName = '') {
 
       function paintSetupTuning() {
         if (!setupGroups) return;
+        if (nativeMTU) {
+          const selected = nativeTunMTU() ? chosen.carrier : '';
+          if (nativeMTUCarrier !== selected) {
+            nativeMTU.value = '';
+            nativeFECAuth.checked = false;
+            nativeMTUCarrier = selected;
+          }
+          nativeMTU.group.hidden = !selected;
+        }
         if (cTunnelSecretRow) {
           const setup = cTunnelSetup();
           cTunnelSecretRow.hidden = !setup || !!setup.ezTunnel;
@@ -2509,17 +2520,18 @@ export function addView(ctx, replaceName = '') {
         opt.prepend(forwardUDPGroup);
         const directPerformance = perf.querySelector('[data-mode="dir"]');
         const directLimits = directPerformance?.querySelector(':scope > .fgrid');
-        if (directLimits) {
-          const autoMTU = tuningSwitch('Auto MTU', 'Measure the path and adjust the tunnel MTU after startup.');
-          const control = autoMTU.row.querySelector('button');
-          control.classList.add('on');
-          control.setAttribute('aria-checked', 'true');
-          const value = el('input', {type: 'checkbox', name: 'autoMtu', hidden: true, checked: true});
-          control.after(value);
-          control.addEventListener('click', () => { value.checked = autoMTU.checked(); });
-          autoMTU.row.dataset.when = '!pck';
-          directLimits.append(autoMTU.row);
-        }
+        nativeMTU = el('input', { id: 'native-tun-mtu', type: 'number', min: 576, max: 9000, step: 1, placeholder: 'Automatic' });
+        nativeFECAuth = el('input', {id:'native-fec-auth',type:'checkbox'});
+        nativeMTU.group = el('div', { class: 'grp3', 'data-native-mtu': '', hidden: true }, [
+          el('div', { class: 'gl3', text: 'Tunnel interface' }),
+          el('div', { class: 'fgrid' }, el('div', { class: 'f3' }, [
+            el('label', { for: nativeMTU.id, text: 'MTU (bytes)' }), nativeMTU,
+            el('div', { class: 'hint', text: 'Leave blank to measure the path automatically. A fixed value applies only to this tunnel interface and is sent to Kharej.' }),
+            el('label', {for:nativeFECAuth.id}, [nativeFECAuth, ' Authenticate FEC frames']),
+            el('div', { class: 'hint', text: 'Enables error correction with signed frames. Both ends need this version; authentication adds 16 bytes per frame.' }),
+          ])),
+        ]);
+        perf.append(nativeMTU.group);
         if (directLimits) opt.append(el('div', { class: 'grp3', 'data-mode': 'dir' }, [
           el('div', { class: 'gl3', text: 'Forwarding limits' }), directLimits,
         ]));
@@ -2727,6 +2739,10 @@ export function addView(ctx, replaceName = '') {
         preferredFamily = direct.setupFamily;
         paintAddressFamily();
         restoreWizardFields(direct);
+        if (nativeTunMTU() && nativeMTU) {
+          if (!direct.autoMtu) nativeMTU.value = direct.mtu || '';
+          nativeFECAuth.checked = !!direct.fecAuth;
+        }
         if (chosen.carrier === 'l2tpv3') {
           vortexLocal.value = direct.localIp || '';
           vortexPeer.value = direct.peerIp || '';
@@ -3204,6 +3220,13 @@ export function addView(ctx, replaceName = '') {
         if (!forwardUDP.row.hidden && !setup && !directSetup()) {
           if (chosen.direction === 'direct') payload.acceptUdp = acceptUDP;
           else (payload.tune ??= {}).acceptUDP = acceptUDP;
+        }
+        if (nativeTunMTU()) {
+          if (!nativeMTU.reportValidity()) throw new Error('MTU must be a whole number from 576 to 9000.');
+          payload.mtu = nativeMTU.value === '' ? 0 : Number(nativeMTU.value);
+          payload.autoMtu = nativeMTU.value === '';
+          payload.fecAuth = nativeFECAuth.checked;
+          if (payload.fecAuth) payload.fec = true;
         }
         const tuning = setupTuningPayload();
         const dagger = officialDagger();

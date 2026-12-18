@@ -275,6 +275,9 @@ func (c *Config) Validate() error {
 	// is about the TUN device and the session, which it has neither of, and a
 	// file written for the previous PCK must not be refused for what it says
 	// about them.
+	if c.FEC.Auth && (c.Carrier == CarrierPck || ExternalInterfaceCarrier(c.Carrier)) {
+		return fmt.Errorf("l3: authenticated FEC requires a native packet tunnel")
+	}
 	if c.Carrier == CarrierPck {
 		return c.validatePck()
 	}
@@ -438,7 +441,7 @@ func ConfigFromTable(table config.L3Config) (Config, error) {
 		PckKCPRcvWnd:     table.PckKCPRcvWnd,
 		PckKCPBlock:      table.PckKCPBlock,
 		PckRemoteTargets: table.PckRemoteTargets,
-		FEC:              FECConfig{Data: table.FECData, Parity: table.FECParity},
+		FEC:              FECConfig{Data: table.FECData, Parity: table.FECParity, Auth: table.FECAuth},
 		Spoof:            table.SpoofConfig,
 		SNIDomain:        table.SNIDomain,
 		Pck: network.PcapCarrier{

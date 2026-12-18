@@ -340,6 +340,7 @@ ${field(t, idx, series)}
   <button data-do="stop"><span>${svg('stop')}</span>Stop</button>
   <button data-do="restart"><span>${svg('restart')}</span>Restart</button>
   <div class="sep2"></div>
+  ${t.direction === 'reverse' && t.role === 'server' && !t.routedID && (!t.core || t.core === 'BackPack') ? `<button data-do="addport"><span>${svg('plus')}</span>Add port…</button>` : ''}
   ${!t.routedID || t.canRoutedSetup ? `<button data-do="share"><span>${svg('link')}</span>${t.transport === 'matrix' ? 'Matrix nodes & ports' : 'Setup link…'}</button>` : ''}
   ${t.mtproxy ? `<button data-do="mtproxy"><span>${svg('link')}</span>MTProxy…</button>` : ''}
   ${t.routedID && t.transport?.startsWith('omni-') ? `<button data-do="omni"><span>${BTN.more}</span>Settings</button>` : ''}
@@ -477,12 +478,34 @@ export function dashboard(ctx) {
       <h2>Tunnels</h2>
       <span class="cnt" id="tCount">0</span>
       <span class="sp"></span>
+      <button class="sb" data-act="pingall">Ping all</button>
       <button class="sb" data-act="restartall">Restart all</button>
       <button class="sb primary" data-act="add">Add tunnel</button>
     </div>
+    <section class="tl-card ct-hist" id="pingAllCard" hidden aria-label="Ping all">
+      <div class="ct-rt"><b>Ping all</b><button class="sb" data-act="closepingall">Close</button></div>
+      <div class="ct-hbody" id="pingAllBody" aria-live="polite"></div>
+    </section>
     <div class="grid3" id="tGrid"></div>`;
 
   const grid = $('#tGrid', view);
+  const pingCard = $('#pingAllCard', view), pingBody = $('#pingAllBody', view);
+  let pingTimer = null, pingGeneration = 0;
+  const pingResult = async generation => {
+    try {
+      const result = await api.pingAll();
+      if (generation !== pingGeneration) return;
+      if (result.busy) {
+        pingBody.textContent = 'Reading tunnel latency…';
+        pingTimer = setTimeout(() => pingResult(generation), 1000);
+        return;
+      }
+      const rows = result.rows || [];
+      pingBody.innerHTML = rows.length ? '<table class="ct-htab"><thead><tr><th>Tunnel</th><th>Peer</th><th>Latency</th><th>Status</th></tr></thead><tbody>' +
+        rows.map(r => '<tr><td><b>' + esc(r.name) + '</b><small>' + esc(r.core || r.transport) + '</small></td><td>' + esc(r.peer || '—') + '</td><td>' +
+          (r.rtt >= 0 ? esc(String(r.rtt)) + ' ms' + (r.source ? '<small>' + esc(r.source) + '</small>' : '') : 'No reading') + '</td><td>' + esc(stateLabel(r)) + '</td></tr>').join('') + '</tbody></table>' : 'No tunnels configured.';
+    } catch (e) { if (generation === pingGeneration) oops(e); }
+  };
   const held = new Map();
   // A poll can reorder the cards. SVG fill references must stay unique.
   let nextChartId = 0;
@@ -614,6 +637,24 @@ export function dashboard(ctx) {
   const offAct = delegate(view, 'click', '[data-act]', async (ev, btn) => {
     const name = btn.closest('.c7')?.dataset.name;
     switch (btn.dataset.act) {
+      case 'pingall': {
+        const generation = ++pingGeneration;
+        clearTimeout(pingTimer);
+        pingCard.hidden = false;
+        pingBody.textContent = 'Reading tunnel latency…';
+        btn.disabled = true;
+        try { await api.pingAllStart(); } catch (e) {
+          if (e.status !== 409) { pingBody.textContent = "Could not read tunnel latency."; oops(e); return; }
+        }
+        finally { btn.disabled = false; }
+        if (generation === pingGeneration) pingResult(generation);
+        break;
+      }
+      case 'closepingall':
+        ++pingGeneration;
+        clearTimeout(pingTimer);
+        pingCard.hidden = true;
+        break;
       case 'more': {
         ev.stopPropagation();
         const sheet = btn.closest('.c7').querySelector('.card-more');
@@ -681,6 +722,18 @@ export function dashboard(ctx) {
       return;
     }
 
+    if (action === 'addport') {
+      const addPorts = await confirmBox({ title: 'Add forwarded ports',
+        body: 'Enter 8443 or 8443=127.0.0.1:80. Saving restarts the tunnel.',
+        field: { label: 'New ports', placeholder: '8443, 8080=80' }, go: 'Add and restart' });
+      if (!addPorts) return;
+      try {
+        const result = await api.tunnelEdit({name,addPorts});
+        toast(result.status === 'partial' ? result.peerError : 'Forwarded ports added.', result.status === 'partial');
+        store.refresh();
+      } catch (e) { oops(e); }
+      return;
+    }
     const extra = {};
     if (action === 'delete') {
       const t = store.tunnel(name);
@@ -761,6 +814,8 @@ export function dashboard(ctx) {
   document.addEventListener('click', closeSheets);
 
   ctx.setTeardown(() => {
+    ++pingGeneration;
+    clearTimeout(pingTimer);
     unsub();
     offView();
     offPerOpen();

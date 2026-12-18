@@ -45,7 +45,7 @@ func TestTheDirectEditFormPostsWhatTheServerReads(t *testing.T) {
 		switch k {
 		case "ports", "preset", "carrier", "pckKcpMode", "pckKcpBlock":
 			v = `"x"`
-		case "acceptUdp", "autoMtu", "fec", "stealth":
+		case "acceptUdp", "autoMtu", "fec", "fecAuth", "stealth":
 			v = `true`
 		}
 		parts = append(parts, `"`+k+`":`+v)
@@ -56,7 +56,7 @@ func TestTheDirectEditFormPostsWhatTheServerReads(t *testing.T) {
 	if err := decodeJSON(httptest.NewRecorder(), r, &req); err != nil {
 		t.Fatalf("the server refuses what the direct form sends: %v\n%s", err, body)
 	}
-	if req.Direct.MTU == nil || req.Direct.Ports == nil || req.Direct.FEC == nil || req.Direct.Carrier == nil {
+	if req.Direct.MTU == nil || req.Direct.Ports == nil || req.Direct.FEC == nil || req.Direct.FECAuth == nil || req.Direct.Carrier == nil {
 		t.Errorf("the direct fields did not arrive: %+v", req.Direct)
 	}
 	if req.Direct.PckConns == nil || req.Direct.PckKCPMode == nil || req.Direct.PckKCPMTU == nil ||

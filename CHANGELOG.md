@@ -2,6 +2,15 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.76
+
+- Add a Gaming Connection Test with pipelined small echoes, jitter, worst RTT and a loss-aware recommendation.
+- Save bounded comparison history for completed and partial Connection Tests. Keep Gaming and Ping only separate from full bandwidth tests.
+- Add Ping all using tunnel readings, including managed external cores.
+- Preview changes before saving native tunnel settings. Add forwarded ports from the reverse tunnel card without replacing its list.
+- Expose independent native packet-tunnel interface MTU and optional authenticated FEC, shared by the setup link.
+- Incorporate upstream fixes for partial encrypted records, HTTP CONNECT early data, and certificate/key reloads.
+
 ## v2.0.75
 
 - Start temporary OmniTunnel connection tests without enabling services at boot. Avoid status pings before the other end joins and release the allocation lock before service startup.
