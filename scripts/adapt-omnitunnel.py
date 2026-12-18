@@ -579,9 +579,55 @@ esac
     return text
 
 
+def temporary_test_start(text):
+    text = replace_once(text, r'''    systemctl enable "$unit" && systemctl restart "$unit" ||
+        die "service $unit did not start; see journalctl -u $unit"
+    sleep 2
+    inst_running "$1" || die "service $unit is inactive; see journalctl -u $unit"
+    restart_pf_relays "$1" || die "some forwards did not start for '$1'"
+    inst_status "$1" || true''', r'''    if [[ "$1" =~ ^bpct[a-f0-9]{12}$ ]]; then
+        # A connection test is disposable. The peer has not necessarily joined
+        # yet, so do not enable at boot or run the interactive status ping.
+        if ! systemctl restart "$unit"; then
+            if type_is_kernel "$TYPE"; then
+                journalctl -b -u "$unit" _COMM=ip -n 4 -o cat --no-pager >&2 || true
+            fi
+            die "service $unit did not start; see journalctl -u $unit"
+        fi
+        if ! type_is_kernel "$TYPE"; then sleep 2; fi
+        inst_running "$1" || die "service $unit is inactive; see journalctl -u $unit"
+        return 0
+    fi
+    systemctl enable "$unit" && systemctl restart "$unit" ||
+        die "service $unit did not start; see journalctl -u $unit"
+    sleep 2
+    inst_running "$1" || die "service $unit is inactive; see journalctl -u $unit"
+    restart_pf_relays "$1" || die "some forwards did not start for '$1'"
+    inst_status "$1" || true''')
+    return replace_once(text, r'''    if [[ "$existed" == 1 ]] && inst_running "$name"; then
+        ok "foreign tunnel '$name' is already running"
+        return
+    fi
+    inst_enable "$name"''', r'''    if [[ "$existed" == 1 ]] && inst_running "$name"; then
+        ok "foreign tunnel '$name' is already running"
+        return
+    fi
+    if [[ "$name" =~ ^bpct[a-f0-9]{12}$ ]]; then
+        # Only config allocation needs the shared lock. Test workers already
+        # own distinct names; service startup must not hold up the whole batch.
+        flock -u "$lock"
+        exec {lock}>&-
+    fi
+    inst_enable "$name"''')
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--patch-test-start":
+        path = Path(sys.argv[2])
+        path.write_text(temporary_test_start(path.read_text()))
+        sys.exit(0)
     root, output = map(Path, sys.argv[1:])
     use_private_key_environment(root)
     body = manager(root / "omnitunnel.sh")
     body = commands(temporary_test_instances(reverse_mux(hysteria_tls(lifecycle(kernel_links(body))))))
-    output.write_text(body)
+    output.write_text(temporary_test_start(body))

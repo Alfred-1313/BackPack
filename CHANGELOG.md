@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.75
+
+- Start temporary OmniTunnel connection tests without enabling services at boot. Avoid status pings before the other end joins and release the allocation lock before service startup.
+- Show real GRE and other OmniTunnel setup errors, including kernel failures and timeouts, instead of systemd symlink notices.
+
 ## v2.0.74
 
 - Bound concurrent connection-pool dials on native plain TCP and WebSocket transports. Refill missing connections without letting an unreachable peer exhaust shared server resources.

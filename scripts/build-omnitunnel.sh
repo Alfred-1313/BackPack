@@ -23,6 +23,11 @@ if [[ "$arch" == amd64 ]]; then
     digest=76113783770383e086568a958066f20295e395dd71fcfcbf3af1c49ef243b9cf
     curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 "$url" -o "$tmp"
     printf '%s  %s\n' "$digest" "$tmp" | sha256sum -c --status
+    tar -xzf "$tmp" -C "$payload"
+    python3 "$root/scripts/adapt-omnitunnel.py" --patch-test-start "$payload/manager"
+    bash -n "$payload/manager"
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$tmp" \
+        -C "$payload" manager LICENSE bin/omnitun bin/omnistripe bin/omniackless bin/hysteria bin/chisel
     chmod 0644 "$tmp"
     mv -f -- "$tmp" "$dest"
     exit 0
