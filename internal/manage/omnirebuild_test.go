@@ -58,12 +58,26 @@ func TestOmniTransportReplacementPreservesSettingsAndRollsBack(t *testing.T) {
 		for _, fail := range []bool{false, true} {
 			t.Run(map[bool]string{false: "native", true: "omni"}[external]+map[bool]string{false: "-success", true: "-failure"}[fail], func(t *testing.T) {
 				name := "qa-rebuild"
+				sibling := "qa-unrelated"
+				siblingBody := omniRebuildFixture(t, sibling, "client")
 				original := omniRebuildFixture(t, name, "client")
 				oldRun, oldState := omniGRECommand, omniGREState
-				t.Cleanup(func() { omniGRECommand, omniGREState = oldRun, oldState })
+				oldRemove := removeRebuildDestination
+				t.Cleanup(func() { omniGRECommand, omniGREState = oldRun, oldState; removeRebuildDestination = oldRemove })
+				// The setup fixture represents the manager's files but does not install
+				// real interfaces. Model only the manager's scoped removal.
+				removeRebuildDestination = func(_ context.Context, driver, target string) error {
+					if target != name || driver != "omni" {
+						t.Fatalf("unrelated removal: %s %s", driver, target)
+					}
+					return os.RemoveAll(omniGREDirectory(target))
+				}
 				var actions []string
 				omniGREState = func(string) (bool, bool) { return true, true }
 				omniGRECommand = func(_ context.Context, _ string, args ...string) (string, error) {
+					if len(args) < 2 || args[1] != name {
+						t.Fatalf("unrelated service action: %v", args)
+					}
 					actions = append(actions, args[0])
 					return "", nil
 				}
@@ -79,6 +93,10 @@ func TestOmniTransportReplacementPreservesSettingsAndRollsBack(t *testing.T) {
 					t.Fatal("stale editor accepted")
 				}
 				err = plan.replace(external, func() error {
+					if update, err := lockUpdate(); err == nil {
+						update.Close()
+						t.Fatal("updater entered during replacement")
+					}
 					if _, err := os.Stat(omniGREDirectory(name)); !errors.Is(err, os.ErrNotExist) {
 						t.Fatal("old instance not staged")
 					}
@@ -114,6 +132,12 @@ func TestOmniTransportReplacementPreservesSettingsAndRollsBack(t *testing.T) {
 					}
 				} else if err != nil {
 					t.Fatal(err)
+				}
+				if body, err := os.ReadFile(filepath.Join(omniGREDirectory(sibling), "instance.conf")); err != nil || string(body) != siblingBody {
+					t.Fatal("unrelated tunnel config changed", err)
+				}
+				if _, err := os.Stat(filepath.Join(app.ServiceDir, omni.ServiceName(sibling))); err != nil {
+					t.Fatal("unrelated service disappeared", err)
 				}
 				backups, _ := filepath.Glob(filepath.Join(app.ConfigDir, ".rebuild-omni-*"))
 				if len(backups) != 0 {

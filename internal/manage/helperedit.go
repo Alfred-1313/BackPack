@@ -542,6 +542,11 @@ func validateHelperEdit(name string, c config.Config) error {
 }
 
 func writeHelperEdit(name, raw, body string) error {
+	maintenance, err := lockTunnelChange()
+	if err != nil {
+		return err
+	}
+	defer maintenance.Close()
 	if raw == body {
 		return nil
 	}

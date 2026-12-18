@@ -171,10 +171,12 @@ func replaceOmniTunnel(name, revision string, external bool, create func() error
 	return nil
 }
 
+var removeRebuildDestination = deleteRoutedTunnel
+
 func cleanupRebuildDestination(ctx context.Context, name string) error {
 	for _, driver := range []string{"omni", "gost"} {
 		if _, err := os.Lstat(filepath.Join(routedRemovalDir(driver), name)); err == nil {
-			if err := deleteRoutedTunnel(ctx, driver, name); err != nil {
+			if err := removeRebuildDestination(ctx, driver, name); err != nil {
 				return err
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {

@@ -774,6 +774,11 @@ type TunnelEdit struct {
 // A failure here reverts to the config the tunnel had before, as every other
 // edit does.
 func EditTunnelSettings(name string, e TunnelEdit) error {
+	maintenance, err := lockTunnelChange()
+	if err != nil {
+		return err
+	}
+	defer maintenance.Close()
 	s, err := LoadSpec(name)
 	if err != nil {
 		return err

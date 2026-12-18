@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/plain/core"
+	"github.com/backpack/backpack/internal/utils/network"
 	"github.com/backpack/backpack/internal/web"
 
 	"github.com/sirupsen/logrus"
@@ -349,6 +350,7 @@ type clientGen struct {
 	cancel          context.CancelFunc
 	controlChannel  netControl
 	wsControl       wsControl
+	wsPaths         network.WSDataPaths
 	usageMonitor    *web.Usage
 	poolConnections int32
 	loadConnections int32

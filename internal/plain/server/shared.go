@@ -5,6 +5,7 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/backpack/backpack/internal/plain/core"
 	"github.com/backpack/backpack/internal/web"
@@ -41,6 +42,31 @@ type LocalTCPConn struct {
 	udp         *LocalAcceptUDPConn
 	remoteAddr  string
 	timeCreated int64
+}
+
+const localQueueTimeout = 3 * time.Second
+
+func (c LocalTCPConn) expiresAt() time.Time {
+	return time.UnixMilli(c.timeCreated).Add(localQueueTimeout)
+}
+
+// A peer can stop opening data channels while its control channel is up.
+// Bound the wait by the original arrival time even when no carrier arrives.
+func waitForCarrier[T any](ctx context.Context, carriers <-chan T, deadline time.Time) (T, bool) {
+	var zero T
+	if ctx.Err() != nil || !time.Now().Before(deadline) {
+		return zero, false
+	}
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return zero, false
+	case <-timer.C:
+		return zero, false
+	case c := <-carriers:
+		return c, true
+	}
 }
 
 // target is the address the kharej is sent for c, marked for a UDP flow.

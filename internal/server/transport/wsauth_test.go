@@ -83,6 +83,16 @@ func TestIsTunnelRequestStillGatesOnUpgradeAndPath(t *testing.T) {
 		t.Error("an upgrade on the wrong path was treated as a tunnel request")
 	}
 
+	alternate := req(wsToken, false)
+	alternate.URL.Path = "/data/12345"
+	if !isTunnelRequest(alternate, wsToken, true) {
+		t.Error("alternate data route refused")
+	}
+	alternate.Header.Set("Authorization", "Bearer wrong-token")
+	if isTunnelRequest(alternate, wsToken, true) {
+		t.Error("alternate route bypassed authentication")
+	}
+
 	// The genuine article.
 	if !isTunnelRequest(req(wsToken, false), wsToken, true) {
 		t.Error("a genuine tunnel request was rejected")

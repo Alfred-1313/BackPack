@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -228,6 +227,7 @@ func (s *WsMuxTransport) tunnelListener(g *wsMuxGen) {
 
 	addr := s.config.BindAddr
 	upgrader := websocket.Upgrader{
+		Subprotocols:     []string{network.WSDataPathProtocol},
 		ReadBufferSize:   wsReadBufferSize,
 		WriteBufferSize:  wsWriteBufferSize,
 		WriteBufferPool:  wsWriteBuffers,
@@ -285,7 +285,7 @@ func (s *WsMuxTransport) tunnelListener(g *wsMuxGen) {
 				s.seatClient(g, conn, adm.session)
 				g.serving.Do(func() { s.serveGeneration(s.forwarder(g), func() { s.handleLoop(g) }) })
 
-			} else if strings.HasPrefix(r.URL.Path, "/tunnel") {
+			} else if network.IsWSDataPath(r.URL.Path) {
 				session, err := smux.Client(conn.NetConn(), s.smuxConfig)
 				if err != nil {
 					s.logger.Errorf("failed to create MUX session for connection %s: %v", conn.RemoteAddr().String(), err)

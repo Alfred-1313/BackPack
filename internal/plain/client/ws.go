@@ -147,6 +147,7 @@ func (c *WsTransport) channelDialer(g *clientGen) {
 				continue
 			}
 			g.wsControl.Set(control)
+			g.wsPaths.Configure(tunnelWSConn)
 			c.logger.Info("control channel established successfully")
 
 			c.status.Set(fmt.Sprintf("Connected (%s)", c.config.Mode))
@@ -239,7 +240,9 @@ func wsChannelHandler(g *clientGen, logger *logrus.Logger, restart func(), dial 
 func (c *WsTransport) tunnelDialer(g *clientGen) {
 	c.logger.Debugf("initiating new websocket tunnel connection to address %s", c.config.RemoteAddr)
 
-	rawWS, err := core.WebSocketDialer(g.ctx, c.config.Route, c.config.Route.Data(c.config.RemoteAddr), c.config.EdgeIP, "/tunnel", c.config.DialTimeOut, c.config.KeepAlive, c.config.Nodelay, c.config.Layer.Bearer(c.config.Token), c.config.Mode, 3, 1024*1024, 1024*1024)
+	rawWS, err := g.wsPaths.Dial(g.ctx, func(path string, retries int) (*websocket.Conn, error) {
+		return core.WebSocketDialer(g.ctx, c.config.Route, c.config.Route.Data(c.config.RemoteAddr), c.config.EdgeIP, path, c.config.DialTimeOut, c.config.KeepAlive, c.config.Nodelay, c.config.Layer.Bearer(c.config.Token), c.config.Mode, retries, 1024*1024, 1024*1024)
+	})
 	if err != nil {
 		c.logger.Errorf("tunnel server dialer: %v", err)
 		return

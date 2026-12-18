@@ -170,7 +170,7 @@ func (a wsPeerAuth) admit(r *http.Request) (adm wsAdmission, ok bool) {
 			return adm, false
 		}
 		return wsAdmission{session: sess, header: map[string][]string{network.PeerAuthHeader: {reply.Encode()}}}, true
-	case strings.HasPrefix(r.URL.Path, "/tunnel") && strings.HasPrefix(bearer, wsBearerPool):
+	case network.IsWSDataPath(r.URL.Path) && strings.HasPrefix(bearer, wsBearerPool):
 		sess := a.peer.Get()
 		if sess == nil {
 			return adm, false

@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -252,6 +251,7 @@ func (s *WsMuxTransport) channelHandler(g *wsMuxGen) {
 func (s *WsMuxTransport) tunnelListener(g *wsMuxGen) {
 	addr := s.config.BindAddr
 	upgrader := websocket.Upgrader{
+		Subprotocols: []string{network.WSDataPathProtocol},
 		// Speed edit: 64 KiB pooled write buffers (see core.WSWriteBuffers).
 		ReadBufferSize:   16 * 1024,
 		WriteBufferSize:  64 * 1024,
@@ -281,6 +281,10 @@ func (s *WsMuxTransport) tunnelListener(g *wsMuxGen) {
 				return
 			}
 
+			if r.URL.Path != "/channel" && !network.IsWSDataPath(r.URL.Path) {
+				http.NotFound(w, r)
+				return
+			}
 			raw, err := upgrader.Upgrade(w, r, nil)
 			if err != nil {
 				s.logger.Errorf("failed to upgrade connection from %s: %v", r.RemoteAddr, err)
@@ -322,7 +326,7 @@ func (s *WsMuxTransport) tunnelListener(g *wsMuxGen) {
 
 				s.status.Set(fmt.Sprintf("Connected (%s)", s.config.Mode))
 
-			} else if strings.HasPrefix(r.URL.Path, "/tunnel") {
+			} else if network.IsWSDataPath(r.URL.Path) {
 				// Backpack: the tunnel's encryption on the raw stream smux runs on.
 				stream, err := s.config.Layer.Server(raw.NetConn())
 				if err != nil {
