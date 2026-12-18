@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/plain/core"
 	"github.com/backpack/backpack/internal/utils/acceptloop"
 	"github.com/backpack/backpack/internal/utils/network"
@@ -36,6 +37,7 @@ type WsMuxTransport struct {
 }
 
 type wsMuxGen struct {
+	dataPath       metrics.DataPathTracker
 	ctx            context.Context
 	cancel         context.CancelFunc
 	tunnelChannel  chan *smux.Session
@@ -309,6 +311,7 @@ func (s *WsMuxTransport) tunnelListener(g *wsMuxGen) {
 
 				s.logger.Info("control channel established successfully")
 				core.Seated(conn.RemoteAddr().String())
+				g.dataPath.Publish()
 
 				numCPU := runtime.NumCPU()
 				if numCPU > 4 {
@@ -342,6 +345,7 @@ func (s *WsMuxTransport) tunnelListener(g *wsMuxGen) {
 				}
 				select {
 				case g.tunnelChannel <- session: // ok
+					g.dataPath.Ready()
 				default:
 					s.logger.Warnf("tunnel listener channel is full, discarding TCP connection from %s", conn.LocalAddr().String())
 					conn.Close()
@@ -435,6 +439,7 @@ func (s *WsMuxTransport) queue(g *wsMuxGen, c LocalTCPConn) bool {
 	select {
 	case g.localChannel <- c:
 	default:
+		g.dataPath.Fail()
 		return false
 	}
 	// +1 for stream counter
@@ -557,6 +562,7 @@ func (s *WsMuxTransport) handleSession(g *wsMuxGen, session *smux.Session) {
 			if time.Now().UnixMilli()-incomingConn.timeCreated > 3000 { // 3000ms
 				s.logger.Debugf("timeouted local connection: %d ms", time.Now().UnixMilli()-incomingConn.timeCreated)
 				incomingConn.drop()
+				g.dataPath.Fail()
 
 				atomic.AddInt32(&g.streamCounter, -1)
 				<-counter
@@ -575,6 +581,7 @@ func (s *WsMuxTransport) handleSession(g *wsMuxGen, session *smux.Session) {
 				continue
 			}
 
+			g.dataPath.Ready()
 			go func() {
 				incomingConn.relay(g.ctx, s.config.ProxyProtocol, stream, s.logger, g.usageMonitor, s.config.Sniffer)
 				atomic.AddInt32(&g.streamCounter, -1)
@@ -586,6 +593,7 @@ func (s *WsMuxTransport) handleSession(g *wsMuxGen, session *smux.Session) {
 
 func (s *WsMuxTransport) handleSessionError(g *wsMuxGen, incomingConn *LocalTCPConn, err error) {
 	s.logger.Tracef("failed to handle session: %v", err)
+	g.dataPath.Fail()
 
 	atomic.AddInt32(&g.sessionCounter, -1)
 

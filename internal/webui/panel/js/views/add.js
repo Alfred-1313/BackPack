@@ -12,7 +12,7 @@ import { normalizeForwardPorts } from '../lib/forward-ports.js';
  */
 
 import { $$, el, esc, dialogSubtitle, copyText, flashCopied } from '../lib/dom.js';
-import { peerConnected } from '../lib/tstate.js';
+import { peerConnected, dataPathDown } from '../lib/tstate.js';
 import { NUMERIC } from '../lib/numeric.js';
 import { tunnelFieldCheck } from '../lib/tunnel-fields.js';
 import * as api from '../api.js';
@@ -1382,10 +1382,10 @@ export function addView(ctx, replaceName = '') {
                 if (sub) sub.textContent = 'Check the error in the Kharej terminal.';
                 return;
               }
-              const connected = peerConnected(tunnel);
+              const connected = peerConnected(tunnel) && !dataPathDown(tunnel);
               if (title) title.textContent = connected ? 'Tunnel connected' : 'Tunnel created on Iran';
               if (sub) sub.textContent = connected ? 'Both ends are connected.'
-                : 'The local configuration is ready. Checking the connection to Kharej.';
+                : tunnel.dataPathDown || 'The local configuration is ready. Checking the connection to Kharej.';
               if (label) label.textContent = 'Local configuration created';
               if (!hasTunnel && waterWallSelected()) {
                 hasTunnel = true;

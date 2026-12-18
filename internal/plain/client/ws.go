@@ -152,6 +152,7 @@ func (c *WsTransport) channelDialer(g *clientGen) {
 
 			c.status.Set(fmt.Sprintf("Connected (%s)", c.config.Mode))
 			core.Seated(tunnelWSConn.RemoteAddr().String())
+			g.dataPath.Publish()
 
 			go c.poolMaintainer(g)
 			go c.channelHandler(g)
@@ -162,7 +163,7 @@ func (c *WsTransport) channelDialer(g *clientGen) {
 }
 
 func (c *WsTransport) poolMaintainer(g *clientGen) {
-	maintainPool(g, c.config.ConnPoolSize, c.config.AggressivePool, c.logger, func() { c.tunnelDialer(g) })
+	maintainPool(g, c.config.ConnPoolSize, c.config.ConnPoolSize*plainPoolGrowth, c.config.AggressivePool, c.logger, func() { c.tunnelDialer(g) })
 }
 
 func (c *WsTransport) channelHandler(g *clientGen) {
@@ -238,23 +239,36 @@ func wsChannelHandler(g *clientGen, logger *logrus.Logger, restart func(), dial 
 }
 
 func (c *WsTransport) tunnelDialer(g *clientGen) {
+	ready, ok := g.beginPoolDial(plainPoolLimit(c.config.ConnPoolSize, false, 0))
+	if !ok {
+		return
+	}
+	defer ready()
 	c.logger.Debugf("initiating new websocket tunnel connection to address %s", c.config.RemoteAddr)
 
 	rawWS, err := g.wsPaths.Dial(g.ctx, func(path string, retries int) (*websocket.Conn, error) {
 		return core.WebSocketDialer(g.ctx, c.config.Route, c.config.Route.Data(c.config.RemoteAddr), c.config.EdgeIP, path, c.config.DialTimeOut, c.config.KeepAlive, c.config.Nodelay, c.config.Layer.Bearer(c.config.Token), c.config.Mode, retries, 1024*1024, 1024*1024)
 	})
 	if err != nil {
+		if g.ctx.Err() == nil {
+			g.dataPath.Fail()
+		}
 		c.logger.Errorf("tunnel server dialer: %v", err)
 		return
 	}
 	// Backpack: the tunnel's encryption on the websocket's messages.
 	tunnelConn, err := c.config.Layer.WSClient(rawWS)
 	if err != nil {
+		if g.ctx.Err() == nil {
+			g.dataPath.Fail()
+		}
 		c.logger.Errorf("tunnel server dialer: %s handshake: %v", c.config.Layer.Mode(), err)
 		return
 	}
 
+	g.dataPath.Ready()
 	atomic.AddInt32(&g.poolConnections, 1)
+	ready()
 
 	// Backpack: an idle pool connection closes with its generation (see
 	// TcpTransport.tunnelDialer).

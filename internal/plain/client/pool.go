@@ -2,6 +2,7 @@ package client
 
 import (
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -13,7 +14,32 @@ import (
 // how many connections the server asked for with how many sat idle, grow by
 // one when it asked for more, and shrink by one (by skipping the next
 // request's dial) when it asked for far fewer.
-func maintainPool(g *clientGen, poolSize int, aggressive bool, logger *logrus.Logger, dial func()) {
+// Do not let a burst or unreachable peer create unbounded handshake workers.
+const plainPoolGrowth = 4
+
+func plainPoolLimit(size int, mux bool, receiveBuffer int) int {
+	limit := max(size*plainPoolGrowth, 1)
+	if mux && receiveBuffer > 0 {
+		return min(limit, max(size, (128*1024*1024)/receiveBuffer))
+	}
+	if mux {
+		return limit
+	}
+	return max(limit, 64)
+}
+
+func (g *clientGen) beginPoolDial(limit int) (func(), bool) {
+	g.dialMu.Lock()
+	defer g.dialMu.Unlock()
+	if g.ctx.Err() != nil || int(atomic.LoadInt32(&g.poolConnections)+atomic.LoadInt32(&g.dialingConnections)) >= max(limit, 1) {
+		return nil, false
+	}
+	atomic.AddInt32(&g.dialingConnections, 1)
+	var once sync.Once
+	return func() { once.Do(func() { atomic.AddInt32(&g.dialingConnections, -1) }) }, true
+}
+
+func maintainPool(g *clientGen, poolSize int, ceiling int, aggressive bool, logger *logrus.Logger, dial func()) {
 	for i := 0; i < poolSize; i++ { //initial pool filling
 		go dial()
 	}
@@ -47,15 +73,18 @@ func maintainPool(g *clientGen, poolSize int, aggressive bool, logger *logrus.Lo
 
 		case <-tickerPool.C:
 			atomic.AddInt32(&poolConnectionsSum, atomic.LoadInt32(&g.poolConnections))
+			missing := newPoolSize - int(atomic.LoadInt32(&g.poolConnections)+atomic.LoadInt32(&g.dialingConnections))
+			for i := 0; i < missing && g.ctx.Err() == nil; i++ {
+				go dial()
+			}
 
 		case <-tickerLoad.C:
-			loadConnections := (int(atomic.LoadInt32(&g.loadConnections)) + 9) / 10 // +9 for ceil-like logic
-			atomic.StoreInt32(&g.loadConnections, 0)                                // Reset
+			loadConnections := (int(atomic.SwapInt32(&g.loadConnections, 0)) + 9) / 10
 
 			poolConnectionsAvg := (int(atomic.LoadInt32(&poolConnectionsSum)) + 9) / 10 // +9 for ceil-like logic
 			atomic.StoreInt32(&poolConnectionsSum, 0)                                   // Reset
 
-			if (loadConnections + a) > poolConnectionsAvg*b {
+			if (loadConnections+a) > poolConnectionsAvg*b && newPoolSize < ceiling {
 				logger.Debugf("increasing pool size: %d -> %d, avg pool conn: %d, avg load conn: %d", newPoolSize, newPoolSize+1, poolConnectionsAvg, loadConnections)
 				newPoolSize++
 
@@ -64,7 +93,10 @@ func maintainPool(g *clientGen, poolSize int, aggressive bool, logger *logrus.Lo
 				logger.Debugf("decreasing pool size: %d -> %d, avg pool conn: %d, avg load conn: %d", newPoolSize, newPoolSize-1, poolConnectionsAvg, loadConnections)
 				newPoolSize--
 
-				g.controlFlow <- struct{}{}
+				select {
+				case g.controlFlow <- struct{}{}:
+				default:
+				}
 			}
 		}
 	}

@@ -25,6 +25,7 @@ import (
 // builds a fresh set for the next run, so carrying them here keeps a goroutine
 // that outlives its run from reaching into the run that replaced it.
 type wsGen struct {
+	dataPath       metrics.DataPathTracker
 	ctx            context.Context
 	tunnelChannel  chan TunnelChannel
 	localChannel   chan LocalTCPConn
@@ -185,6 +186,7 @@ func (s *WsTransport) seatClient(g *wsGen, conn *websocket.Conn, session *networ
 			// See metrics.Snapshot.Connected: the watchdog asks the engine, not
 			// the socket table.
 			s.seated(conn.RemoteAddr().String())
+			g.dataPath.Publish()
 			s.status.set(fmt.Sprintf("Connected (%s)", s.config.Mode))
 			s.logger.Info("control channel established successfully")
 		},
@@ -292,6 +294,7 @@ func (s *WsTransport) tunnelListener(g *wsGen) {
 				}
 				select {
 				case g.tunnelChannel <- wsConn:
+					g.dataPath.Ready()
 					go s.keepAlive(g, &wsConn)
 					s.logger.Debugf("websocket connection accepted from %s", conn.RemoteAddr().String())
 				default:
@@ -391,7 +394,8 @@ func (s *WsTransport) handleLoop(g *wsGen) {
 				continue
 			}
 			pairing[TunnelChannel]{
-				ctx: g.ctx, local: localConn, tunnel: g.tunnelChannel,
+				dataPath: &g.dataPath,
+				ctx:      g.ctx, local: localConn, tunnel: g.tunnelChannel,
 				limits: s.limits, log: s.logger,
 				announce: func(c TunnelChannel, addr string) error {
 					// The keepalive goroutine stops here: from this point the

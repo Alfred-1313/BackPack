@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.74
+
+- Bound concurrent connection-pool dials on native plain TCP and WebSocket transports. Refill missing connections without letting an unreachable peer exhaust shared server resources.
+- Report a stalled WebSocket data path in the tunnel card and status command even when the control channel is connected. Clear the warning when data connections recover.
+
 ## v2.0.73
 
 - Keep binary updates and tunnel changes from overlapping while a tunnel configuration is being committed or restored.

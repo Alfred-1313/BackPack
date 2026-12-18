@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isUp, peerConnected, serviceDown, stateLabel, stateTone, stateDetailVisible } from '../panel/js/lib/tstate.js';
+import { isUp, peerConnected, serviceDown, dataPathDown, stateLabel, stateTone, stateDetailVisible } from '../panel/js/lib/tstate.js';
 
 /* The state string itself is not exported — every screen that decided for
  * itself what it was got it wrong, so the only thing a screen may use is this
@@ -69,4 +69,14 @@ test('the three tones say three different things', () => {
 test('serviceDown is false rather than undefined when the server says nothing', () => {
   assert.equal(serviceDown({ state: 'online' }), false);
   assert.equal(serviceDown(undefined), false);
+});
+
+test('a control channel with unavailable data connections is reported as stalled', () => {
+  const t = {state:'online',dataPathDown:'Data connections are unavailable'};
+  assert.equal(dataPathDown(t),true);
+  assert.equal(isUp(t),false);
+  assert.equal(peerConnected(t),true);
+  assert.equal(stateLabel(t),'Data path stalled');
+  assert.equal(stateTone(t),'warn');
+  assert.equal(stateTone({state:'online'}),'ok');
 });

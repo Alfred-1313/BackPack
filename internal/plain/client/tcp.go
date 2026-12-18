@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/plain/core"
 	"github.com/backpack/backpack/internal/utils/network"
 	"github.com/backpack/backpack/internal/web"
@@ -194,7 +195,7 @@ func (c *TcpTransport) channelDialer(g *clientGen) {
 }
 
 func (c *TcpTransport) poolMaintainer(g *clientGen) {
-	maintainPool(g, c.config.ConnPoolSize, c.config.AggressivePool, c.logger, func() { c.tunnelDialer(g) })
+	maintainPool(g, c.config.ConnPoolSize, c.config.ConnPoolSize*plainPoolGrowth, c.config.AggressivePool, c.logger, func() { c.tunnelDialer(g) })
 }
 
 func (c *TcpTransport) channelHandler(g *clientGen) {
@@ -263,6 +264,11 @@ func (c *TcpTransport) channelHandler(g *clientGen) {
 }
 
 func (c *TcpTransport) tunnelDialer(g *clientGen) {
+	ready, ok := g.beginPoolDial(plainPoolLimit(c.config.ConnPoolSize, false, 0))
+	if !ok {
+		return
+	}
+	defer ready()
 	c.logger.Debugf("initiating new connection to tunnel server at %s", c.config.RemoteAddr)
 
 	// Backpack: under Stripe the pooled connection is a bundle of sockets.
@@ -277,6 +283,7 @@ func (c *TcpTransport) tunnelDialer(g *clientGen) {
 
 	// Increment active connections counter
 	atomic.AddInt32(&g.poolConnections, 1)
+	ready()
 
 	// Backpack: an idle pool connection closes with its generation, so a
 	// client stopped in a process that keeps running leaves nothing open on
@@ -346,15 +353,18 @@ func (c *TcpTransport) localDialer(g *clientGen, tcpConn net.Conn, resolvedAddr 
 // clientGen is one run of a client transport: what a Restart
 // re-initialises.
 type clientGen struct {
-	ctx             context.Context
-	cancel          context.CancelFunc
-	controlChannel  netControl
-	wsControl       wsControl
-	wsPaths         network.WSDataPaths
-	usageMonitor    *web.Usage
-	poolConnections int32
-	loadConnections int32
-	controlFlow     chan struct{}
+	ctx                context.Context
+	cancel             context.CancelFunc
+	controlChannel     netControl
+	wsControl          wsControl
+	wsPaths            network.WSDataPaths
+	usageMonitor       *web.Usage
+	poolConnections    int32
+	dialingConnections int32
+	dialMu             sync.Mutex
+	dataPath           metrics.DataPathTracker
+	loadConnections    int32
+	controlFlow        chan struct{}
 }
 
 func newClientGen(parent context.Context, webPort int, snifferLog string, sniffer bool, status *core.Status, logger *logrus.Logger) *clientGen {

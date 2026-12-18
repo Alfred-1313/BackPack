@@ -37,6 +37,7 @@ function values(t) {
 
     'Peer': t.peerIP || t.addr || '—',
     'Control channel': peerConnected(t) ? 'Held' : isUp(t) ? 'Unverified' : 'Not held',
+    'Data path': t.dataPathDown ? 'Stalled' : null,
     'Snapshot taken': last ? ago(last.t) : '—',
     'Role': t.role === 'client' ? 'Client — dials out' : 'Server — waits to be dialled',
 

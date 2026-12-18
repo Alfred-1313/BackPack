@@ -40,7 +40,8 @@ type Health struct {
 	// the same answer had no way to tell this apart from a tunnel that works,
 	// and the only record of it was a line in the client's log on the other
 	// machine.
-	ServiceDown *ServiceDownDetail
+	ServiceDown  *ServiceDownDetail
+	DataPathDown string
 }
 
 // ServiceDownDetail names the last hop that is failing.
@@ -205,10 +206,15 @@ func tunnelHealthWith(t core.Tunnel, pairs [][2]string) Health {
 		if h.Connected {
 			h.State = "online"
 			h.Detail = "peer connected"
-			// A tunnel that is up and delivering into nothing.
-			if d := serviceDown(app.ConfigDir, t.Name); d != nil {
-				h.ServiceDown = d
-				h.Detail = serviceDownDetail(d)
+			if snap, err := metrics.Read(app.ConfigDir, t.Name); err == nil && time.Since(snap.Taken) <= datagramPeerWindow {
+				if d := serviceDown(snap); d != nil {
+					h.ServiceDown = d
+					h.Detail = serviceDownDetail(d)
+				}
+				if d := dataPathDown(snap); d != "" {
+					h.DataPathDown = d
+					h.Detail = d
+				}
 			}
 		} else {
 			h.State = "offline"
@@ -266,6 +272,14 @@ func datagramPeer(dir, name string) (connected, known bool) {
 	return snap.Peer != "", true
 }
 
+// An older engine has no data-path reading. Keep its existing health result.
+func dataPathDown(snap metrics.Snapshot) string {
+	if snap.DataPath == nil || snap.Connected == nil || !*snap.Connected || time.Since(snap.Taken) > datagramPeerWindow {
+		return ""
+	}
+	return "Control channel connected. Data connections are unavailable; BackPack is retrying."
+}
+
 // serviceDown reads what the client wrote about its last hop, when that hop is
 // failing and the record is recent enough to describe now.
 //
@@ -273,13 +287,9 @@ func datagramPeer(dir, name string) (connected, known bool) {
 // connection to the service being forwarded to. On the listening side the
 // snapshot carries nothing here and this returns nil, which is correct — that
 // machine genuinely does not know.
-func serviceDown(dir, name string) *ServiceDownDetail {
-	snap, err := metrics.Read(dir, name)
-	if err != nil || snap.LocalService == nil {
+func serviceDown(snap metrics.Snapshot) *ServiceDownDetail {
+	if snap.LocalService == nil {
 		return nil
-	}
-	if time.Since(snap.Taken) > datagramPeerWindow {
-		return nil // too old to describe now
 	}
 	ls := snap.LocalService
 	return &ServiceDownDetail{
