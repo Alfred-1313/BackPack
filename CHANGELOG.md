@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.73
+
+- Keep binary updates and tunnel changes from overlapping while a tunnel configuration is being committed or restored.
+- Negotiate a compatible alternate data endpoint for BackPack WS and WSS, including multiplexed and advanced modes. Keep the legacy endpoint available when the new path cannot be reached.
+- Expire pending plain TCP and WebSocket connections on time when the peer cannot provide a data connection, and report the remote client address on queue overflow.
+
 ## v2.0.72
 
 - Enable or disable BBR for new TCP connections. BackPack dialers and Optimize respect the selected system policy, including after updates.

@@ -647,17 +647,35 @@ func downloadVerifiedUpdate(tag, dir string, report updateReporter) (string, err
 }
 
 func lockUpdate() (*os.File, error) {
-	if err := os.MkdirAll(app.ConfigDir, 0755); err != nil {
+	return lockMaintenanceFile(filepath.Join(app.ConfigDir, ".update.lock"), true)
+}
+
+// A running update replaces the binary and restarts the running services.
+// Protect a tunnel edit or replacement until the transaction has committed
+// (or restored the old configuration), including edits from another process.
+func lockTunnelChange() (*os.File, error) {
+	return lockMaintenanceFile(filepath.Join(app.ConfigDir, ".update.lock"), false)
+}
+
+func lockMaintenanceFile(path string, update bool) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, err
 	}
-	lock, err := os.OpenFile(filepath.Join(app.ConfigDir, ".update.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	mode := syscall.LOCK_SH
+	if update {
+		mode = syscall.LOCK_EX
+	}
+	if err := syscall.Flock(int(lock.Fd()), mode|syscall.LOCK_NB); err != nil {
 		lock.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, fmt.Errorf("another Backpack update is in progress")
+			if update {
+				return nil, errors.New("a tunnel change or another BackPack update is in progress. Try again when it completes.")
+			}
+			return nil, errors.New("BackPack is updating. Reopen Edit after the update completes.")
 		}
 		return nil, err
 	}

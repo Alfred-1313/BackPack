@@ -301,6 +301,11 @@ func updateOmniGRE(ctx context.Context, name string, changes func(map[string]str
 }
 
 func updateOmniInstance(ctx context.Context, name, mode string, changes func(map[string]string) (map[string]string, error), verify bool) (bool, error) {
+	maintenance, err := lockTunnelChange()
+	if err != nil {
+		return false, err
+	}
+	defer maintenance.Close()
 	if !routedSetupName.MatchString(name) {
 		return false, errors.New("invalid OmniTunnel name")
 	}

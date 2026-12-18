@@ -156,7 +156,7 @@ func isTunnelRequest(r *http.Request, token string, simpleAuth bool) bool {
 	if !websocket.IsWebSocketUpgrade(r) {
 		return false
 	}
-	if r.URL.Path != "/channel" && !strings.HasPrefix(r.URL.Path, "/tunnel") {
+	if r.URL.Path != "/channel" && !network.IsWSDataPath(r.URL.Path) {
 		return false
 	}
 	return authorizeWSRequest(r, token, simpleAuth)

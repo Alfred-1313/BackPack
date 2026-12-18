@@ -25,7 +25,8 @@ type WsMuxTransport struct {
 	smuxConfig *smux.Config
 	// peer is the control channel's handshake session; destinations the
 	// server sends must open under it. nil against an older server.
-	peer peerSession
+	peer    peerSession
+	wsPaths network.WSDataPaths
 }
 type WsMuxConfig struct {
 	RemoteAddr string
@@ -149,6 +150,7 @@ func (c *WsMuxTransport) channelDialer() {
 			// socket table.
 			metrics.ReportPeer(tunnelWSConn.RemoteAddr().String())
 			c.state.SetWSConn(tunnelWSConn)
+			c.wsPaths.Configure(tunnelWSConn)
 			c.logger.Info("control channel established successfully")
 
 			c.status.set(fmt.Sprintf("Connected (%s)", c.config.Mode))
@@ -202,7 +204,9 @@ func (c *WsMuxTransport) tunnelDialer() {
 	// Next() rather than Current(): with load balancing enabled the pool
 	// spreads its connections over every configured endpoint, so one
 	// congested route only slows its own share of the traffic.
-	tunnelWSConn, err := network.WebSocketDialerAuth(c.state.Ctx(), c.config.Outbound, c.config.Endpoints.Next(), c.config.EdgeIP, "/tunnel", c.config.DialTimeOut, c.config.KeepAlive, c.config.Nodelay, c.config.Token, c.config.Mode, c.config.SimpleAuth, 3, 2*1024*1024, 2*1024*1024, c.config.MSS, wsPoolAuth(c.peer.Get()))
+	tunnelWSConn, err := c.wsPaths.Dial(c.state.Ctx(), func(path string, retries int) (*websocket.Conn, error) {
+		return network.WebSocketDialerAuth(c.state.Ctx(), c.config.Outbound, c.config.Endpoints.Next(), c.config.EdgeIP, path, c.config.DialTimeOut, c.config.KeepAlive, c.config.Nodelay, c.config.Token, c.config.Mode, c.config.SimpleAuth, retries, 2*1024*1024, 2*1024*1024, c.config.MSS, wsPoolAuth(c.peer.Get()))
+	})
 	if err != nil && c.state.Ctx().Err() != nil {
 		return
 	}

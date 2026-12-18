@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/utils/network"
 	"github.com/gorilla/websocket"
 )
 
@@ -35,7 +36,13 @@ func WebSocketDialer(ctx context.Context, route *Route, addr string, edgeIP stri
 		}
 
 		// Log the retry attempt and wait before retrying
-		time.Sleep(backoff)
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
 		backoff *= 2 // Exponential backoff (double the wait time after each failure)
 	}
 
@@ -119,13 +126,13 @@ func attemptDialWebSocket(ctx context.Context, route *Route, addr string, edgeIP
 
 		dialer = websocket.Dialer{
 			EnableCompression: true,
-			HandshakeTimeout:  45 * time.Second, // default handshake timeout
+			HandshakeTimeout:  timeout,
 			// Speed edit: see wsWriteBufferSize.
 			ReadBufferSize:  wsReadBufferSize,
 			WriteBufferSize: wsWriteBufferSize,
 			WriteBufferPool: WSWriteBuffers,
-			NetDial: func(_, addr string) (net.Conn, error) {
-				conn, err := route.Dial(ctx, edgeIP, timeout, keepalive, nodelay, 1, SO_RCVBUF, SO_SNDBUF, 0)
+			NetDialContext: func(dialCtx context.Context, _, addr string) (net.Conn, error) {
+				conn, err := route.Dial(dialCtx, edgeIP, timeout, keepalive, nodelay, 1, SO_RCVBUF, SO_SNDBUF, 0)
 				if err != nil {
 					return nil, err
 				}
@@ -145,14 +152,14 @@ func attemptDialWebSocket(ctx context.Context, route *Route, addr string, edgeIP
 
 		dialer = websocket.Dialer{
 			EnableCompression: true,
-			TLSClientConfig:   tlsConfig,        // Pass the insecure TLS config here
-			HandshakeTimeout:  45 * time.Second, // default handshake timeout
+			TLSClientConfig:   tlsConfig, // Pass the insecure TLS config here
+			HandshakeTimeout:  timeout,
 			// Speed edit: see wsWriteBufferSize.
 			ReadBufferSize:  wsReadBufferSize,
 			WriteBufferSize: wsWriteBufferSize,
 			WriteBufferPool: WSWriteBuffers,
-			NetDial: func(_, addr string) (net.Conn, error) {
-				conn, err := route.Dial(ctx, edgeIP, timeout, keepalive, nodelay, 1, SO_RCVBUF, SO_SNDBUF, 0)
+			NetDialContext: func(dialCtx context.Context, _, addr string) (net.Conn, error) {
+				conn, err := route.Dial(dialCtx, edgeIP, timeout, keepalive, nodelay, 1, SO_RCVBUF, SO_SNDBUF, 0)
 				if err != nil {
 					return nil, err
 				}
@@ -165,7 +172,10 @@ func attemptDialWebSocket(ctx context.Context, route *Route, addr string, edgeIP
 	}
 
 	// Dial to the WebSocket server
-	tunnelWSConn, resp, err := dialer.Dial(wsURL, headers)
+	if path == "/channel" {
+		dialer.Subprotocols = []string{network.WSDataPathProtocol}
+	}
+	tunnelWSConn, resp, err := dialer.DialContext(ctx, wsURL, headers)
 	if err != nil {
 		// Backpack: say what the server answered, so a v2.0.0 server can be
 		// told from a wrong token (see HandshakeError).

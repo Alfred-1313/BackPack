@@ -212,6 +212,11 @@ type omniGREFile struct {
 // saveOmniGREFiles runs under the instance allocation lock on either end.
 // Validate the result while the old files can still be restored.
 func saveOmniGREFiles(ctx context.Context, name string, files []omniGREFile, options *omni.SetupOptions, validate func() error) (bool, error) {
+	maintenance, err := lockTunnelChange()
+	if err != nil {
+		return false, err
+	}
+	defer maintenance.Close()
 	unit := omni.ServiceName(name)
 	unitPath := filepath.Join(app.ServiceDir, unit)
 	tunePath := filepath.Join(app.ServiceDir, unit+".d", "backpack-tuning.conf")

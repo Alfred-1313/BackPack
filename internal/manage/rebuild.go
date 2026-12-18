@@ -369,6 +369,11 @@ func (p RebuildPlan) Apply(create func() error) error {
 
 // replace runs with rebuildMu held, including deferred authenticated joins.
 func (p RebuildPlan) replace(external bool, create func() error) error {
+	maintenance, err := lockTunnelChange()
+	if err != nil {
+		return err
+	}
+	defer maintenance.Close()
 	if p.driver == "omni" {
 		return replaceOmniTunnel(p.name, p.revision, external, create)
 	}
@@ -516,6 +521,11 @@ func decodeRebuildLink(raw string) (rebuildLink, error) {
 }
 
 func applyRebuildLink(raw string, options LinkApplyOptions) (LinkApplied, error) {
+	maintenance, err := lockTunnelChange()
+	if err != nil {
+		return LinkApplied{}, err
+	}
+	defer maintenance.Close()
 	link, err := decodeRebuildLink(raw)
 	if err != nil {
 		return LinkApplied{}, err

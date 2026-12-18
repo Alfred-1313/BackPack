@@ -234,6 +234,7 @@ func (s *WsTransport) channelHandler(g *wsGen) {
 func (s *WsTransport) tunnelListener(g *wsGen) {
 	addr := s.config.BindAddr
 	upgrader := websocket.Upgrader{
+		Subprotocols: []string{network.WSDataPathProtocol},
 		// Speed edit: 64 KiB pooled write buffers (see core.WSWriteBuffers).
 		ReadBufferSize:   16 * 1024,
 		WriteBufferSize:  64 * 1024,
@@ -263,6 +264,10 @@ func (s *WsTransport) tunnelListener(g *wsGen) {
 				return
 			}
 
+			if r.URL.Path != "/channel" && !network.IsWSDataPath(r.URL.Path) {
+				http.NotFound(w, r)
+				return
+			}
 			raw, err := upgrader.Upgrade(w, r, nil)
 			if err != nil {
 				s.logger.Errorf("failed to upgrade connection from %s: %v", r.RemoteAddr, err)
@@ -304,7 +309,7 @@ func (s *WsTransport) tunnelListener(g *wsGen) {
 
 				s.status.Set(fmt.Sprintf("Connected (%s)", s.config.Mode))
 
-			} else if strings.HasPrefix(r.URL.Path, "/tunnel") {
+			} else if network.IsWSDataPath(r.URL.Path) {
 				wsConn := TunnelChannel{
 					conn: conn,
 					ping: make(chan struct{}),
@@ -485,7 +490,7 @@ func (s *WsTransport) acceptLocalConn(g *wsGen, listener net.Listener, remoteAdd
 			if s.queue(g, LocalTCPConn{conn: conn, remoteAddr: remoteAddr, timeCreated: time.Now().UnixMilli()}) {
 				s.logger.Debugf("accepted incoming TCP connection from %s", tcpConn.RemoteAddr().String())
 			} else { // channel is full, discard the connection
-				s.logger.Warnf("channel with listener %s is full, discarding TCP connection from %s", listener.Addr().String(), tcpConn.LocalAddr().String())
+				s.logger.Warnf("channel with listener %s is full, discarding TCP connection from %s", listener.Addr().String(), tcpConn.RemoteAddr().String())
 				conn.Close()
 			}
 		}
@@ -498,34 +503,40 @@ func (s *WsTransport) handleLoop(g *wsGen) {
 		case <-g.ctx.Done():
 			return
 		case localConn := <-g.localChannel:
-		loop:
-			for {
-				if time.Now().UnixMilli()-localConn.timeCreated > 3000 { // 3000ms
-					s.logger.Debugf("timeouted local connection: %d ms", time.Now().UnixMilli()-localConn.timeCreated)
-					localConn.drop()
-					break loop
-				}
-
-				select {
-				case <-g.ctx.Done():
-					return
-				case tunnelConnection := <-g.tunnelChannel:
-					close(tunnelConnection.ping)
-					tunnelConnection.mu.Lock()
-					if err := tunnelConnection.conn.WriteMessage(websocket.TextMessage, []byte(localConn.target())); err != nil {
-						s.logger.Debugf("%v", err) // failed to send port number
-						tunnelConnection.conn.Close()
-						continue loop
-					}
-					if localConn.udp != nil {
-						go UDPConnectionHandler(g.ctx, localConn.udp, core.Counted(core.WSStream(tunnelConnection.conn)), s.logger, g.usageMonitor, localConn.udp.port(), s.config.Sniffer, noCongestion)
-						break loop
-					}
-					go core.WSConnectionHandler(g.ctx, tunnelConnection.conn, localConn.conn, s.logger, g.usageMonitor, localConn.conn.LocalAddr().(*net.TCPAddr).Port, s.config.Sniffer)
-					break loop
-				}
-			}
+			s.pairLocal(g, localConn)
 		}
+	}
+}
+
+func (s *WsTransport) pairLocal(g *wsGen, localConn LocalTCPConn) {
+	deadline := localConn.expiresAt()
+	for {
+		tunnel, ok := waitForCarrier(g.ctx, g.tunnelChannel, deadline)
+		if !ok {
+			localConn.drop()
+			return
+		}
+		close(tunnel.ping)
+		// Stop the idle ping writer before handing this socket to the relay.
+		tunnel.mu.Lock()
+		if g.ctx.Err() != nil || !time.Now().Before(deadline) {
+			tunnel.conn.Close()
+			localConn.drop()
+			return
+		}
+		_ = tunnel.conn.SetWriteDeadline(deadline)
+		if err := tunnel.conn.WriteMessage(websocket.TextMessage, []byte(localConn.target())); err != nil {
+			s.logger.Debugf("%v", err)
+			tunnel.conn.Close()
+			continue
+		}
+		_ = tunnel.conn.SetWriteDeadline(time.Time{})
+		if localConn.udp != nil {
+			go UDPConnectionHandler(g.ctx, localConn.udp, core.Counted(core.WSStream(tunnel.conn)), s.logger, g.usageMonitor, localConn.udp.port(), s.config.Sniffer, noCongestion)
+		} else {
+			go core.WSConnectionHandler(g.ctx, tunnel.conn, localConn.conn, s.logger, g.usageMonitor, localConn.conn.LocalAddr().(*net.TCPAddr).Port, s.config.Sniffer)
+		}
+		return
 	}
 }
 
@@ -549,11 +560,13 @@ func (s *WsTransport) keepAlive(g *wsGen, conn *TunnelChannel) {
 				return
 			}
 
+			_ = conn.conn.SetWriteDeadline(time.Now().Add(localQueueTimeout))
 			if err := conn.conn.WriteMessage(websocket.BinaryMessage, []byte{core.SG_Ping}); err != nil {
 				conn.mu.Unlock()
 				conn.conn.Close()
 				return
 			}
+			_ = conn.conn.SetWriteDeadline(time.Time{})
 			conn.mu.Unlock()
 			s.logger.Trace("ping sent to the client")
 		}

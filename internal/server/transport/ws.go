@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -226,6 +225,7 @@ func (s *WsTransport) tunnelListener(g *wsGen) {
 
 	addr := s.config.BindAddr
 	upgrader := websocket.Upgrader{
+		Subprotocols:     []string{network.WSDataPathProtocol},
 		ReadBufferSize:   wsReadBufferSize,
 		WriteBufferSize:  wsWriteBufferSize,
 		WriteBufferPool:  wsWriteBuffers,
@@ -284,7 +284,7 @@ func (s *WsTransport) tunnelListener(g *wsGen) {
 				s.seatClient(g, conn, adm.session)
 				g.serving.Do(func() { s.serveGeneration(s.forwarder(g), func() { s.handleLoop(g) }) })
 
-			} else if strings.HasPrefix(r.URL.Path, "/tunnel") {
+			} else if network.IsWSDataPath(r.URL.Path) {
 				wsConn := TunnelChannel{
 					conn: conn,
 					ping: make(chan struct{}),

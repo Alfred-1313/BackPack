@@ -488,7 +488,7 @@ func (s *TcpTransport) acceptLocalConn(g *tcpGen, listener net.Listener, remoteA
 				s.logger.Debugf("accepted incoming TCP connection from %s", tcpConn.RemoteAddr().String())
 
 			default: // channel is full, discard the connection
-				s.logger.Warnf("channel with listener %s is full, discarding TCP connection from %s", listener.Addr().String(), tcpConn.LocalAddr().String())
+				s.logger.Warnf("channel with listener %s is full, discarding TCP connection from %s", listener.Addr().String(), tcpConn.RemoteAddr().String())
 				conn.Close()
 			}
 		}
@@ -501,31 +501,32 @@ func (s *TcpTransport) handleLoop(g *tcpGen) {
 		case <-g.ctx.Done():
 			return
 		case localConn := <-g.localChannel:
-		loop:
-			for {
-				if time.Now().UnixMilli()-localConn.timeCreated > 3000 { // 3000ms
-					s.logger.Debugf("timeouted local connection: %d ms", time.Now().UnixMilli()-localConn.timeCreated)
-					localConn.conn.Close()
-					break loop
-				}
-
-				select {
-				case <-g.ctx.Done():
-					return
-
-				case tunnelConn := <-g.tunnelChannel:
-					// Send the target addr over the connection
-					if err := core.SendBinaryTransportString(tunnelConn, localConn.remoteAddr, core.SG_TCP); err != nil {
-						s.logger.Errorf("%v", err)
-						tunnelConn.Close()
-						continue loop
-					}
-
-					// Handle data exchange between connections
-					go core.TCPConnectionHandler(g.ctx, s.config.ProxyProtocol, localConn.conn, core.Counted(tunnelConn), s.logger, g.usageMonitor, localConn.conn.LocalAddr().(*net.TCPAddr).Port, s.config.Sniffer)
-					break loop
-				}
-			}
+			s.pairLocal(g, localConn)
 		}
+	}
+}
+
+func (s *TcpTransport) pairLocal(g *tcpGen, localConn LocalTCPConn) {
+	deadline := localConn.expiresAt()
+	for {
+		tunnel, ok := waitForCarrier(g.ctx, g.tunnelChannel, deadline)
+		if !ok {
+			localConn.drop()
+			return
+		}
+		if g.ctx.Err() != nil || !time.Now().Before(deadline) {
+			tunnel.Close()
+			localConn.drop()
+			return
+		}
+		_ = tunnel.SetWriteDeadline(deadline)
+		if err := core.SendBinaryTransportString(tunnel, localConn.remoteAddr, core.SG_TCP); err != nil {
+			s.logger.Debugf("%v", err)
+			tunnel.Close()
+			continue
+		}
+		_ = tunnel.SetWriteDeadline(time.Time{})
+		go core.TCPConnectionHandler(g.ctx, s.config.ProxyProtocol, localConn.conn, core.Counted(tunnel), s.logger, g.usageMonitor, localConn.conn.LocalAddr().(*net.TCPAddr).Port, s.config.Sniffer)
+		return
 	}
 }

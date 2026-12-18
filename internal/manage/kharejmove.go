@@ -489,6 +489,11 @@ func changeHelperKharej(table map[string]any, cfg config.Config, tableName, peer
 }
 
 func switchKharej(ctx context.Context, name string, raw []byte, updated string, next config.Config, peer string) (peerJoinResult, error) {
+	maintenance, err := lockTunnelChange()
+	if err != nil {
+		return peerJoinResult{}, err
+	}
+	defer maintenance.Close()
 	service := app.ServiceName(name)
 	apply := func() error {
 		rebuildMu.Lock()
