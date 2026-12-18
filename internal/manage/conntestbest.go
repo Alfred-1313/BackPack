@@ -29,6 +29,7 @@ import (
 
 // ConnTestBest is the recommendation table's content.
 type ConnTestBest struct {
+	Gaming        bool    `json:"gaming,omitempty"`
 	Host          string  `json:"host,omitempty"`
 	Family        string  `json:"family,omitempty"`
 	Transport     string  `json:"tr,omitempty"` // "direct pck"
@@ -179,6 +180,11 @@ func ctComputeBest(results []ConnTestResult, cases []*connTestCase, pmtu int, lo
 			best = i
 		case r.Status == cur.Status && r.Status == ctOK && ctSpeedMetric(r.Mbps, r.UploadMbps) > ctSpeedMetric(cur.Mbps, cur.UploadMbps):
 			best = i
+		case r.Status == cur.Status && r.Status == ctOK && r.Gaming:
+			loss := func(r ConnTestResult) float64 { return float64(r.Tried-r.OK) * 100 / float64(r.Tried) }
+			if ctGamingScore(r.RTTms, r.JitterMs, loss(r)) < ctGamingScore(cur.RTTms, cur.JitterMs, loss(cur)) {
+				best = i
+			}
 		case r.Status == cur.Status && r.Status == ctOK && cases[i].latencyOnly && r.RTTms < cur.RTTms:
 			best = i
 		case r.Status == cur.Status && r.Status != ctOK && r.OK > cur.OK:
@@ -188,6 +194,7 @@ func ctComputeBest(results []ConnTestResult, cases []*connTestCase, pmtu int, lo
 	var q PathQuality
 	if best >= 0 {
 		r := results[best]
+		b.Gaming = r.Gaming
 		if r.Status == ctOK {
 			b.Transport = r.Kind + " " + r.Transport
 			b.TransportName = ctKind(r.Kind) + " " + ctName(r.Transport)

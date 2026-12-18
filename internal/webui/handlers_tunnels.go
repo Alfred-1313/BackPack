@@ -637,3 +637,21 @@ func serveCreate[F any](w http.ResponseWriter, r *http.Request, create func(F) (
 		"active":  active,
 	})
 }
+
+func (s *server) handleTunnelReview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var req tunnelEditRequest
+	if err := decodeJSON(w, r, &req); err != nil || req.Helper != nil {
+		http.Error(w, "invalid native tunnel edit", http.StatusBadRequest)
+		return
+	}
+	changes, err := manage.ReviewTunnelSettings(req.Name, req.TunnelEdit, req.Direct)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{"changes": changes})
+}

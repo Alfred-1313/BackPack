@@ -40,6 +40,9 @@ const (
 
 // conntestRow is one tunnel under test, as the browser draws it.
 type conntestRow struct {
+	Gaming     bool    `json:"gaming,omitempty"`
+	JitterMs   int     `json:"jitter,omitempty"`
+	WorstMs    int     `json:"worst,omitempty"`
 	Core       string  `json:"core,omitempty"`
 	Kind       string  `json:"kind"`
 	Tr         string  `json:"tr"`
@@ -76,6 +79,7 @@ type conntestPath struct {
 }
 
 type conntestView struct {
+	HistoryWarning string                     `json:"historyWarning,omitempty"`
 	BatchSize      int                        `json:"batchSize,omitempty"`
 	Batch          int                        `json:"batch,omitempty"`
 	Batches        int                        `json:"batches,omitempty"`
@@ -183,7 +187,7 @@ func rowOf(r manage.ConnTestResult) conntestRow {
 	return conntestRow{
 		Core: manage.ConnTestCoreName(r.Transport), Kind: r.Kind, Tr: r.Transport, Name: manage.ConnTestNameOf(r.Kind, r.Transport),
 		Status: r.Status, Failure: r.Failure, Detail: r.Detail, OK: r.OK, Tried: r.Tried, Total: r.Total,
-		RTTms: r.RTTms, Mbps: r.Mbps, Connect: r.Connect,
+		RTTms: r.RTTms, Mbps: r.Mbps, Connect: r.Connect, Gaming: r.Gaming, JitterMs: r.JitterMs, WorstMs: r.WorstMs,
 		UploadMbps: r.UploadMbps, Phase: r.Phase,
 		PeakMbps: r.PeakMbps, UploadPeakMbps: r.UploadPeakMbps,
 	}
@@ -249,6 +253,9 @@ func (c *conntestRunner) start(parent context.Context, hosts []string, scope str
 	if options.LatencyOnly {
 		measurement = "latency"
 	}
+	if options.Gaming {
+		measurement = "gaming"
+	}
 	c.v = conntestView{State: ctStarting, Host: hosts[0], Preset: options.Preset, Scope: scope, Measurement: measurement, BatchSize: options.BatchSize, Started: time.Now().Unix()}
 	c.mu.Unlock()
 	options.Context = ctx
@@ -293,6 +300,11 @@ func (c *conntestRunner) start(parent context.Context, hosts []string, scope str
 		}
 		if manage.ConnTestPathsStopped(paths) {
 			cancel()
+		}
+		// Save before revealing the terminal state, so the browser can refresh
+		// history immediately when the current test finishes.
+		if err := manage.SaveConnTestHistory(options.Preset, measurement, paths, ctx.Err() == nil && failure == ""); err != nil {
+			c.update(func(v *conntestView) { v.HistoryWarning = "Could not save this Connection Test." })
 		}
 		c.finish(ctx, failure, recommendation)
 	}()
@@ -375,4 +387,12 @@ func (s *server) handleConnTest(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (s *server) handleConnTestHistory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, manage.ConnTestHistory())
 }

@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -158,5 +159,55 @@ func TestOnlyTheKharejSideIsOfferedAToken(t *testing.T) {
 	d := SuggestDirectDefaults("iran")
 	if d["localIp"] == "" || d["peerIp"] == "" || d["iface"] == "" {
 		t.Errorf("the Iran side was given no addressing: %v", d)
+	}
+}
+
+func TestPanelIndependentNativeInterfaceMTU(t *testing.T) {
+	for i, size := range []int{1200, 1360, 0} {
+		spec, err := (NewDirectTunnel{Side: "iran", Carrier: "xdi", Name: fmt.Sprintf("mtu%d", i), Token: "a-long-token", PeerAddr: "203.0.113.9", TunnelPort: "9000", Ports: "443", Preset: PresetTurbo, MTU: size}).spec()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := decode(t, spec.Render()).L3
+		want := size
+		if want == 0 {
+			want = defaultL3MTU
+		}
+		if cfg.MTU != want || cfg.AutoMTUEnabled() != (size == 0) {
+			t.Fatalf("MTU %d auto=%v, expected %d", cfg.MTU, cfg.AutoMTUEnabled(), want)
+		}
+		engine, err := l3.ConfigFromTable(cfg)
+		if err != nil || engine.MTU != want || engine.AutoMTU != (size == 0) {
+			t.Fatalf("engine MTU %#v: %v", engine, err)
+		}
+	}
+	_, err := (NewDirectTunnel{Side: "iran", Carrier: "xdi", Name: "mtubad", Token: "a-long-token", PeerAddr: "203.0.113.9", TunnelPort: "9000", Ports: "443", MTU: -1}).spec()
+	if err == nil {
+		t.Fatal("negative MTU accepted")
+	}
+}
+
+func TestPanelAuthenticatedFECSetup(t *testing.T) {
+	n := NewDirectTunnel{Side: "iran", Carrier: "xdi", Name: "fec-auth", Token: "a-long-token", PeerAddr: "203.0.113.9", TunnelPort: "9000", Ports: "443", FEC: true, FECAuth: true, MTU: 1280}
+	spec, err := n.spec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := decode(t, spec.Render())
+	c, err := l3.ConfigFromTable(cfg.L3)
+	if err != nil || !c.FEC.Auth || !c.FEC.Enabled() || c.MTU != 1280 {
+		t.Fatalf("engine config: %+v %v", c.FEC, err)
+	}
+	raw, err := shareLinkOf(n.Name, n.PeerAddr, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := DecodeShareLink(raw)
+	if err != nil || !parsed.FECAuth || parsed.MTU != 1280 {
+		t.Fatalf("setup link did not preserve FEC and MTU: %v", err)
+	}
+	n.FEC = false
+	if _, err = n.spec(); err == nil {
+		t.Fatal("auth without FEC accepted")
 	}
 }

@@ -423,7 +423,7 @@ func observeOutbound(info *TunnelInfo, t manage.Tunnel, th manage.Health, pair m
 			locate(info, ip)
 			if t.Public != "" && port != "" && info.Ping < 0 {
 				if rtt := dialedRTT(ip, port); rtt >= 0 {
-					info.Ping = rtt
+					info.Ping, info.LatencySource = rtt, "Peer TCP port"
 				}
 			}
 		}

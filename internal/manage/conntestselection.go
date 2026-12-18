@@ -64,11 +64,13 @@ func ConnTestSelection(scope, measurement string, protocols ConnTestProtocols, r
 	case "", "bandwidth":
 	case "latency":
 		o.LatencyOnly = true
+	case "gaming":
+		o.LatencyOnly, o.Gaming = true, true
 	default:
-		return o, fmt.Errorf("choose ping only or ping and bandwidth")
+		return o, fmt.Errorf("choose ping only, gaming or ping and bandwidth")
 	}
 	if o.scope == "spoof" {
-		o.LatencyOnly = true
+		o.LatencyOnly, o.Gaming = true, false
 	}
 	if root && (o.scope == "all" || o.scope == "spoof") {
 		o.SpoofSrc = ConnTestSpoofSource

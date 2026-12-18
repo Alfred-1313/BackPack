@@ -17,6 +17,7 @@ import * as api from '../api.js';
 import { toast, oops } from '../ui/toast.js';
 import { confirmBox } from '../ui/confirm.js';
 import { svg } from '../lib/icons.js';
+import { groupRow, historySummary } from '../lib/testhistory.js';
 
 const PRESETS = [
   { v: 'balance', label: 'Balance', note: 'least memory' },
@@ -147,9 +148,9 @@ function startPane(v) {
     </div>
     <div class="tl-f ct-field" id="ctMeasurementField" ${scope === 'spoof' ? 'hidden' : ''}>
       <span id="ctMeasurementLabel">Measurement</span>
-      <div class="tl-seg" role="group" aria-labelledby="ctMeasurementLabel">${[['latency','Ping only'],['bandwidth','Ping + bandwidth']].map(([id, name]) =>
+      <div class="tl-seg" role="group" aria-labelledby="ctMeasurementLabel">${[['latency','Ping only'],['gaming','Gaming'],['bandwidth','Ping + bandwidth']].map(([id, name]) =>
         `<button type="button" data-measurement="${id}" class="${id === measurement ? 'on' : ''}" aria-pressed="${id === measurement}">${name}</button>`).join('')}</div>
-      <small>Ping sends one small 32-byte probe per second through each tunnel. No download or upload speed test runs in Ping only. Tunnel setup and keepalives also use some traffic.</small>
+      <small>Ping only sends one 32-byte probe per second. Gaming sends ten per second for 30 seconds and measures jitter and worst RTT. Neither runs a speed test.</small>
     </div>
     <p class="tl-meta" id="ctSpoofNote" ${scope === 'spoof' ? '' : 'hidden'}>Spoof checks probe delivery in both directions over IPv4.</p>
     <div class="tl-f ct-field"><span>IP paths to test</span>
@@ -282,7 +283,7 @@ function bestPane(v) {
       ${cell('Heartbeat', b.hb, 's')}
       ${b.fd ? cell('FEC', `${b.fd}+${b.fp}`) : ''}
     </div>
-    <div class="tl-note">${v.measurement === 'latency' ? 'Recommended by stability and round trip.' : 'Recommended by stability and measured speed.'}
+    <div class="tl-note">${v.measurement === 'gaming' ? 'Recommended by RTT, jitter and loss.' : v.measurement === 'latency' ? 'Recommended by stability and round trip.' : 'Recommended by stability and measured speed.'}
       Build it from <b>Tunnels → Add tunnel</b>.</div>
     ${foot}</div>`;
 }
@@ -370,7 +371,7 @@ function fillRow(n, r) {
   badge.hidden = !source;
   badge.textContent = source || '';
   const sm = n.querySelector('.nm small');
-  sm.textContent = r.detail || (r.uploadMbps ? 'max: fastest one-second interval' : '');
+  sm.textContent = r.detail || (r.gaming && r.ok ? 'Jitter ' + (r.jitter || 0) + ' ms · worst ' + (r.worst || 0) + ' ms' : r.uploadMbps ? 'max: fastest one-second interval' : '');
   sm.title = r.detail || '';
   n.querySelector('.bar i').style.setProperty('--w', (share * 100).toFixed(1) + '%');
   const showCount = r.status !== 'skipped' && (!waiting || attempts > 0);
@@ -414,6 +415,10 @@ export function connTestView(ctx) {
     <section class="tl-card ct-setup-log" id="ctSetupLog" aria-labelledby="ctSetupLogTitle" hidden>
       <h3 id="ctSetupLogTitle">Setup log</h3>
       <ul id="ctSetupLogRows"></ul>
+    </section>
+    <section class="tl-card ct-hist" aria-label="Earlier tests">
+      <div class="ct-rt"><b>Earlier tests</b><small id="ctHistSum">Loading…</small></div>
+      <div class="ct-hbody" id="ctHistBody"></div>
     </section>
   </div>`;
   const steps = $('#ctSteps', view), stateEl = $('#ctState', view);
@@ -604,11 +609,34 @@ export function connTestView(ctx) {
     }
   };
 
+  let historyKey = '';
+  const loadHistory = async () => {
+    try {
+      const h = await api.connTestHistory();
+      if (!alive) return;
+      $('#ctHistSum', view).textContent = historySummary(h);
+      const rows = (h.compare || []).map(groupRow);
+      const recent = h.runs || [];
+      $('#ctHistBody', view).innerHTML = (h.warning ? '<p class="tl-meta">' + esc(h.warning) + '</p>' : '') +
+        (rows.length ? '<table class="ct-htab"><thead><tr><th>Transport</th><th>Path</th><th>Steady</th><th>Loss</th><th>RTT</th><th>Speed</th></tr></thead><tbody>' +
+          rows.map(r => '<tr><td><b>' + esc(r.name) + '</b> <small>' + esc(r.core) + ' · ' + esc(r.kind) + '</small></td><td>' + esc(r.where || '—') + ' <small>' + esc(r.preset) + '</small></td><td>' + esc(r.steady) + '</td><td>' + esc(r.loss || '—') + '</td><td>' + esc(r.rtt || '—') + '</td><td>' + esc(r.speed || '—') + '</td></tr>').join('') +
+          '</tbody></table>' : '') +
+        (recent.length ? '<details><summary>Recent runs</summary><ul>' + recent.map(r => '<li>' + esc(new Date(r.at).toLocaleString()) + ' · ' + esc(r.preset) + ' · ' + esc(String(r.rows)) + ' transports · ' + (r.complete ? 'Finished' : 'Partial') + '</li>').join('') + '</ul></details>' : '');
+    } catch (e) {
+      if (alive) $('#ctHistSum', view).textContent = 'Could not load history';
+    }
+  };
+
   const load = async () => {
     const generation = pollGeneration;
     try {
       const v = await api.connTest();
-      if (alive && generation === pollGeneration) paint(v);
+      if (alive && generation === pollGeneration) {
+        paint(v);
+        const key = ['done', 'failed', 'stopped'].includes(phase(v)) ? String(v.finished || v.started || '') : '';
+        if (key !== historyKey) { historyKey = key; loadHistory(); }
+        if (v.historyWarning) $('#ctHistSum', view).textContent = v.historyWarning;
+      }
     } catch (e) { if (alive && !last) oops(e); }
   };
 
@@ -742,6 +770,7 @@ export function connTestView(ctx) {
   /* The dial moves every second between polls. */
   tick = setInterval(paintClock, 1000);
 
+  loadHistory();
   load().then(schedule);
   ctx.setTeardown(() => { alive = false; clearTimeout(timer); clearInterval(tick); });
 }

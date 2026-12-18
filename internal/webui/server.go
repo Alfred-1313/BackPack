@@ -237,6 +237,7 @@ type server struct {
 	// server built as a literal in a test has them too. See handlers_conntest.go
 	// and handlers_manage.go.
 	conntest conntestRunner
+	pingAll  pingAllRunner
 	// terminals counts the open root shells; see terminal.go.
 	terminals terminalCount
 	hostTools hostToolJobs
@@ -482,6 +483,7 @@ func (s *server) routes() *http.ServeMux {
 	// end. See handlers_adopt.go.
 	mux.HandleFunc("/api/tunnel/adopt", s.requireAuth(s.handleTunnelAdopt))
 	mux.HandleFunc("/api/tunnel/edit", s.requireAuth(s.handleTunnelEdit))
+	mux.HandleFunc("/api/tunnel/edit/review", s.requireAuth(s.handleTunnelReview))
 	mux.HandleFunc("/api/tunnel/action", s.requireAuth(s.handleTunnelAction))
 	mux.HandleFunc("/api/password", s.requireAdmin(s.handlePassword))
 	mux.HandleFunc("/api/update", s.requireAuth(s.handleUpdate))
@@ -539,6 +541,8 @@ func (s *server) routes() *http.ServeMux {
 	// The Connection Test and Manage sections: the menu's tools, from the
 	// browser. See handlers_conntest.go and handlers_manage.go.
 	mux.HandleFunc("/api/conntest", s.requireAuth(s.handleConnTest))
+	mux.HandleFunc("/api/conntest/history", s.requireAuth(s.handleConnTestHistory))
+	mux.HandleFunc("/api/tunnels/ping-all", s.requireAuth(s.handlePingAll))
 	mux.HandleFunc("/api/manage", s.requireAuth(s.handleManage))
 	mux.HandleFunc("/api/manage/refresh", s.requireAuth(s.handleAutoRefresh))
 	mux.HandleFunc("/api/manage/proxy", s.requireAdmin(s.handleProxy))
@@ -821,17 +825,18 @@ func (s *server) handleStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, GatherSystem())
 }
 
-func (s *server) handleTunnels(w http.ResponseWriter, r *http.Request) {
-	read := func() []TunnelInfo {
-		var run node.Runner
-		if s.nodes != nil {
-			run = s.nodes.Runner()
-		}
-		rows := appendRoutedTunnels(gatherTunnels(run), readRoutedInventory(), manage.Systemctl, serviceSince)
-		s.mtProxyTraffic.fill(rows)
-		return rows
+func (s *server) readTunnelRows() []TunnelInfo {
+	var run node.Runner
+	if s.nodes != nil {
+		run = s.nodes.Runner()
 	}
-	writeJSON(w, s.tunnelList.poll(discoverTunnelCards(), read))
+	rows := appendRoutedTunnels(gatherTunnels(run), readRoutedInventory(), manage.Systemctl, serviceSince)
+	s.mtProxyTraffic.fill(rows)
+	return rows
+}
+
+func (s *server) handleTunnels(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.tunnelList.poll(discoverTunnelCards(), s.readTunnelRows))
 }
 
 func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {

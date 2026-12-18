@@ -92,7 +92,7 @@ func jsonTags(prefix string, v any) map[string]string {
 var chosenInJS = map[string]bool{
 	"role": true, "transport": true, "side": true, "carrier": true,
 	"preset": true, "name": true, "setupFamily": true,
-	"acceptUdp": true, "tune.acceptUDP": true,
+	"acceptUdp": true, "tune.acceptUDP": true, "fecAuth": true, "mtu": true, "autoMtu": true,
 }
 
 // These controls are created by the view and written directly to its payload.
@@ -129,7 +129,7 @@ func checkSetupPayloadFields(t *testing.T) {
 // mirrored across (manage.MirrorForPeer), never typed; the form not offering
 // them is the point.
 var fromTheOtherSide = map[string]bool{
-	"fecData": true, "fecParity": true, "mtu": true, "mssClamp": true, "autoMtu": true,
+	"fecData": true, "fecParity": true, "mssClamp": true,
 }
 
 // superseded are keys the server still accepts for older callers while the

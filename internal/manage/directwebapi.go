@@ -97,6 +97,7 @@ type NewDirectTunnel struct {
 	FEC       bool `json:"fec"`
 	FECData   int  `json:"fecData"`
 	FECParity int  `json:"fecParity"`
+	FECAuth   bool `json:"fecAuth"`
 
 	// MTU, MSSClamp and AutoMTU are set from the other side's setup link.
 	// Zero and nil keep the defaults.
@@ -597,10 +598,26 @@ func (n NewDirectTunnel) specFor(existing string) (l3Spec, error) {
 		plan := defaultL3FEC()
 		spec.FECData, spec.FECParity = plan.Data, plan.Parity
 	}
+	if n.FECAuth {
+		if carrier != "xdi" && carrier != "spoof" && carrier != "sni" {
+			return l3Spec{}, fmt.Errorf("authenticated FEC requires a native packet tunnel")
+		}
+		if spec.FECData == 0 || spec.FECParity == 0 {
+			return l3Spec{}, fmt.Errorf("enable error correction before authenticating FEC")
+		}
+		spec.FECAuth = true
+	}
+	if n.MTU != 0 && (n.MTU < 576 || n.MTU > 9000) {
+		return l3Spec{}, fmt.Errorf("MTU must be between 576 and 9000 bytes, or zero for the default")
+	}
 	if n.MTU > 0 {
 		spec.MTU = n.MTU
 	}
 	spec.MSSClamp, spec.AutoMTU = n.MSSClamp, n.AutoMTU
+	if n.MTU > 0 && n.AutoMTU == nil && (carrier == "xdi" || carrier == "spoof" || carrier == "sni") {
+		auto := false
+		spec.AutoMTU = &auto
+	}
 	// The forged-source carrier cannot learn where its peer really is, because
 	// every packet it receives carries a forged source. Catching it here beats
 	// a tunnel that comes up and sends its replies nowhere.
@@ -699,7 +716,8 @@ type DirectSettings struct {
 
 	// FEC as the panel shows it: whether error correction is on at all. The
 	// exact scheme stays a CLI tuning.
-	FEC bool `json:"fec"`
+	FEC     bool `json:"fec"`
+	FECAuth bool `json:"fecAuth"`
 
 	// Pck marks a PCK tunnel, which has no TUN device: the form shows no
 	// interface, no addresses, no MTU and no error correction for it. The six
@@ -739,7 +757,8 @@ type DirectEdit struct {
 
 	// FEC turns error correction on or off with the recommended scheme. Nil
 	// unless the form sent it, on the same terms as everything else here.
-	FEC *bool `json:"fec"`
+	FEC     *bool `json:"fec"`
+	FECAuth *bool `json:"fecAuth"`
 
 	// The PCK engine's fine-tuning. Zero or empty sets a value back to the
 	// preset's; nil leaves it. Refused on a carrier that is not pck.
@@ -836,6 +855,7 @@ func directSettingsFrom(name string, l config.L3Config) DirectSettings {
 		Spoof:   spoofOf(l.SpoofConfig),
 		Stealth: spoofStealthOn(l.SpoofConfig),
 		FEC:     l.FECData > 0 && l.FECParity > 0,
+		FECAuth: l.FECAuth,
 
 		Kernel: kernel,
 		GREKey: l.GREKey,
@@ -1172,7 +1192,7 @@ func applyDirectEdit(l config.L3Config, e DirectEdit) (config.L3Config, error) {
 		if *e.MTU != 0 && (*e.MTU < 576 || *e.MTU > 9000) {
 			return l, fmt.Errorf("mtu %d is outside the workable range 576..9000", *e.MTU)
 		}
-		if l3.KernelCarrier(l.Carrier) && e.AutoMTU == nil && l.MTU != *e.MTU {
+		if (l3.KernelCarrier(l.Carrier) || l.Carrier == "xdi" || l.Carrier == "spoof" || l.Carrier == "sni") && e.AutoMTU == nil && l.MTU != *e.MTU {
 			auto := *e.MTU == 0
 			l.AutoMTU = &auto
 		}
@@ -1224,14 +1244,19 @@ func applyDirectEdit(l config.L3Config, e DirectEdit) (config.L3Config, error) {
 				"what is lost, and FEC works only on the carriers that run a TUN device")
 		}
 		if *e.FEC {
-			if l.FECData > 0 && l.FECParity > 0 {
-				return l, nil
+			if l.FECData == 0 || l.FECParity == 0 {
+				plan := defaultL3FEC()
+				l.FECData, l.FECParity = plan.Data, plan.Parity
 			}
-			plan := defaultL3FEC()
-			l.FECData, l.FECParity = plan.Data, plan.Parity
 		} else {
-			l.FECData, l.FECParity = 0, 0
+			l.FECData, l.FECParity, l.FECAuth = 0, 0, false
 		}
+	}
+	if e.FECAuth != nil {
+		if *e.FECAuth && (l.FECData == 0 || l.FECParity == 0 || pck || l3.ExternalInterfaceCarrier(l.Carrier)) {
+			return l, fmt.Errorf("authenticated FEC requires error correction on a native packet tunnel")
+		}
+		l.FECAuth = *e.FECAuth
 	}
 	return l, nil
 }
@@ -1261,7 +1286,7 @@ func directSpecFrom(name string, l config.L3Config) l3Spec {
 		MTU:                l.MTU,
 		AutoMTU:            l.AutoMTU,
 		SockBuf:            l.SockBuf, MSSClamp: l.MSSClamp,
-		FECData: l.FECData, FECParity: l.FECParity,
+		FECData: l.FECData, FECParity: l.FECParity, FECAuth: l.FECAuth,
 		Preset: l.Preset, TxQueueLen: l.TxQueueLen, Qdisc: l.Qdisc,
 		Ports:          l.Ports,
 		AcceptUDP:      l.ForwardsUDP(),

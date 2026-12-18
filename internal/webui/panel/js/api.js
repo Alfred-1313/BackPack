@@ -83,6 +83,7 @@ export const restartAll = () =>
 export const tunnelSettings = name =>
   get('/api/tunnel/settings?name=' + encodeURIComponent(name));
 export const tunnelEdit  = payload => post('/api/tunnel/edit', payload);
+export const tunnelReview = payload => post('/api/tunnel/edit/review', payload);
 export const omniOptions = () => get('/api/omni');
 export const daggerOptions = () => get('/api/dagger');
 export const daggerCreate = body => post('/api/dagger', body);
@@ -326,6 +327,9 @@ export const setChannel   = beta =>
 /* The Iran side of a test: start it, read how it is going, stop it. The kharej
    side is the one line the state carries in `command`. */
 export const connTest = () => get('/api/conntest');
+export const connTestHistory = () => get('/api/conntest/history');
+export const pingAll = () => get('/api/tunnels/ping-all');
+export const pingAllStart = () => post('/api/tunnels/ping-all', {});
 export const connTestStart = ({ host = '', preset = '', path = 'manual', ipv4 = '', ipv6 = '',
   scope = 'all', measurement = 'bandwidth', batchSize = 0, reverse = [], direct = [] } = {}) => {
   const form = new URLSearchParams({ action: 'start', host, preset, path, ipv4, ipv6, scope, measurement, batchSize: String(batchSize) });

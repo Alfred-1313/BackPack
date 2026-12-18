@@ -14,6 +14,7 @@ import { kindLabel, flag } from '../lib/format.js';
 import * as api from '../api.js';
 import * as store from '../store.js';
 import { openScreen } from '../ui/screen.js';
+import { confirmBox } from '../ui/confirm.js';
 import { oops, toast } from '../ui/toast.js';
 import { go } from '../router.js';
 import { setupLinkHTML, bindSetupLink } from '../ui/setuplink.js';
@@ -691,6 +692,7 @@ function directMarkup(set) {
   const ports = !!set.holdsPorts;
   const gre = !!set.kernel;
   const kernelGRE = ['gre', 'ip6gre', 'gretap'].includes(set.carrier);
+  const packetTUN = ['xdi','sni','spoof'].includes(set.carrier);
   const kernelName = set.carrier === 'gretap' ? 'GRETAP' : 'GRE';
   const l2tp = set.carrier === 'l2tpv3';
   return `<div class="pane" data-tab="Direct">` +
@@ -708,13 +710,14 @@ function directMarkup(set) {
         `<div class="hint">TCP for web and proxies, UDP for WireGuard and games, or both.</div></div>`) : '') +
     `<div class="f"><label>Performance preset</label><div class="sel" data-name="preset">Turbo` +
     `<span class="sp"></span><svg class="x" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div></div>` +
-    `<div class="two">${kernelGRE
+    `<div class="two">${(kernelGRE || packetTUN)
       ? '<div class="f"><label for="gre-edit-mtu">MTU (bytes)</label>' +
         '<input id="gre-edit-mtu" name="mtu" type="number" min="0" max="9000" placeholder="Automatic" aria-describedby="gre-edit-mtu-help">' +
         '<div class="hint" id="gre-edit-mtu-help">Leave blank to measure the path. Enter 0 to use the interface MTU without probing, or enter a fixed MTU.</div></div>'
       : field('mtu', 'MTU (bytes)', gre ? '0 derives the MTU from the underlay interface.' : undefined)}<div></div></div>` +
-    (kernelGRE ? '' : sw('autoMtu', 'Auto MTU', 'Measure the path and correct the MTU once up.')) +
+    (kernelGRE || packetTUN ? '' : sw('autoMtu', 'Auto MTU', 'Measure the path and correct the MTU once up.')) +
     (gre || set.carrier === 'easytier' ? '' : sw('fec', 'Error correction (FEC)', 'Spare packets repair loss. Both ends must match.')) +
+    (packetTUN ? sw('fecAuth', 'Authenticate FEC frames', 'Requires error correction and the same setting on both ends.') : '') +
     (set.carrier === 'spoof' ? sw('stealth', 'Stealth', 'Padding and header cosmetics. Both ends must match.') : '') +
     (ports ? `<div class="two">${field('maxConnections', 'Max connections', '0 is no limit.')}` +
       `${field('bandwidthMbps', 'Bandwidth (Mbit/s)', '0 is no limit.')}</div>` : '') +
@@ -822,7 +825,7 @@ export async function editView(ctx) {
           pckModes: dopts.pckModes || [], pckBlocks: dopts.pckBlocks || [] });
         fill(root, settings);
         const greMTU = root.querySelector('#gre-edit-mtu');
-        if (greMTU && settings.mtu === 0 && settings.autoMtu) greMTU.value = '';
+        if (greMTU && settings.autoMtu && (settings.mtu === 0 || ['xdi','spoof','sni'].includes(settings.carrier))) greMTU.value = '';
         syncControls(root);
         if (settings.pck) wirePck(root, settings, dopts.presets || []);
       } else {
@@ -916,6 +919,12 @@ export async function editView(ctx) {
           const greMTU = root.querySelector('#gre-edit-mtu');
           if (greMTU && !greMTU.reportValidity()) return;
           if (await edits.validate()) return;
+          const { changes } = await api.tunnelReview(payload);
+          if (!changes?.length) { toast('No settings changed.'); return; }
+          const approved = await confirmBox({ title: 'Review changes', body: 'Saving restarts the tunnel.',
+            lines: changes.map(c => ({ text: c.field + ' · ' + c.before + ' → ' + c.after })),
+            go: 'Save and restart' });
+          if (!approved) return;
           const r = await api.tunnelEdit(payload);
           if (r.status === 'partial') {
             /* This end changed and the other did not. Half the values on this

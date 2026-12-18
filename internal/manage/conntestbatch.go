@@ -134,11 +134,16 @@ func ctBatchOptions(o ConnTestOptions, group []ctBatchCase) ConnTestOptions {
 	}
 	return o
 }
-func ctBatchCatalog(groups [][]ctBatchCase) []ConnTestResult {
+func ctBatchCatalog(groups [][]ctBatchCase, gaming ...bool) []ConnTestResult {
 	var rows []ConnTestResult
 	for i, group := range groups {
 		for _, c := range group {
-			rows = append(rows, ConnTestResult{Kind: c.Kind, Transport: c.Transport, Status: ctTesting, Phase: ctPhaseBatchQueued, Total: connTestSoak, Detail: fmt.Sprintf("waiting for batch %d of %d", i+1, len(groups))})
+			game := len(gaming) > 0 && gaming[0] && c.Kind != "spoof"
+			total := connTestSoak
+			if game {
+				total = ctGameSamples
+			}
+			rows = append(rows, ConnTestResult{Kind: c.Kind, Transport: c.Transport, Status: ctTesting, Phase: ctPhaseBatchQueued, Total: total, Gaming: game, Detail: fmt.Sprintf("waiting for batch %d of %d", i+1, len(groups))})
 		}
 	}
 	return rows
@@ -229,7 +234,7 @@ func startConnTestBatchedSuite(o ConnTestOptions, hosts []string) (*ConnTestSuit
 	}
 	o.ports = used
 	root := &ConnTestIran{dir: workspace.dir, workspace: workspace, coord: coord, root: os.Geteuid() == 0}
-	info := &ctBatchInfo{Size: o.BatchSize, Count: len(groups) * len(hosts), Hosts: append([]string(nil), hosts...), Catalog: ctBatchCatalog(groups)}
+	info := &ctBatchInfo{Size: o.BatchSize, Count: len(groups) * len(hosts), Hosts: append([]string(nil), hosts...), Catalog: ctBatchCatalog(groups, o.Gaming)}
 	root.link = ConnTestLink{ID: randomToken(8), Host: hosts[0], Coord: port, Tok: coord.tok, pairKey: keyText, Preset: o.Preset, LatencyOnly: o.LatencyOnly, WatchStop: true, Batch: info}
 	root.link.Until = time.Now().Add(connTestJoinWait + time.Duration(len(hosts))*ConnTestEstimate(o) + time.Duration(info.Count)*connTestSlack).Unix()
 	for _, row := range info.Catalog {
@@ -466,7 +471,7 @@ func (m *ctBatchSuite) run(parent context.Context, progress func([]ConnTestPath)
 					m.suite.mu.Lock()
 					best := child.Best()
 					old := m.suite.paths[path].Best
-					if old.Transport == "" || best.Transport != "" && (best.Mbps > old.Mbps || best.Mbps == old.Mbps && best.RTTms < old.RTTms) {
+					if old.Transport == "" || best.Transport != "" && (ctBetterGamingBest(best, old) || !best.Gaming && (best.Mbps > old.Mbps || best.Mbps == old.Mbps && best.RTTms < old.RTTms)) {
 						m.suite.paths[path].Best = best
 					}
 					m.suite.mu.Unlock()
@@ -824,7 +829,7 @@ func runConnTestBatchesKharej(ctx context.Context, a connTestAddr, out io.Writer
 				}
 			}
 		}
-		if best.Transport != "" && (paths[path].Best.Transport == "" || best.Mbps > paths[path].Best.Mbps || best.Mbps == paths[path].Best.Mbps && best.RTTms < paths[path].Best.RTTms) {
+		if best.Transport != "" && (paths[path].Best.Transport == "" || ctBetterGamingBest(best, paths[path].Best) || !best.Gaming && (best.Mbps > paths[path].Best.Mbps || best.Mbps == paths[path].Best.Mbps && best.RTTms < paths[path].Best.RTTms)) {
 			paths[path].Best = best
 		}
 		if ctx.Err() != nil || errors.Is(runErr, errConnTestStopped) {

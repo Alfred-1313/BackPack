@@ -16,8 +16,13 @@ import { svg, paintIcons } from '../lib/icons.js';
  * question, about a second machine, that the operator did not go looking for.
  * There the reflex to press Enter has to mean "no". */
 export function confirmBox({ title, body, lines = [], go = 'Confirm', danger = false, icon,
-                             defaultNo = false, command = '', notice = false }) {
+                             defaultNo = false, command = '', notice = false, field = null }) {
   return new Promise(resolve => {
+    const input = field ? el('input', {type:'text', 'aria-label':field.label, placeholder:field.placeholder, required:true, maxlength:1024}) : null;
+    const accept = () => {
+      if (input && (!input.value.trim() || !input.reportValidity())) return;
+      done(input ? input.value.trim() : true);
+    };
     const scrim = el('div', { class: 'cfZ' }, el('div', { class: 'veilZ' }));
     const box = el('div', { class: 'boxZ' + (danger ? ' danger' : '') }, [
       el('div', { class: 'icZ', html: svg(icon || (danger ? 'warn' : 'check')) }),
@@ -41,6 +46,7 @@ export function confirmBox({ title, body, lines = [], go = 'Confirm', danger = f
        * A line is a value and nothing else, so it is escaped whole. */
       el('h2', { html: title }),
       el('p', { text: body }),
+      input ? el('div', {class:'tl-f'}, el('label',{},[field.label,input])) : null,
       lines.length
         ? el('div', { class: 'listZ' },
             lines.map(l => el('div', { html: svg(l.icon || 'logs') + `<code>${esc(l.text)}</code>` })))
@@ -58,7 +64,7 @@ export function confirmBox({ title, body, lines = [], go = 'Confirm', danger = f
             input.select();
           }
         } } }, 'Copy command') : notice ? null : el('button', { on: { click: () => done(false) } }, 'Cancel'),
-        el('button', { class: 'go', on: { click: () => done(true) } }, go),
+        el('button', { class: 'go', on: { click: accept } }, go),
       ]),
       notice ? null : el('div', { class: 'escZ', html: defaultNo
         ? '<kbd>Esc</kbd> and <kbd>Enter</kbd> both leave it alone'
@@ -69,11 +75,14 @@ export function confirmBox({ title, body, lines = [], go = 'Confirm', danger = f
     paintIcons(scrim);
     scrim.classList.add('on');
     requestAnimationFrame(() =>
-      box.querySelector(defaultNo ? '.actZ button' : '.go').focus());
+      (input || box.querySelector(defaultNo ? '.actZ button' : '.go')).focus());
 
     const key = ev => {
       if (ev.key === 'Escape') done(false);
-      if (ev.key === 'Enter' && !ev.target.closest?.('[data-copy-command], textarea')) done(!defaultNo);
+      if (ev.key === 'Enter' && !ev.target.closest?.('[data-copy-command], textarea')) {
+        if (input) { ev.preventDefault(); accept(); }
+        else done(!defaultNo);
+      }
     };
     function done(answer) {
       document.removeEventListener('keydown', key);
