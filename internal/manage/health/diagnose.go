@@ -668,7 +668,7 @@ func nofileForTunnels() (int, string) {
 
 // mainPID returns a unit's main process, or 0.
 func mainPID(service string) int {
-	out, err := exec.Command("systemctl", "show", "-p", "MainPID", "--value", service).Output()
+	out, err := core.Systemctl("show", "-p", "MainPID", "--value", service)
 	if err != nil {
 		return 0
 	}
@@ -707,8 +707,7 @@ func procNofile(pid int) int {
 // answer accounts for a unit that was edited by hand or overridden by a drop-in.
 func unitNofile() int {
 	for _, t := range core.List() {
-		out, err := exec.Command("systemctl", "show", "-p", "LimitNOFILESoft",
-			"--value", app.ServiceName(t.Name)).Output()
+		out, err := core.Systemctl("show", "-p", "LimitNOFILESoft", "--value", app.ServiceName(t.Name))
 		if err != nil {
 			continue
 		}

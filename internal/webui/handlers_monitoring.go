@@ -57,12 +57,20 @@ type healthRow struct {
 
 // handleHealth runs the full diagnostic pass when the Health modal opens.
 func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	checks := manage.Diagnose()
+	diagnostics := s.diagnostics.join(manage.Diagnose)
+	inventory, ok := s.readEngines(w, r)
+	if !ok {
+		return
+	}
+	checks, ok := diagnostics.wait(w, r, 10*time.Second)
+	if !ok {
+		return
+	}
 	out := make([]healthRow, 0, len(checks))
 	for _, c := range checks {
 		out = append(out, healthRow{Group: c.Group, Name: c.Name, Level: healthLevel(c.Level), Detail: c.Detail, Fix: c.Fix})
 	}
-	engines := relayEngineChecks(r.Context())
+	engines := relayEngineChecks(inventory)
 	if who, ok := s.identify(r); ok && who.Scope >= ScopeAdmin {
 		for i := range engines {
 			if engines[i].Name == "Xray" && xraycore.UpdatesSupported() {
@@ -141,8 +149,7 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, append(engines, out...))
 }
 
-func relayEngineChecks(parent context.Context) []healthRow {
-	engines := manage.EngineChecks(parent)
+func relayEngineChecks(engines []manage.EngineCheck) []healthRow {
 	checks := make([]healthRow, 0, len(engines))
 	for _, engine := range engines {
 		installed := engine.Installed()

@@ -91,6 +91,7 @@ export function healthView(ctx) {
       const body = root.querySelector('.body4');
       if (!body) return;
       let downloads;
+      ctx.setTeardown(() => { downloads?.close(); close(); });
       /* The whole read-and-render, so "Run again" can do exactly what opening
          the screen does — rather than reopening the screen, which fights the
          dialog's own lifecycle and left it closing itself. */
@@ -100,7 +101,13 @@ export function healthView(ctx) {
         if (!preserveScroll) body.innerHTML = `<div class="hcrun">Running the checks…</div>`;
 
         let checks;
-        try { checks = await api.health(); } catch (e) { return oops(e); }
+        try { checks = await api.health(); }
+        catch (e) {
+          if (!root.isConnected) return;
+          if (!preserveScroll) body.textContent = 'Checks unavailable. Select Run again to retry.';
+          return oops(e);
+        }
+        if (!root.isConnected) return;
 
         const groups = new Map();
         for (const c of checks) {
@@ -173,6 +180,7 @@ export function healthView(ctx) {
         }
       };
       await load();
+      if (!root.isConnected) return;
       downloads = bindCoreDownloads(root, () => load(true));
 
       /* Diagnose runs on the server; asking again is just asking again. */
@@ -180,7 +188,6 @@ export function healthView(ctx) {
         .filter(b2 => /^run again$/i.test((b2.textContent || '').trim()))
         .forEach(b2 => b2.addEventListener('click', () => load()));
 
-      ctx.setTeardown(() => { downloads.close(); close(); });
     },
   }).catch(oops);
 }

@@ -263,7 +263,11 @@ func (s *stream) tryReadV1(b []byte) (n int, err error) {
 	var recycled *[]byte
 	s.bufferLock.Lock()
 	n, recycled = s.bufferRing.consumeFront(b)
+	empty := s.bufferRing.len() == 0
 	s.bufferLock.Unlock()
+	if empty {
+		s.tryHalfCloseCleanup()
+	}
 
 	if recycled != nil {
 		defaultAllocator.Put(recycled)
@@ -312,7 +316,11 @@ func (s *stream) tryReadV2(b []byte) (n int, err error) {
 		notifyConsumed = s.numRead
 		s.incr = 0 // reset incr counter
 	}
+	empty := s.bufferRing.len() == 0
 	s.bufferLock.Unlock()
+	if empty {
+		s.tryHalfCloseCleanup()
+	}
 
 	if recycled != nil {
 		defaultAllocator.Put(recycled)
@@ -362,7 +370,11 @@ func (s *stream) writeToV1(w io.Writer) (n int64, err error) {
 		if s.bufferRing.len() > 0 {
 			buf, head, _ = s.bufferRing.pop()
 		}
+		empty := s.bufferRing.len() == 0
 		s.bufferLock.Unlock()
+		if empty {
+			s.tryHalfCloseCleanup()
+		}
 
 		// write the buffer to w
 		if buf != nil {
@@ -409,7 +421,11 @@ func (s *stream) writeToV2(w io.Writer) (n int64, err error) {
 			notifyConsumed = s.numRead
 			s.incr = 0
 		}
+		empty := s.bufferRing.len() == 0
 		s.bufferLock.Unlock()
+		if empty {
+			s.tryHalfCloseCleanup()
+		}
 
 		// same as v1, write the buffer to w
 		if buf != nil {
@@ -902,6 +918,14 @@ func (s *stream) tryHalfCloseCleanup() {
 		return
 	}
 
+	// Both FINs can arrive before the reader drains the final frames.
+	// streamClosed recycles those buffers, so defer it to the last read.
+	s.bufferLock.Lock()
+	pending := s.bufferRing.len() != 0
+	s.bufferLock.Unlock()
+	if pending {
+		return
+	}
 	s.dieOnce.Do(func() {
 		close(s.die)
 	})

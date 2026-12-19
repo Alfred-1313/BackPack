@@ -332,6 +332,8 @@ type releasingConn struct {
 	release func()
 }
 
+func (c *releasingConn) UnderlyingConn() net.Conn { return c.Conn }
+
 func (c *releasingConn) Close() error {
 	c.once.Do(c.release)
 	return c.Conn.Close()

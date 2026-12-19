@@ -14,6 +14,7 @@ import { $, el, copyText, flashCopied } from '../lib/dom.js';
 
 const tplCache = new Map();
 let active = null;
+let generation = 0;
 /* Set while a close is in flight; see close() below. */
 let dismissing = false;
 
@@ -26,7 +27,11 @@ function loadCSS(name) {
   document.querySelectorAll('link[data-screen]').forEach(l => l.remove());
   const link = el('link', { rel: 'stylesheet', href: `css/screens/${name}.css`,
                             dataset: { screen: name } });
-  const done = new Promise(res => { link.onload = res; link.onerror = res; });
+  const done = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => link.onerror(), 10000);
+    link.onload = () => { clearTimeout(timer); resolve(); };
+    link.onerror = () => { clearTimeout(timer); link.remove(); reject(new Error('Screen styles unavailable. Try again.')); };
+  });
   document.head.append(link);
   return done;
 }
@@ -37,7 +42,15 @@ function dropCSS() {
 
 async function loadTemplate(name) {
   if (!tplCache.has(name)) {
-    tplCache.set(name, fetch(`views/${name}.html`).then(r => r.text()));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    tplCache.set(name, fetch(`views/${name}.html`, { signal: controller.signal })
+      .then(r => {
+        if (!r.ok) throw new Error('Screen unavailable. Try again.');
+        return r.text();
+      })
+      .catch(error => { tplCache.delete(name); throw error; })
+      .finally(() => clearTimeout(timer)));
   }
   const raw = await tplCache.get(name);
   return raw
@@ -58,8 +71,15 @@ async function loadTemplate(name) {
    when a preview held several. `bind(root, close)` wires it to data. */
 export async function openScreen(name, { pick = '.dlg', bind } = {}) {
   closeScreen();
-  await loadCSS(name);
-  const html = await loadTemplate(name);
+  const opening = generation;
+  let html;
+  try { [, html] = await Promise.all([loadCSS(name), loadTemplate(name)]); }
+  catch (error) {
+    if (opening !== generation) return;
+    dropCSS();
+    throw error;
+  }
+  if (opening !== generation) return;
 
   const holder = el('div', { html });
   const node = holder.querySelector(pick) || holder.firstElementChild;
@@ -214,7 +234,8 @@ function onKey(ev) {
 }
 
 export function closeScreen() {
-  if (!active) return;
+  generation++;
+  if (!active) { dropCSS(); return; }
   const { scrim } = active;
   const sheet = document.querySelector('link[data-screen]');
   active = null;

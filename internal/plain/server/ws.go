@@ -236,7 +236,7 @@ func (s *WsTransport) channelHandler(g *wsGen) {
 func (s *WsTransport) tunnelListener(g *wsGen) {
 	addr := s.config.BindAddr
 	upgrader := websocket.Upgrader{
-		Subprotocols: []string{network.WSDataPathProtocol},
+		Subprotocols: []string{network.WSDataPathProtocol, core.WSFinProtocol},
 		// Speed edit: 64 KiB pooled write buffers (see core.WSWriteBuffers).
 		ReadBufferSize:   16 * 1024,
 		WriteBufferSize:  64 * 1024,
