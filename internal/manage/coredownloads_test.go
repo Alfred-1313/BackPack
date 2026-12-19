@@ -71,3 +71,33 @@ func TestDownloadMissingCoresCancellationStopsTheQueue(t *testing.T) {
 		t.Fatalf("cancelled queue continued: %+v %v", report, err)
 	}
 }
+
+func TestDownloadOneCoreDoesNotInstallOthersOrReplaceAnInstalledCore(t *testing.T) {
+	installed := make(map[string]bool)
+	count := 0
+	cores := []coreUpdater{
+		{id: "xray", name: "Xray", update: func(context.Context, func(string)) error {
+			count++
+			installed["Xray"] = true
+			return nil
+		}},
+		{id: "sing-box", name: "sing-box", update: func(context.Context, func(string)) error {
+			t.Fatal("a different core was installed")
+			return nil
+		}},
+	}
+	run := func(target string) (CoreDownloadBatch, error) {
+		return downloadCores(t.Context(), target, cores, func(context.Context) map[string]bool {
+			return installed
+		}, func(CoreDownloadBatch) {}, func(string) {})
+	}
+	if batch, err := run("xray"); err != nil || len(batch.Items) != 1 || batch.Items[0].State != "installed" {
+		t.Fatalf("install: %+v %v", batch, err)
+	}
+	if batch, err := run("xray"); err != nil || len(batch.Items) != 0 || count != 1 {
+		t.Fatalf("repeat: %+v %v, installer called %d times", batch, err, count)
+	}
+	if _, err := run("backpack"); err == nil {
+		t.Fatal("BackPack was accepted as a downloadable helper")
+	}
+}

@@ -120,7 +120,8 @@ const usage = `backpack — non-interactive commands
                                         set IPv4 ping replies until reboot
   backpack version [--json]
   backpack commands                     show the command guide
-  backpack cores update --all | <core>  update to the latest stable release
+  backpack cores download --all | <core>  download and install missing cores
+  backpack cores update --all | <core>    update to the latest stable release
   sudo backpack -update                 update BackPack and the panel
 
 Run backpack with no arguments for the interactive menu.
@@ -147,7 +148,7 @@ func Run(args []string) Result {
 		}
 		return ok(CommandGuide())
 	case "cores":
-		return runCoreUpdate(args[1:])
+		return runCores(args[1:])
 	case "network":
 		return runNetwork(args[1:])
 	case "tunnel":
