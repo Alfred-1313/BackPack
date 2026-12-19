@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.79
+
+- Put `sudo backpack -update` at the top of the management command guide.
+- Add `backpack cores download <core>` and `backpack cores download --all` for missing cores. Reuse the verified installers and list each core's download and update commands.
+
 ## v2.0.78
 
 - Restore transport family selection in Add Tunnel and Edit, with the original BackPack reverse order and a separate Direct catalogue.

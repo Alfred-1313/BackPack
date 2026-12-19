@@ -140,7 +140,7 @@ func printMenu() {
 	}
 	menuItem(8, "Update", updateDesc)
 	menuItem(9, "Uninstall", "remove everything")
-	menuItem(11, "Command guide", "update commands and tunnel operations")
+	menuItem(11, "Command guide", "BackPack update, core downloads and tunnel commands")
 	menuItem(10, "Exit", "")
 	fmt.Println()
 }

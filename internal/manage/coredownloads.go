@@ -22,16 +22,45 @@ type CoreDownloadBatch struct {
 // DownloadMissingCores uses the same verified installers as individual updates.
 // Rechecking between cores also detects dependencies installed by an earlier core.
 func DownloadMissingCores(ctx context.Context, progress func(CoreDownloadBatch), log func(string)) (CoreDownloadBatch, error) {
+	return DownloadCores(ctx, "--all", progress, log)
+}
+
+// DownloadCores installs missing helpers only. BackPack itself is maintained
+// by the release updater.
+func DownloadCores(ctx context.Context, target string, progress func(CoreDownloadBatch), log func(string)) (CoreDownloadBatch, error) {
 	if os.Geteuid() != 0 {
 		return CoreDownloadBatch{}, errors.New("installing cores requires root")
 	}
-	return downloadMissingCores(ctx, coreUpdaters, CoreAvailability, progress, log)
+	return downloadCores(ctx, target, coreUpdaters, CoreAvailability, progress, log)
+}
+
+func downloadCores(ctx context.Context, target string, cores []coreUpdater, inventory func(context.Context) map[string]bool,
+	progress func(CoreDownloadBatch), log func(string)) (CoreDownloadBatch, error) {
+	if target == "--all" {
+		return downloadMissingCores(ctx, cores, inventory, progress, log)
+	}
+	for _, core := range cores {
+		if core.id != target || core.id == "backpack" {
+			continue
+		}
+		if core.supported != nil && !core.supported() {
+			return CoreDownloadBatch{}, fmt.Errorf("%s downloads are unavailable on this platform", core.name)
+		}
+		return downloadMissingCores(ctx, []coreUpdater{core}, inventory, progress, log)
+	}
+	return CoreDownloadBatch{}, fmt.Errorf("unknown downloadable core %q", target)
 }
 
 func downloadMissingCores(ctx context.Context, cores []coreUpdater, inventory func(context.Context) map[string]bool,
 	progress func(CoreDownloadBatch), log func(string)) (CoreDownloadBatch, error) {
-	installed := inventory(ctx)
 	batch := CoreDownloadBatch{Items: []CoreDownloadItem{}}
+	if err := ctx.Err(); err != nil {
+		return batch, err
+	}
+	installed := inventory(ctx)
+	if err := ctx.Err(); err != nil {
+		return batch, err
+	}
 	var selected []coreUpdater
 	for _, core := range cores {
 		if core.id == "backpack" || installed[core.name] || core.supported != nil && !core.supported() {
