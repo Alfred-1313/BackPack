@@ -65,17 +65,23 @@ function protocolChoices(kind, options) {
   if (!options.length) return '';
   const selection = selectedProtocols[kind];
   const selected = selection === null ? options.length : options.filter(o => selection.has(o.id)).length;
+  const grouped = new Map();
+  for (const option of options) {
+    const family = option.family || 'Other protocols';
+    if (!grouped.has(family)) grouped.set(family, []);
+    grouped.get(family).push(option);
+  }
   return `<details class="ct-protocol-choice" data-kind="${kind}">
     <summary>${protocolLabel(kind)} protocols <small>${selected} / ${options.length} selected</small></summary>
     <div class="ct-protocol-actions">
       <button type="button" class="tl-btn" data-protocol-choice="all">Select all</button>
       <button type="button" class="tl-btn" data-protocol-choice="none">Clear</button>
     </div>
-    <div class="ct-protocols">${options.map(o => {
+    <div class="ct-protocols">${[...grouped].map(([family, entries]) => `<div class="ct-protocol-family">${esc(family)}</div>${entries.map(o => {
       const { name, source } = transportDisplay(o.id, o.name);
       return `<label><input type="checkbox" name="${kind}" value="${esc(o.id)}" ${selection === null || selection.has(o.id) ? 'checked' : ''}>
         <span>${esc(name)} ${transportKey(source)}</span></label>`;
-    }).join('')}</div>
+    }).join('')}`).join('')}</div>
   </details>`;
 }
 

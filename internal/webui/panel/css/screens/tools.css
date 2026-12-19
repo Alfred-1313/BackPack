@@ -552,6 +552,7 @@ body[data-t="light"] .panel .tm-body{background:#fbfbfb}
   color:var(--tx2);font-size:12px;cursor:pointer;overflow-wrap:anywhere}
 .panel .ct-protocols label:hover,.panel .ct-protocols label:focus-within{background:var(--sunk)}
 .panel .ct-protocols input{flex:none;accent-color:var(--tx)}
+.panel .ct-protocol-family{grid-column:1/-1;color:var(--dim);font-size:11px;font-weight:600;padding:8px 6px 2px}
 .panel .ct-bc b{overflow-wrap:anywhere}
 
 .ct-hist { margin-top: 16px; }

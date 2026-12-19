@@ -1,13 +1,15 @@
 package manage
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 )
 
 type ConnTestTransport struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Family string `json:"family"`
 }
 
 // ConnTestTransportOptions uses the same carrier IDs as the actual test cases.
@@ -24,7 +26,8 @@ func ConnTestTransportOptions(kind string) []ConnTestTransport {
 	options := make([]ConnTestTransport, 0, len(native))
 	add := func(id string) {
 		if !slices.ContainsFunc(options, func(o ConnTestTransport) bool { return o.ID == id }) {
-			options = append(options, ConnTestTransport{ID: id, Name: ctNameOf(kind, id)})
+			_, _, family := transportMenuPosition(kind, id)
+			options = append(options, ConnTestTransport{ID: id, Name: ctNameOf(kind, id), Family: family})
 		}
 	}
 	for _, id := range native {
@@ -35,6 +38,14 @@ func ConnTestTransportOptions(kind string) []ConnTestTransport {
 			add(c.tr)
 		}
 	}
+	slices.SortStableFunc(options, func(a, b ConnTestTransport) int {
+		af, ar, _ := transportMenuPosition(kind, a.ID)
+		bf, br, _ := transportMenuPosition(kind, b.ID)
+		if af != bf {
+			return cmp.Compare(af, bf)
+		}
+		return cmp.Compare(ar, br)
+	})
 	return options
 }
 

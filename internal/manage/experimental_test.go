@@ -54,17 +54,7 @@ func TestTheExperimentalFamilyOffersSudoku(t *testing.T) {
 	if last.label != "Experimental" || len(last.entries) == 0 || last.entries[0].value != "sudoku" {
 		t.Fatalf("last family %q %+v", last.label, last.entries)
 	}
-	idx := -1
-	for i, e := range reverseTransportChoices(false) {
-		if e.value == "sudoku" {
-			idx = i + 1
-			break
-		}
-	}
-	if idx < 0 {
-		t.Fatal("sudoku not found in reverseTransportChoices")
-	}
-	restore := tui.SetInput(strings.NewReader(fmt.Sprintf("%d\n", idx)))
+	restore := tui.SetInput(strings.NewReader(reverseMenuInput(t, false, "sudoku")))
 	var got string
 	capture(t, func() { got = chooseTransport(false) })
 	restore()

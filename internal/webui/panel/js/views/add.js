@@ -1,4 +1,5 @@
 import { easyMeshName, transportOption } from '../lib/transports.js';
+import { groupTransportOptions, chooseTransportGroup } from '../lib/transport-menu.js';
 import { coreError, markCoreAvailability } from '../lib/core-availability.js';
 import { normalizeForwardPorts } from '../lib/forward-ports.js';
 /* Add a tunnel: pick the side, then the transport family, then the transport,
@@ -54,7 +55,7 @@ export function addView(ctx, replaceName = '') {
           event.stopImmediatePropagation();
           return;
         }
-        const selection = event.target.closest('[data-fn="setTr"], [data-fn="setCar"], [data-kind]');
+        const selection = event.target.closest('[data-fn="setTr"], [data-fn="setCar"], [data-fn="setReverseFamily"], [data-fn="setDirectFamily"], [data-kind]');
         if (selection) coreWarning.hidden = true;
         const button = event.target.closest('[data-core-error]');
         if (!button || !root.contains(button)) return;
@@ -172,10 +173,6 @@ export function addView(ctx, replaceName = '') {
         ['gost-direct-v2', { value: 'gost-direct-v2', mode: 'gost-direct-v2', label: 'GOST 2',
           port: true, secret: true, forward: true }],
       ]);
-      /* families */
-      /* The family list, the variants and the presets are all painted from
-         /api/tunnel/options below, once the shape is known. */
-
       /* Steps and the pick-one groups are the preview's own handlers, rebound
          in screen.js. What is chosen is remembered here, and the form follows:
          reverse and direct are two different shapes, and each side of a tunnel
@@ -185,7 +182,7 @@ export function addView(ctx, replaceName = '') {
         side: 'server',
         direction: replacement?.direction || 'reverse',
         transport: replacement?.direction === 'reverse' ? replacement.transport : null,
-        carrier: replacement?.direction === 'direct' ? replacement.transport : 'pck',
+        carrier: replacement?.direction === 'direct' ? replacement.transport : null,
         preset: null,
       };
       const mtMode = el('select', { id: 'addMTPMode' }, [
@@ -699,39 +696,66 @@ export function addView(ctx, replaceName = '') {
          engine, and the lists its fine-tune menus offer. */
       let directOpts = null;
       const directCarriers = () => directOpts?.carriers || [];
-      async function paintCarriers() {
-        const grid = directChoices.querySelector('.trgrid');
-        try { directOpts = await api.directOptions(); } catch (e) { oops(e); }
-        const carriers = [...directCarriers(), ...managedDirect.values()];
-        const editingDirect = replacement?.direction === 'direct';
-        chosen.carrier = editingDirect ? carriers.find(c => c.value === chosen.carrier)?.value : carriers[0]?.value;
-        grid.innerHTML = carriers.map(c => {
-          const needsRoot = c.needsRoot ? '<span class="root2">needs root</span>' : '';
-          return `<button class="dc${c.value === chosen.carrier ? ' on' : ''}" data-car="${esc(c.value)}"
-            data-fn="setCar" data-args="'${esc(c.value)}'" title="${esc(c.desc || '')}">
-            <span class="tn2">${transportOption(c.value, c.label)}${needsRoot}</span></button>`;
+      const reverseGrid = root.querySelector('#trlist');
+      const directGrid = directChoices.querySelector('.trgrid');
+      function familyRow(grid) {
+        const row = el('div', { class: 'fam', role: 'group', 'aria-label': 'Transport family' });
+        const label = el('div', { class: 'gl3', text: 'Transport family' });
+        grid.before(label, row);
+        const heading = grid.closest('.grp3')?.querySelector(':scope > .gl3');
+        if (heading && heading !== label) heading.hidden = true;
+        return row;
+      }
+      const familyRows = { reverse: familyRow(reverseGrid), direct: familyRow(directGrid) };
+
+      function paintMenu(direction, entries, requested) {
+        const direct = direction === 'direct';
+        const grid = direct ? directGrid : reverseGrid;
+        const field = direct ? 'carrier' : 'transport';
+        const groups = groupTransportOptions(opts.transportMenu?.[direction], entries);
+        const current = chosen[field];
+        const family = chooseTransportGroup(groups, current, requested);
+        const options = family?.entries || [];
+        if (!options.some(item => item.value === current)) {
+          // On an edit, retain the unavailable-selection warning until the
+          // operator explicitly chooses a family or transport.
+          const preserve = replacement?.direction === direction && requested === undefined;
+          chosen[field] = preserve ? null : (options.find(item => !coreError(item.value, opts.cores, chosen.side)) || options[0])?.value || null;
+        }
+        if (direction === 'reverse' && current !== chosen[field] && requested !== undefined) resetPresetFields();
+        const row = familyRows[direction];
+        const restoreFocus = row.contains(document.activeElement);
+        row.innerHTML = groups.map(group => `<button type="button" class="${group === family ? 'on' : ''}"
+          aria-pressed="${group === family}" data-fn="${direct ? 'setDirectFamily' : 'setReverseFamily'}"
+          data-args="'${esc(group.id)}'"><b>${esc(group.label)}</b></button>`).join('');
+        if (restoreFocus) row.querySelector('.on')?.focus({ preventScroll: true });
+        grid.innerHTML = options.map(item => {
+          const root2 = item.needsRoot || /needs root/i.test(item.desc || '') ? '<span class="root2">needs root</span>' : '';
+          return `<button type="button" class="${direct ? 'dc' : 'tr'}${item.value === chosen[field] ? ' on' : ''}"
+            ${direct ? 'data-car="' + esc(item.value) + '"' : ''}
+            data-fn="${direct ? 'setCar' : 'setTr'}" data-args="'${esc(item.value)}'" title="${esc(item.desc || '')}">
+            <span class="tn2">${transportOption(item.value, item.label)}${root2}</span></button>`;
         }).join('');
         markCores(grid);
+      }
+
+      function paintDirectMenu(requested) {
+        const entries = [...directCarriers(), ...managedDirect.values()];
+        paintMenu('direct', entries, requested);
+      }
+      async function paintCarriers() {
+        try { directOpts = await api.directOptions(); } catch (e) { oops(e); }
+        paintDirectMenu();
         applyShape();
         showPresetDefaults();
       }
       const carriersReady = paintCarriers();
 
-      function paintTransports() {
-        const list = root.querySelector('#trlist');
-        if (!list) return;
+      function paintTransports(requested) {
         const entries = (opts.families || []).flatMap(family => family.entries)
           .filter(item => chosen.side === 'server' || !item.iranOnly)
           .concat(chosen.side === 'server' ? [...managedReverse.values()] : []);
-        if (!entries.some(item => item.value === chosen.transport)) {
-          chosen.transport = replacement?.direction === 'reverse' ? null : entries[0]?.value || null;
-        }
-        list.innerHTML = entries.map(item => {
-          const root2 = item.needsRoot || /needs root/i.test(item.desc || '') ? '<span class="root2">needs root</span>' : '';
-          return `<button class="tr${item.value === chosen.transport ? ' on' : ''}" data-fn="setTr" data-args="'${esc(item.value)}'">
-            <span class="tn2">${transportOption(item.value, item.label)}${root2}</span></button>`;
-        }).join('');
-        markCores(list);
+        paintMenu('reverse', entries, requested);
         applyFields();
         applyPresets();
       }
@@ -1469,6 +1493,8 @@ export function addView(ctx, replaceName = '') {
           markCores(root);
         }
         if (fn === 'mode3') chosen.direction = value === 'dir' ? 'direct' : 'reverse';
+        if (fn === 'setReverseFamily') paintTransports(value);
+        if (fn === 'setDirectFamily') paintDirectMenu(value);
         if (fn === 'setTr') {
           if (chosen.transport !== value) resetPresetFields();
           chosen.transport = value;
@@ -1478,7 +1504,7 @@ export function addView(ctx, replaceName = '') {
         if (fn === 'setCar') chosen.carrier = value;
         if (fn === 'setPre' && chosen.direction === 'reverse') resetPresetFields();
         applyShape();
-        if (fn === 'setPre' || fn === 'setTr' || fn === 'setSide' || fn === 'mode3' || fn === 'setCar') showPresetDefaults(fn === 'setPre');
+        if (['setPre', 'setTr', 'setSide', 'mode3', 'setCar', 'setReverseFamily', 'setDirectFamily'].includes(fn)) showPresetDefaults(fn === 'setPre');
       });
 
       // A deliberate preset selection replaces the preceding profile's values,
