@@ -2,6 +2,13 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.77
+
+- Preserve the response when a client finishes its upload with a TCP half-close. Drain buffered mux frames before releasing the stream.
+- Negotiate directional EOF on dedicated WS and WSS data sockets. Update both endpoints for this behavior. Existing peers can still carry ordinary traffic.
+- Open the panel while slow readings recover. Bound read-only probes, share concurrent inventory checks and retry a failed module load once.
+- Keep existing tunnel settings and helper versions. See the [verification report](docs/native-upload-v2.0.77.md) for scope and test results.
+
 ## v2.0.76
 
 - Add a Gaming Connection Test with pipelined small echoes, jitter, worst RTT and a loss-aware recommendation.

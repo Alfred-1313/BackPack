@@ -186,12 +186,12 @@ router.route('/support',     over(supportView));
 router.route('/star',        over(starView));
 
 /* ---- boot ----------------------------------------------------------------
-   Hold the loading screen until the first read of the host and the tunnels
+   Hold the loading screen until the first read of the host or the tunnels
    resolves. A minimum keeps it from flashing on a fast connection; a maximum
    takes it down even if the API never answers, so a hung request cannot trap
    the page on the loader. */
 (function boot() {
-  const start = Date.now(), MIN = 700, MAX = 9000;
+  const start = Date.now(), MIN = 700, MAX = 1500;
   let done = false, settled = 0;
 
   const mark = id => {
@@ -216,7 +216,7 @@ router.route('/star',        over(starView));
 
   const a = store.loadStats().then(() => mark('read-stats'));
   const b = store.loadTunnels().then(() => mark('read-tunnels'));
-  Promise.allSettled([a, b]).then(reveal);
+  Promise.race([a, b]).then(reveal, reveal);
   setTimeout(reveal, MAX);
 })();
 

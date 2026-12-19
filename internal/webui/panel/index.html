@@ -38,6 +38,38 @@
 <link rel="stylesheet" href="css/screens/tools.css">
 
 <script nonce="__CSP_NONCE__">
+  /* A failed static import prevents main.js (and its boot timeout) from
+     running. Retry one cold start per tab, never replay a panel action. */
+  (function () {
+    const key = 'bp_boot_retry:' + location.pathname;
+    let handled = false;
+    function recover() {
+      const panel = document.getElementById('panel');
+      if (handled || !panel || !panel.hidden) return;
+      handled = true;
+      try {
+        const last = Number(sessionStorage.getItem(key) || 0);
+        if (Date.now() - last > 60000) {
+          sessionStorage.setItem(key, String(Date.now()));
+          location.reload();
+          return;
+        }
+      } catch (_) {}
+      const label = document.getElementById('boot-sub');
+      if (!label) return;
+      label.textContent = 'Panel could not load. ';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Retry';
+      retry.addEventListener('click', () => location.reload());
+      label.appendChild(retry);
+    }
+    window.addEventListener('error', event => {
+      if (event.target && event.target.type === 'module') recover();
+    }, true);
+    setTimeout(recover, 15000);
+  })();
+
   /* The theme is read before first paint so a dark panel never flashes white. */
   try {
     var t = localStorage.getItem('bp_theme') || 'dark';

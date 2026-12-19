@@ -174,6 +174,8 @@ func attemptDialWebSocket(ctx context.Context, route *Route, addr string, edgeIP
 	// Dial to the WebSocket server
 	if path == "/channel" {
 		dialer.Subprotocols = []string{network.WSDataPathProtocol}
+	} else if (mode == config.WS || mode == config.WSS) && network.IsWSDataPath(path) {
+		dialer.Subprotocols = []string{WSFinProtocol}
 	}
 	tunnelWSConn, resp, err := dialer.DialContext(ctx, wsURL, headers)
 	if err != nil {

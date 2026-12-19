@@ -43,6 +43,17 @@ async function get(path, signal) {
   return r.json();
 }
 
+// The timeout covers the body as well as the response headers.
+async function boundedRead(path, timeout = 4000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try { return await get(path, controller.signal); }
+  catch (err) {
+    if (controller.signal.aborted) throw new Error('The server took too long to respond. Try again.');
+    throw err;
+  } finally { clearTimeout(timer); }
+}
+
 async function post(path, body, signal) {
   const opts = { method: 'POST', signal };
   if (body instanceof FormData || body instanceof URLSearchParams) opts.body = body;
@@ -57,7 +68,7 @@ async function post(path, body, signal) {
 }
 
 /* ---- CLI: Manage → Status ------------------------------------------------ */
-export const stats   = () => get('/api/stats');
+export const stats   = () => boundedRead('/api/stats');
 export const tunnels = signal => get('/api/tunnels', signal);
 
 /* ---- CLI: Manage → Manage Tunnels ---------------------------------------- */
@@ -92,7 +103,7 @@ export const backhaulCreate = body => post('/api/backhaul', body);
 export const penguOptions = () => get('/api/pengu');
 export const penguCreate = form => post('/api/pengu', form);
 export const omniRun = (args, token = '') => post('/api/omni', { args, token });
-export const tunnelOptions = () => get('/api/tunnel/options');
+export const tunnelOptions = () => boundedRead('/api/tunnel/options', 14000);
 
 /* ---- Handing a tunnel's paired settings to the other server --------------- */
 /* One string carrying everything the two ends must agree on. The mirroring —
@@ -175,7 +186,7 @@ export const directPeerSetup = payload => post('/api/direct/peer-setup', payload
 export const routedPeerSetup = payload => post('/api/routed/peer-setup', payload);
 
 /* ---- CLI: Manage → Health Check / Link Test -------------------------------- */
-export const health = () => get('/api/health');
+export const health = () => boundedRead('/api/health', 24000);
 export const xrayReleases = () => get('/api/xray/releases');
 export const xrayCoreStatus = (id = '') => get('/api/xray/core?id=' + encodeURIComponent(id));
 export const xrayCoreUpdate = version => post('/api/xray/core', { version });
@@ -396,7 +407,7 @@ export const terminalURL = (cols, rows) =>
   `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}${at('/api/terminal')}?cols=${cols}&rows=${rows}`;
 
 /* ---- alerts -------------------------------------------------------------- */
-export const alerts = () => get('/api/alerts');
+export const alerts = () => boundedRead('/api/alerts');
 export const coreDownloads = id => get('/api/cores/download' + (id ? '?id=' + encodeURIComponent(id) : ''));
 export const startCoreDownloads = () => post('/api/cores/download');
 export const stopCoreDownloads = async id => {

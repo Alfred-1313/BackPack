@@ -198,6 +198,9 @@ func (s *sessionStore) clear() {
 }
 
 type server struct {
+	hostStats      panelRead[SystemStats]
+	inventory      panelRead[[]manage.EngineCheck]
+	diagnostics    panelRead[[]manage.Check]
 	mtProxyTraffic mtProxyTraffic
 	tunnelList     tunnelList
 	authMu         sync.Mutex
@@ -822,7 +825,9 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleStats(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, GatherSystem())
+	if stats, ok := s.hostStats.join(GatherSystem).wait(w, r, 3500*time.Millisecond); ok {
+		writeJSON(w, stats)
+	}
 }
 
 func (s *server) readTunnelRows() []TunnelInfo {

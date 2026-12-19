@@ -19,18 +19,27 @@ export function get() { return state; }
 
 export function subscribe(fn) {
   subs.add(fn);
-  if (state.stats) fn(state);
+  if (state.stats || state.tunnelsLoaded) fn(state);
   return () => subs.delete(fn);
 }
 
 function emit() { subs.forEach(fn => fn(state)); }
 
-export async function loadStats() {
+// A slow response must not queue more work on every tick or tab focus.
+function pollOnce(read) {
+  let pending;
+  return () => {
+    if (!pending) pending = read().finally(() => { pending = null; });
+    return pending;
+  };
+}
+
+export const loadStats = pollOnce(async () => {
   try { state.stats = await api.stats(); state.error = null; }
   catch (e) { state.error = e; }
   emit();
   return state.stats;
-}
+});
 
 export function loadTunnels() {
   if (tunnelRequest) return tunnelRequest;
@@ -52,11 +61,11 @@ export function loadTunnels() {
   return tunnelRequest;
 }
 
-export async function loadAlerts() {
+export const loadAlerts = pollOnce(async () => {
   try { state.alerts = await api.alerts(); } catch (e) { /* the badge is not worth an error */ }
   emit();
   return state.alerts;
-}
+});
 
 export function tunnel(name) { return state.tunnels.find(t => (t.routedID || t.name) === name) || null; }
 

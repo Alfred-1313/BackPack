@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,7 +19,18 @@ func Systemctl(args ...string) (string, error) { return runSystemctl(args...) }
 // runSystemctl is what Systemctl calls; a variable so a test can record the
 // calls instead of making them.
 var runSystemctl = func(args ...string) (string, error) {
-	out, err := exec.Command("systemctl", args...).CombinedOutput()
+	cmd := exec.Command("systemctl", args...)
+	// Only bound status queries. Never interrupt the service operation itself.
+	if len(args) > 0 {
+		switch args[0] {
+		case "is-active", "is-enabled", "show", "list-units", "list-unit-files":
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			cmd = exec.CommandContext(ctx, "systemctl", args...)
+			cmd.WaitDelay = 250 * time.Millisecond
+		}
+	}
+	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 
