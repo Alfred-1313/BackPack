@@ -25,16 +25,16 @@ import (
 )
 
 func TestManagedHTTPSChoicesReachBothReverseWizards(t *testing.T) {
-	for i, entry := range reverseTransportChoices(true) {
+	for _, entry := range reverseTransportChoices(true) {
 		if !managedTransport(entry.value) && entry.value != "omni:reverse-mux" {
 			continue
 		}
-		restore := tui.SetInput(strings.NewReader(fmt.Sprintf("%d\n", i+1)))
+		restore := tui.SetInput(strings.NewReader(reverseMenuInput(t, true, entry.value)))
 		var got string
 		capture(t, func() { got = chooseTransport(true) })
 		restore()
 		if got != entry.value {
-			t.Fatalf("choice %d selected %q, want %s", i+1, got, entry.value)
+			t.Fatalf("selected %q, want %s", got, entry.value)
 		}
 	}
 

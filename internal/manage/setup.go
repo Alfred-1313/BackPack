@@ -493,16 +493,26 @@ func reverseTransportChoices(extended bool) []transportEntry {
 }
 
 func chooseTransport(extended bool) string {
-	entries := reverseTransportChoices(extended)
-	options := make([]tui.Option, len(entries))
-	for i, entry := range entries {
-		options[i] = tui.Option{Title: entry.label, Desc: entry.desc}
+	groups := reverseWizardFamilies(extended)
+	for {
+		options := make([]tui.Option, len(groups))
+		for i, group := range groups {
+			options[i] = tui.Option{Title: group.label, Desc: group.desc}
+		}
+		i := tui.ChooseOpt("Select Transport Family", options)
+		if i < 0 {
+			return ""
+		}
+		group := groups[i]
+		entries := make([]tui.Option, len(group.entries))
+		for j, entry := range group.entries {
+			entries[j] = tui.Option{Title: entry.label, Desc: entry.desc}
+		}
+		j := tui.ChooseOpt("Select "+group.label+" Transport", entries)
+		if j >= 0 {
+			return group.entries[j].value
+		}
 	}
-	i := tui.ChooseOpt("Select Transport", options)
-	if i < 0 {
-		return ""
-	}
-	return entries[i].value
 }
 
 // choosePreset asks for the performance profile. Turbo is preselected because

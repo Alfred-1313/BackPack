@@ -8,6 +8,7 @@
  */
 
 import { $$, el, esc } from '../lib/dom.js';
+import { groupTransportOptions } from '../lib/transport-menu.js';
 import { NUMERIC } from '../lib/numeric.js';
 import { tunnelFieldCheck } from '../lib/tunnel-fields.js';
 import { kindLabel, flag } from '../lib/format.js';
@@ -488,6 +489,10 @@ async function wireControls(root, given) {
   if (!given) {
     try { opts = await api.tunnelOptions(); } catch (e) { /* the menus stay empty */ }
   }
+  if (opts.transportMenu?.reverse) {
+    opts = { ...opts, families: groupTransportOptions(opts.transportMenu.reverse,
+      (opts.families || []).flatMap(family => family.entries)) };
+  }
   wireControls.opts = opts;
 
   root.querySelectorAll('.sww[data-name]').forEach(sw => {
@@ -567,7 +572,12 @@ async function wireControls(root, given) {
             const trIn = root.querySelector('input[name="transport"]');
             if (tr && trIn && fam?.entries?.length && !fam.entries.some(x => x.value === trIn.value)) {
               const first = fam.entries.find(entry => !coreError(entry.value, opts.cores));
-              if (!first) return;
+              if (!first) {
+                selectFamilyFor(root, opts, trIn.value);
+                tr.dispatchEvent(new CustomEvent('repaint'));
+                oops(new Error(coreError(fam.entries[0].value, opts.cores)));
+                return;
+              }
               trIn.value = first.value;
               tr.dataset.value = first.value;
               if (tr.childNodes[0]) tr.childNodes[0].textContent = first.label;

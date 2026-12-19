@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.78
+
+- Restore transport family selection in Add Tunnel and Edit, with the original BackPack reverse order and a separate Direct catalogue.
+- Group the additional cores by their transport families while retaining the existing setup IDs, engine labels and installation checks.
+- Use the same family order in the reverse CLI and Connection Test selection, while keeping the test variants and current tunnel settings.
+
 ## v2.0.77
 
 - Preserve the response when a client finishes its upload with a TCP half-close. Drain buffered mux frames before releasing the stream.

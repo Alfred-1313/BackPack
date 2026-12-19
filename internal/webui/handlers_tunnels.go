@@ -62,8 +62,12 @@ func (s *server) handleTunnelOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{
-		"cores":                    cores,
-		"families":                 manage.TransportFamilies(),
+		"cores":    cores,
+		"families": manage.TransportFamilies(),
+		"transportMenu": map[string][]manage.TransportMenuFamily{
+			"reverse": manage.TransportMenuFamilies("reverse"),
+			"direct":  manage.TransportMenuFamilies("direct"),
+		},
 		"presets":                  manage.Presets(),
 		"setupPerformance":         manage.SetupPerformanceOptions(),
 		"waterwallProtocolDefault": waterwall.DefaultProtocol,
