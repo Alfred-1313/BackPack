@@ -3,7 +3,7 @@
  * CLI: 4 Backup & Restore, and 8 Update.
  */
 
-import { $$, esc, dialogSubtitle } from '../lib/dom.js';
+import { $$, esc, dialogSubtitle, copyText, flashCopied } from '../lib/dom.js';
 import * as api from '../api.js';
 import * as store from '../store.js';
 import { openScreen } from '../ui/screen.js';
@@ -12,6 +12,8 @@ import { confirmBox } from '../ui/confirm.js';
 import { backupError, showBackupRestore } from '../ui/backup-warning.js';
 import { svg } from '../lib/icons.js';
 import { go } from '../router.js';
+
+const stableTag = /^v\d+(?:\.\d+){2,3}$/;
 
 export async function maintView(ctx) {
   /* Opened straight from a link, this runs before the first poll, so the
@@ -38,12 +40,81 @@ export async function maintView(ctx) {
       const log = root.querySelector('#log6');
       const list = root.querySelector('#lgl');
       const lgttl = root.querySelector('#lgttl');
+      const versions = root.querySelector('#releaseVersions');
+      const choices = root.querySelector('#releaseChoice');
+      const more = root.querySelector('#releaseMore');
+      const chooseInstall = root.querySelector('#releaseInstall');
+      const releaseHint = root.querySelector('#releaseHint');
+      const receipt = root.querySelector('#releaseReceipt');
+      const receiptTitle = root.querySelector('#releaseReceiptTitle');
+      const copyToken = root.querySelector('#releaseCopyToken');
+      const copyCommand = root.querySelector('#releaseCopyCommand');
+      const tokenInput = root.querySelector('#releaseToken');
+      let releasePage = 0;
+      let releasesController;
+      let installedVersion = s.version;
+      let latest = '';
       let releaseAvailable = false;
       let watching = false;
       let closed = false;
       let poll;
       let updateCheckController;
       let reconnectUntil = 0;
+
+      const syncInstall = () => {
+        const busy = watching || !signIn.hidden;
+        install.disabled = busy || !releaseAvailable;
+        choices.disabled = busy || !choices.value;
+        chooseInstall.disabled = choices.disabled;
+        more.disabled = busy || !!releasesController;
+      };
+
+      const loadVersions = async () => {
+        if (closed || watching || !signIn.hidden || releasesController) return;
+        const controller = new AbortController();
+        releasesController = controller;
+        const timeout = setTimeout(() => controller.abort(), 18000);
+        syncInstall();
+        releaseHint.textContent = 'Loading releases…';
+        try {
+          const result = await api.updateReleases(releasePage + 1, controller.signal);
+          if (closed) return;
+          releasePage++;
+          installedVersion = result.current || installedVersion;
+          const selected = choices.value;
+          if (releasePage === 1 && result.tags.length) choices.replaceChildren();
+          for (const tag of result.tags) {
+            if ([...choices.options].some(o => o.value === tag)) continue;
+            choices.add(new Option(tag === installedVersion ? tag + ' · Installed' : tag, tag));
+          }
+          if (selected) choices.value = selected;
+          more.hidden = !result.more;
+          more.textContent = 'Load older releases';
+          releaseHint.textContent = choices.value
+            ? 'Stable releases with signed assets for this server.'
+            : 'No compatible releases on this page.';
+        } catch (e) {
+          if (closed || requireSignIn(e)) return;
+          releaseHint.textContent = 'Could not load releases. Try again.';
+          more.hidden = false;
+          more.textContent = 'Retry';
+        } finally {
+          clearTimeout(timeout);
+          releasesController = undefined;
+          if (!closed) syncInstall();
+        }
+      };
+
+      versions.addEventListener('toggle', () => {
+        if (versions.open && !releasePage) loadVersions();
+      });
+      more.addEventListener('click', loadVersions);
+      copyToken.addEventListener('click', async () => {
+        flashCopied(copyToken, await copyText(tokenInput.value, root));
+      });
+      copyCommand.addEventListener('click', async () => {
+        flashCopied(copyCommand, await copyText(`sudo backpack release apply '${tokenInput.value}'`, root));
+      });
 
       signIn.addEventListener('click', () => {
         const base = api.base();
@@ -60,6 +131,7 @@ export async function maintView(ctx) {
         lgttl.textContent = 'Sign-in required';
         hint.textContent = 'Your session ended. Sign in again to reconnect to the panel.';
         signIn.hidden = false;
+        syncInstall();
         if (!document.querySelector('.cfZ.on')) signIn.focus();
         return true;
       };
@@ -68,6 +140,7 @@ export async function maintView(ctx) {
         if (closed || watching || updateCheckController || !signIn.hidden) return;
         recheck.disabled = true;
         install.hidden = true;
+        latest = '';
         releaseAvailable = false;
         next.textContent = '\u2014';
         hint.textContent = 'Checking for updates\u2026';
@@ -79,6 +152,7 @@ export async function maintView(ctx) {
           if (closed || !signIn.hidden) return;
           if (u.tag) next.textContent = u.tag;
           if (!u.error && u.tag) {
+            latest = u.tag;
             releaseAvailable = !!u.available;
             install.disabled = watching || !releaseAvailable;
             install.hidden = false;
@@ -116,7 +190,7 @@ export async function maintView(ctx) {
 
       const drain = async () => {
         try {
-          const st = await api.updateStatus(AbortSignal.timeout(6000));
+          const st = await api.updateStatus(AbortSignal.timeout(6000), true);
           if (closed || !signIn.hidden) return;
           log.hidden = false;
           log.classList.toggle('run', st.running);
@@ -128,6 +202,22 @@ export async function maintView(ctx) {
             return `<li class="${cls}"><span>${esc(l)}</span></li>`;
           }).join('');
           list.scrollTop = list.scrollHeight;
+          const token = /^backpack-release:\/\/1\/(v\d+(?:\.\d+){2,3})\/[a-f0-9]{64}$/.exec(st.release_token || '');
+          if (token && !st.running && !st.error) {
+            const first = receipt.hidden;
+            receiptTitle.textContent = token[1] + ' verified · Install on Kharej';
+            tokenInput.value = token[0];
+            installedVersion = token[1];
+            root.querySelector('.now6').textContent = installedVersion;
+            dialogSubtitle(root, s, installedVersion);
+            for (const option of choices.options) {
+              if (option.value) option.textContent = option.value +
+                (option.value === installedVersion ? ' · Installed' : '');
+            }
+            if (latest === installedVersion) releaseAvailable = false;
+            receipt.hidden = false;
+            if (first) receipt.scrollIntoView({ block: 'nearest' });
+          }
           if (st.restarting) return reconnect();
           reconnectUntil = 0;
           if (st.running) {
@@ -138,7 +228,7 @@ export async function maintView(ctx) {
           watching = false;
           recheck.textContent = 'Check again';
           recheck.disabled = false;
-          install.disabled = !releaseAvailable;
+          syncInstall();
           hint.textContent = st.error || 'Maintenance finished.';
         } catch (e) {
           if (!closed && !requireSignIn(e) && signIn.hidden) reconnect();
@@ -155,12 +245,15 @@ export async function maintView(ctx) {
       const startJob = async submit => {
         if (watching || closed || !signIn.hidden) return;
         watching = true;
-        install.disabled = recheck.disabled = true;
+        receipt.hidden = true;
+        tokenInput.value = '';
+        recheck.disabled = true;
+        syncInstall();
         try { await submit(); }
         catch (e) {
           watching = false;
           if (!closed && !requireSignIn(e) && signIn.hidden) {
-            install.disabled = !releaseAvailable;
+            syncInstall();
             recheck.disabled = false;
             oops(e);
           }
@@ -171,15 +264,32 @@ export async function maintView(ctx) {
         drain();
       };
 
-      install.addEventListener('click', async () => {
+      const installVersion = async version => {
+        if (!version) return;
+        const parts = v => (v || '').replace(/^v/, '').split('.').map(Number);
+        const installedParts = parts(installedVersion);
+        const difference = parts(version).map((part, i) => part - (installedParts[i] || 0)).find(Boolean);
+        const older = difference < 0;
         if (!await confirmBox({
-          title: 'Install the update?',
-          body: 'A restore point is saved first, and rolled back if the tunnels don\u2019t return.',
-          go: 'Install',
+          title: `Install ${esc(version)}?`,
+          body: older
+            ? 'This older version may have fewer features. A restore point is saved before the services restart.'
+            : 'A restore point is saved first. BackPack rolls back if active tunnels fail to start.',
+          go: 'Install ' + version,
+          danger: older,
         })) return;
-        await startJob(api.updateStart);
-      });
+        await startJob(stableTag.test(version) ? () => api.installRelease(version) : api.updateStart);
+      };
+      install.addEventListener('click', () => installVersion(latest));
+      chooseInstall.addEventListener('click', () => installVersion(choices.value));
       checkUpdate(from === 'health');
+      api.updateStatus(AbortSignal.timeout(6000)).then(st => {
+        if (closed || watching || !signIn.hidden || !(st.running || st.restarting || st.release_token)) return;
+        watching = true;
+        recheck.disabled = true;
+        syncInstall();
+        drain();
+      }).catch(() => {});
 
       /* ---- restore points ----
          Each one can be rolled back to now — Update → Restore Points in the
@@ -238,6 +348,7 @@ export async function maintView(ctx) {
       ctx.setTeardown(() => {
         closed = true;
         updateCheckController?.abort();
+        releasesController?.abort();
         clearTimeout(poll);
         close();
       });

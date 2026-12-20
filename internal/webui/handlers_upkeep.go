@@ -333,13 +333,35 @@ func localUpdateView() map[string]any {
 // runUpkeep runs one long job on the update log the Maintenance screen already
 // follows, and restarts the panel last, after the outcome is recorded.
 func runUpkeep(job func(logf func(string)) error) bool {
+	return runUpkeepRelease(func(logf func(string)) (string, error) {
+		return "", job(logf)
+	})
+}
+
+func runUpkeepRelease(job func(logf func(string)) (string, error)) bool {
 	if !updateProgress.tryStart() {
 		return false
 	}
 	go func() {
-		err := job(updateProgress.log)
-		updateProgress.finish(err, core.DeferredRestartPending(app.WebUIService))
+		token, err := job(updateProgress.log)
+		handoff := updateProgress.finishRelease(err, core.DeferredRestartPending(app.WebUIService), token)
+		if handoff != nil {
+			// Old binaries cannot show the token after a restart. Give the
+			// open Maintenance dialog a chance to receive it first.
+			timer := time.NewTimer(15 * time.Second)
+			select {
+			case <-handoff:
+				timer.Stop()
+				time.Sleep(500 * time.Millisecond)
+			case <-timer.C:
+			}
+		}
 		manage.FinishDeferredRestarts()
+		if handoff != nil {
+			updateProgress.mu.Lock()
+			updateProgress.handoff = nil
+			updateProgress.mu.Unlock()
+		}
 	}()
 	return true
 }

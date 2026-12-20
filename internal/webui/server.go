@@ -491,6 +491,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/password", s.requireAdmin(s.handlePassword))
 	mux.HandleFunc("/api/update", s.requireAuth(s.handleUpdate))
 	mux.HandleFunc("/api/update/status", s.requireAuth(s.handleUpdateStatus))
+	mux.HandleFunc("/api/update/releases", s.requireAdmin(s.handleUpdateReleases))
+	mux.HandleFunc("/api/update/release", s.requireAdmin(s.handleUpdateRelease))
 	mux.HandleFunc("/api/panelport", s.requireAdmin(s.handlePanelPort))
 	mux.HandleFunc("/api/panelcert", s.requireAdmin(s.handlePanelCert))
 	mux.HandleFunc("/api/backup/export", s.requireAdmin(s.handleBackupExport))
@@ -959,6 +961,52 @@ func (s *server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *server) handleUpdateReleases(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	page := 1
+	if raw := r.URL.Query().Get("page"); raw != "" {
+		var err error
+		page, err = strconv.Atoi(raw)
+		if err != nil || page < 1 || page > 100 {
+			http.Error(w, "invalid release page", http.StatusBadRequest)
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	releases, err := manage.ListUpdateReleases(ctx, page)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	releases.More = releases.More && page < 100
+	writeJSON(w, releases)
+}
+
+func (s *server) handleUpdateRelease(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var choice struct {
+		Version string `json:"version"`
+	}
+	if decodeJSON(w, r, &choice) != nil || choice.Version == "" {
+		http.Error(w, "choose a BackPack release first", http.StatusBadRequest)
+		return
+	}
+	if !runUpkeepRelease(func(logf func(string)) (string, error) {
+		return manage.ApplyRelease(choice.Version, logf)
+	}) {
+		http.Error(w, "Another BackPack update or restore is running.", http.StatusConflict)
+		return
+	}
+	writeJSON(w, map[string]string{"status": "started"})
+}
+
 // updateAnswer is the last "is there a newer release" answer, kept a while.
 //
 // Asking GitHub is the slow part of opening Settings or Maintenance — seconds
@@ -1045,15 +1093,17 @@ type updateRecord struct {
 	restarting bool
 	lines      []string
 	err        string
+	release    string
+	handoff    chan struct{}
 }
 
 func (u *updateRecord) tryStart() bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.running {
+	if u.running || u.handoff != nil {
 		return false
 	}
-	u.running, u.restarting, u.lines, u.err = true, false, nil, ""
+	u.running, u.restarting, u.lines, u.err, u.release = true, false, nil, "", ""
 	return true
 }
 
@@ -1068,25 +1118,40 @@ func (u *updateRecord) log(line string) {
 	u.lines = append(u.lines, line)
 }
 
-func (u *updateRecord) finish(err error, restarting bool) {
+func (u *updateRecord) finishRelease(err error, restarting bool, release string) <-chan struct{} {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.running, u.restarting = false, restarting
 	if err != nil {
 		u.err = err.Error()
+		return nil
 	}
+	u.release = release
+	if release != "" && restarting {
+		u.handoff = make(chan struct{}, 1)
+	}
+	return u.handoff
 }
 
-func (u *updateRecord) snapshot() (bool, bool, []string, string) {
+func (u *updateRecord) snapshot() (bool, bool, []string, string, string, chan struct{}) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.running, u.restarting, append([]string(nil), u.lines...), u.err
+	return u.running, u.restarting, append([]string(nil), u.lines...), u.err, u.release, u.handoff
 }
 
 // handleUpdateStatus reports the progress of a running or finished update.
 func (s *server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
-	running, restarting, lines, errMsg := updateProgress.snapshot()
-	writeJSON(w, map[string]any{"running": running, "restarting": restarting, "log": lines, "error": errMsg})
+	running, restarting, lines, errMsg, release, handoff := updateProgress.snapshot()
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{"running": running, "restarting": restarting, "log": lines, "error": errMsg, "release_token": release})
+	if handoff != nil && r.URL.Query().Get("release") == "1" {
+		if http.NewResponseController(w).Flush() == nil {
+			select {
+			case handoff <- struct{}{}:
+			default:
+			}
+		}
+	}
 }
 
 // handlePanelPort moves the web panel itself to a new port. The response is

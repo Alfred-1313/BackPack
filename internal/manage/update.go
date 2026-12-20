@@ -595,10 +595,11 @@ func extractBinaryTo(archive, dest string) error {
 }
 
 // downloadVerifiedUpdate returns the archive after verifying its checksum and signature.
-func downloadVerifiedUpdate(tag, dir string, report updateReporter) (string, error) {
+func downloadVerifiedUpdate(pin releasePin, dir string, report updateReporter) (string, string, error) {
+	tag := pin.tag
 	archive, err := downloadAsset(tag, dir, report)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	// Confirm the archive is the file the release actually publishes before it
@@ -615,12 +616,12 @@ func downloadVerifiedUpdate(tag, dir string, report updateReporter) (string, err
 	sums, want, cerr := fetchChecksums(ctx, tag, filepath.Base(archive))
 	if cerr != nil {
 		os.Remove(archive)
-		return "", fmt.Errorf("could not fetch the checksum list for %s, so the download cannot be "+
+		return "", "", fmt.Errorf("could not fetch the checksum list for %s, so the download cannot be "+
 			"verified: %w\nInstall offline instead — see the README", tag, cerr)
 	}
 	if want == "" {
 		os.Remove(archive)
-		return "", fmt.Errorf("release %s publishes no checksum for %s, so the download cannot be "+
+		return "", "", fmt.Errorf("release %s publishes no checksum for %s, so the download cannot be "+
 			"verified\nInstall offline instead — see the README", tag, filepath.Base(archive))
 	}
 	// The signature first, because it is what says the list itself is the
@@ -628,11 +629,15 @@ func downloadVerifiedUpdate(tag, dir string, report updateReporter) (string, err
 	// the check this closes — see releasesig.go.
 	if serr := verifyChecksumSignature(ctx, tag, sums); serr != nil {
 		os.Remove(archive)
-		return "", serr
+		return "", "", serr
+	}
+	if err := pin.verifyManifest(sums); err != nil {
+		os.Remove(archive)
+		return "", "", err
 	}
 	if verr := verifyChecksum(archive, want); verr != nil {
 		os.Remove(archive)
-		return "", fmt.Errorf("the downloaded release failed verification: %w", verr)
+		return "", "", fmt.Errorf("the downloaded release failed verification: %w", verr)
 	}
 	if releasesAreSigned() {
 		report.log("Signature and checksum verified.")
@@ -643,7 +648,7 @@ func downloadVerifiedUpdate(tag, dir string, report updateReporter) (string, err
 		report.log("Checksum verified (this build pins no release key, so the checksum list itself is unverified).")
 	}
 
-	return archive, nil
+	return archive, fmt.Sprintf("%x", sha256.Sum256(sums)), nil
 }
 
 func lockUpdate() (*os.File, error) {
@@ -692,37 +697,53 @@ func ApplyUpdate(logf func(string)) (bool, error) {
 }
 
 func applyUpdate(report updateReporter) (bool, error) {
+	return applyRelease(releasePin{}, nil, report)
+}
+
+func applyRelease(pin releasePin, installed *releasePin, report updateReporter) (bool, error) {
+	explicit := installed != nil
+	if explicit {
+		if !stableReleaseTag.MatchString(pin.tag) {
+			return false, errors.New("choose a stable BackPack release, for example v2.0.80")
+		}
+		if !releasesAreSigned() {
+			return false, errors.New("this build has no trusted BackPack release key")
+		}
+	}
 	report.enter(updateCheck, "")
 	lock, err := lockUpdate()
 	if err != nil {
 		return false, err
 	}
 	defer lock.Close()
-	ctx := context.Background()
-	tag, err := latestTag(ctx)
-	if err != nil {
-		return false, err
-	}
 	current := installedVersion()
 	if !versionValidRe.MatchString(current) {
 		return false, fmt.Errorf("could not determine the installed Backpack version")
 	}
-	available, err := releaseBuildAvailable(ctx, tag, current)
-	if err != nil {
-		return false, err
-	}
-	if !available {
-		report.log("Already up to date (" + current + ").")
-		return false, nil
+	if !explicit {
+		ctx := context.Background()
+		pin.tag, err = latestTag(ctx)
+		if err != nil {
+			return false, err
+		}
+		available, err := releaseBuildAvailable(ctx, pin.tag, current)
+		if err != nil {
+			return false, err
+		}
+		if !available {
+			report.log("Already up to date (" + current + ").")
+			return false, nil
+		}
 	}
 
+	tag := pin.tag
 	report.enter(updateDownload, "")
 	work, err := os.MkdirTemp("", "backpack-update-")
 	if err != nil {
 		return false, fmt.Errorf("could not prepare the update download: %w", err)
 	}
 	defer os.RemoveAll(work)
-	archive, err := downloadVerifiedUpdate(tag, work, report)
+	archive, manifest, err := downloadVerifiedUpdate(pin, work, report)
 	if err != nil {
 		return false, err
 	}
@@ -736,12 +757,23 @@ func applyUpdate(report updateReporter) (bool, error) {
 	if err := extractBinaryTo(archive, binary); err != nil {
 		return false, err
 	}
-	if out, err := runBounded(binary, 5*time.Second, "-v"); err != nil || parseVer(versionLine(out)) != parseVer(tag) {
+	if out, err := runBounded(binary, 5*time.Second, "-v"); err != nil ||
+		(explicit && versionLine(out) != tag) || (!explicit && parseVer(versionLine(out)) != parseVer(tag)) {
 		return false, fmt.Errorf("the downloaded binary did not report version %s", tag)
 	}
 
+	if explicit && tag == current {
+		have, haveErr := fileSHA256(app.BinPath)
+		want, wantErr := fileSHA256(binary)
+		if haveErr == nil && wantErr == nil && have == want {
+			*installed = releasePin{tag: tag, manifest: manifest}
+			report.enter(updateComplete, tag+" is already installed and verified.")
+			return false, nil
+		}
+	}
+
 	report.enter(updateSnapshot, "Taking a safety snapshot...")
-	snap, err := backup.TakeSnapshot("pre-update")
+	snap, err := backup.TakeVersionedSnapshot("pre-update", current)
 	if err != nil {
 		return false, fmt.Errorf("could not take a safety snapshot: %w", err)
 	}
@@ -754,13 +786,18 @@ func applyUpdate(report updateReporter) (bool, error) {
 		return false, err
 	}
 
-	prepareUpdatedServer(tag, report.log)
+	if !newerVersion(current, tag) {
+		prepareUpdatedServer(tag, report.log)
+	}
 	later, err := restartAndCheckUpdate(snap, tunnels, panelActive, report)
 	if err != nil {
 		return false, err
 	}
 	report.enter(updateComplete, "Update complete — now running "+tag+".")
 	restartLast(later, report.log)
+	if explicit {
+		*installed = releasePin{tag: tag, manifest: manifest}
+	}
 	return true, nil
 }
 

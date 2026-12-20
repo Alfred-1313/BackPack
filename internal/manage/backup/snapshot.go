@@ -39,7 +39,13 @@ func Root() string { return app.InstallDir + "/snapshots" }
 // TakeSnapshot copies the running binary and the whole config directory into a
 // timestamped folder so a failed update or a bad config change can be undone.
 func TakeSnapshot(reason string) (Snapshot, error) {
-	stamp := time.Now().Format("20060102-150405")
+	return TakeVersionedSnapshot(reason, app.Version)
+}
+
+// TakeVersionedSnapshot records the installed binary's version when the updater
+// itself might be running from a different release.
+func TakeVersionedSnapshot(reason, version string) (Snapshot, error) {
+	stamp := time.Now().Format("20060102-150405.000000000")
 	dir := filepath.Join(Root(), reason+"-"+stamp)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return Snapshot{}, err
@@ -65,7 +71,7 @@ func TakeSnapshot(reason string) (Snapshot, error) {
 	}
 	meta := SnapshotMeta{
 		Stamp:   stamp,
-		Version: app.Version,
+		Version: version,
 		Created: time.Now().UTC().Format(time.RFC3339),
 		Reason:  reason,
 		Tunnels: names,
