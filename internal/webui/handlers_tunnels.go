@@ -70,7 +70,7 @@ func (s *server) handleTunnelOptions(w http.ResponseWriter, r *http.Request) {
 		},
 		"presets":                  manage.Presets(),
 		"setupPerformance":         manage.SetupPerformanceOptions(),
-		"waterwallProtocolDefault": waterwall.DefaultProtocol,
+		"waterwallProtocolDefault": waterwall.SetupDefaultProtocol,
 		"backhaulAnyTLSSNI":        backhaulpremium.DefaultAnyTLSSNI,
 		"mtProxyReverse":           mtProxyReverseCarriers,
 		"spoofProfiles":            manage.SpoofProfiles(),

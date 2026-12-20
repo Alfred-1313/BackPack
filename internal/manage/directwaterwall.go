@@ -21,7 +21,7 @@ func (n NewDirectTunnel) waterWallSpec(side directSide, existing string) (l3Spec
 		return l3Spec{}, err
 	}
 	if n.WaterWallProtocol == 0 {
-		n.WaterWallProtocol = waterwall.DefaultProtocol
+		n.WaterWallProtocol = waterwall.SetupDefaultProtocol
 	}
 	if err := waterwall.Validate(n.WaterWallProtocol, n.WaterWallWorkers); err != nil {
 		return l3Spec{}, err
@@ -145,6 +145,9 @@ func applyWaterWallPeer(n NewDirectTunnel) (LinkApplied, error) {
 }
 
 func sameWaterWallPeer(have config.L3Config, want l3Spec) bool {
+	if have.WaterWallProtocol == 0 {
+		have.WaterWallProtocol = waterwall.DefaultProtocol
+	}
 	return have.Carrier == l3.CarrierWaterWall && have.Mode == "listen" &&
 		sameGREEndpoint(have.Addr, want.Addr) && have.LocalIP == want.LocalIP &&
 		hostOf(have.PeerIP) == hostOf(want.PeerIP) && have.MTU == want.MTU &&

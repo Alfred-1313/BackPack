@@ -358,15 +358,19 @@ func ApplyDirectTunnel(n NewDirectTunnel) (service string, active bool, created 
 		out, err := applyGREPeer(n, false, false, false)
 		return out.Service, out.Active, err == nil && !out.Updated, err
 	}
-	name, body, err := directBody(n)
+	spec, err := n.spec()
+	if err != nil {
+		return "", false, false, err
+	}
+	name, body, err := directBodyFromSpec(spec)
 	if err != nil {
 		return "", false, false, err
 	}
 	if err := pckRunnable(n.Carrier); err != nil {
 		return "", false, false, err
 	}
-	if n.Carrier == l3.CarrierWaterWall {
-		if err := ensureWaterWallTunnel(n.WaterWallProtocol, n.Side == "iran"); err != nil {
+	if spec.Carrier == l3.CarrierWaterWall {
+		if err := ensureWaterWallTunnel(spec.WaterWallProtocol, spec.Side == sideIran); err != nil {
 			return "", false, false, err
 		}
 	}

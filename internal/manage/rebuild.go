@@ -20,6 +20,7 @@ import (
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/manage/tunnelspec"
 	"github.com/backpack/backpack/internal/tunnel/l3"
+	"github.com/backpack/backpack/internal/waterwall"
 )
 
 const rebuildScheme = "backpack://b."
@@ -248,6 +249,9 @@ func readRebuild(name string) (RebuildInfo, error) {
 }
 
 func directRebuildOf(name string, c config.L3Config) *DirectRebuild {
+	if c.Carrier == l3.CarrierWaterWall && c.WaterWallProtocol == 0 {
+		c.WaterWallProtocol = waterwall.DefaultProtocol
+	}
 	settings := directSettingsFrom(name, c)
 	settings.Token = ""
 	peer := strings.Trim(c.Addr, "[]")

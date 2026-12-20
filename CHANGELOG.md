@@ -2,6 +2,10 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.81
+
+- Default new WaterWall Packet Tunnel setups to outer IP protocol 17. Keep the protocol editable and share the chosen value with the peer; existing tunnels and older setup links keep their effective protocol.
+
 ## v2.0.80
 
 - Choose a signed stable BackPack release in Maintenance and switch to a previous or newer build using the existing restore points and service health checks.

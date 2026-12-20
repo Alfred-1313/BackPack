@@ -58,8 +58,46 @@ func TestWaterWallConnectionTestUsesProtocol17(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if permanent.WaterWallProtocol != waterwall.DefaultProtocol {
-		t.Fatalf("permanent WaterWall setup default changed: got %d, want %d", permanent.WaterWallProtocol, waterwall.DefaultProtocol)
+	if permanent.WaterWallProtocol != 17 {
+		t.Fatalf("permanent WaterWall setup must default to 17, got %d", permanent.WaterWallProtocol)
+	}
+	link, err := DecodeShareLink(pendingShareLinkFrom(permanent, "192.0.2.1", linkExtras{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	peerSpec, err := MirrorForPeer(link).ToNewDirectTunnel().spec()
+	if err != nil || peerSpec.WaterWallProtocol != 17 {
+		t.Fatalf("new tunnel's peer did not keep protocol 17: %+v, %v", peerSpec, err)
+	}
+}
+
+func TestWaterWallLegacyProtocolSurvivesEditAndSetup(t *testing.T) {
+	for _, protocol := range []int{0, 136, 17, 18} {
+		want := protocol
+		if want == 0 {
+			want = 136
+		}
+		form := NewDirectTunnel{Carrier: l3.CarrierWaterWall, Name: "ww-existing", Side: "iran",
+			GRELocal: "192.0.2.1", PeerAddr: "192.0.2.2", LocalIP: "10.213.251.1/30", PeerIP: "10.213.251.2"}
+		form.WaterWallProtocol = protocol
+		spec, err := form.spec()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Simulate a configuration written before the explicit setting existed.
+		spec.WaterWallProtocol = protocol
+		cfg := decode(t, spec.Render()).L3
+		if rebuild := directRebuildOf(form.Name, cfg); rebuild.WaterWallProtocol != want {
+			t.Fatalf("edit changed saved protocol %d to %d", protocol, rebuild.WaterWallProtocol)
+		}
+		link, err := DecodeShareLink(pendingShareLinkFrom(spec, form.GRELocal, linkExtras{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		peer, err := MirrorForPeer(link).ToNewDirectTunnel().spec()
+		if err != nil || peer.WaterWallProtocol != want {
+			t.Fatalf("setup changed saved protocol %d to %d: %v", protocol, peer.WaterWallProtocol, err)
+		}
 	}
 }
 
