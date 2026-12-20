@@ -207,12 +207,16 @@ export async function maintView(ctx) {
             const first = receipt.hidden;
             receiptTitle.textContent = token[1] + ' verified · Install on Kharej';
             tokenInput.value = token[0];
+            installedVersion = token[1];
+            root.querySelector('.now6').textContent = installedVersion;
+            dialogSubtitle(root, s, installedVersion);
+            for (const option of choices.options) {
+              if (option.value) option.textContent = option.value +
+                (option.value === installedVersion ? ' · Installed' : '');
+            }
+            if (latest === installedVersion) releaseAvailable = false;
             receipt.hidden = false;
             if (first) receipt.scrollIntoView({ block: 'nearest' });
-            if (!st.restarting) {
-              root.querySelector('.now6').textContent = installedVersion = token[1];
-              if (latest === installedVersion) releaseAvailable = false;
-            }
           }
           if (st.restarting) return reconnect();
           reconnectUntil = 0;
