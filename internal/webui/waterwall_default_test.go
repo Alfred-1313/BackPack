@@ -17,7 +17,7 @@ func TestPanelWaterWallDefaultMatchesCore(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &options); err != nil {
 		t.Fatal(err)
 	}
-	if options.Protocol != waterwall.DefaultProtocol {
-		t.Fatalf("panel default %d differs from permanent core default %d", options.Protocol, waterwall.DefaultProtocol)
+	if options.Protocol != 17 || options.Protocol != waterwall.SetupDefaultProtocol {
+		t.Fatalf("panel default %d differs from the new tunnel default (17)", options.Protocol)
 	}
 }

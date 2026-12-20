@@ -21,6 +21,7 @@ import (
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/tunnel/l3"
+	"github.com/backpack/backpack/internal/waterwall"
 )
 
 // Handing a tunnel's settings to the other server.
@@ -612,6 +613,9 @@ func MirrorForPeer(l ShareLink) PeerForm {
 		switch l.Tr {
 		case l3.CarrierWaterWall:
 			f.WaterWallProtocol, f.WaterWallWorkers = l.WaterWallProtocol, l.WaterWallWorkers
+			if f.WaterWallProtocol == 0 {
+				f.WaterWallProtocol = waterwall.DefaultProtocol
+			}
 			paired = append(paired, "waterwallProtocol")
 		case l3.CarrierL2TPv3:
 			f.L2TPTunnelID, f.L2TPPeerTunnelID = l.L2TPPeerTunnelID, l.L2TPTunnelID
@@ -884,6 +888,9 @@ func shareLinkOf(name, host string, cfg config.Config) (string, error) {
 		l.L2TPSessionID, l.L2TPPeerSessionID = cfg.L3.L2TPSessionID, cfg.L3.L2TPPeerSessionID
 		if l.Tr == l3.CarrierWaterWall {
 			l.WaterWallProtocol, l.WaterWallWorkers = cfg.L3.WaterWallProtocol, cfg.L3.WaterWallWorkers
+			if l.WaterWallProtocol == 0 {
+				l.WaterWallProtocol = waterwall.DefaultProtocol
+			}
 			if cfg.L3.WaterWallPeerWorkers != nil {
 				l.WaterWallWorkers = *cfg.L3.WaterWallPeerWorkers
 			}

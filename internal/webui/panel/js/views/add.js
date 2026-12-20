@@ -318,11 +318,11 @@ export function addView(ctx, replaceName = '') {
       const wwIranWorkers = waterWallField('waterWallIranWorkers', 'Iran workers', 0, 64);
       const wwPeerWorkers = waterWallField('waterWallPeerWorkers', 'Kharej workers', 0, 64);
       wwIranWorkers.input.placeholder = wwPeerWorkers.input.placeholder = '0 (automatic)';
-      const waterWallDefaultProtocol = Number(opts.waterwallProtocolDefault) || 136;
+      const waterWallDefaultProtocol = Number(opts.waterwallProtocolDefault) || 17;
       const waterWallProtocol = el('input', { id: 'waterWallProtocol', type: 'number', min: 1, max: 254, value: waterWallDefaultProtocol });
       const waterWallProtocolRow = el('div', { class: 'f3' },
         el('label', { for: waterWallProtocol.id, text: 'Outer IP protocol number' }), waterWallProtocol,
-        el('div', { class: 'hint', text: `Default: ${waterWallDefaultProtocol}. Legacy protocol 17 requires the network to preserve DSCP markings.` }),
+        el('div', { class: 'hint', text: `Default: ${waterWallDefaultProtocol}. Protocol 17 requires the network to preserve DSCP markings for permanent tunnels.` }),
         el('div', { class: 'hint' }, [
           el('a', { href: 'https://en.wikipedia.org/wiki/List_of_IP_protocol_numbers', target: '_blank',
             rel: 'noopener noreferrer', text: 'List of IP protocol numbers' }),

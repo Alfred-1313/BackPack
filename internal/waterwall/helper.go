@@ -21,11 +21,13 @@ const (
 	Label             = "WaterWall"
 	Version           = "v1.6.0"
 	Protocol17Version = "v1.44.3"
-	DefaultProtocol   = 136
-	TestProtocol      = 17
-	DefaultMTU        = 1500
-	maxCoreSize       = 16 << 20
-	coreDir           = "/usr/local/lib/backpack/helpers/waterwall"
+	// DefaultProtocol is the implicit protocol in existing configuration files.
+	DefaultProtocol      = 136
+	TestProtocol         = 17
+	SetupDefaultProtocol = TestProtocol
+	DefaultMTU           = 1500
+	maxCoreSize          = 16 << 20
+	coreDir              = "/usr/local/lib/backpack/helpers/waterwall"
 )
 
 type build struct {
