@@ -21,13 +21,6 @@ body[data-t="light"]{--field:#ffffff}
 .dlg .btn6.solid{background:var(--tx);color:var(--bg);border-color:transparent}
 .dlg .btn6.solid:hover{opacity:.9;background:var(--tx)}
 .dlg .btn6[disabled]{opacity:.4;cursor:default}
-.dlg .release6{padding:12px 13px;border:1px solid var(--ln);border-radius:14px}
-.dlg .release6 summary{cursor:pointer;font-weight:620}
-.dlg .release6 .release-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
-.dlg .release6 .release-field{min-width:0;box-sizing:border-box;flex:1;padding:8px 10px;
-  background:var(--bg);color:var(--tx);border:1px solid var(--ln);border-radius:9px;font:inherit}
-.dlg .release6 .release-token{width:100%;margin-top:8px;font-family:monospace}
-.dlg .release6 p{margin:8px 0 0;color:var(--dim);line-height:1.55}
 .dlg .btn6.warn{border-color:color-mix(in srgb,var(--er) 45%,transparent);color:var(--er)}
 .dlg .btn6.warn:hover{background:color-mix(in srgb,var(--er) 10%,transparent)}
 .dlg .note6{font-size:11px;color:var(--dim);line-height:1.6;margin-top:11px}
