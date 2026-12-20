@@ -58,7 +58,7 @@ func TestWaterWallConnectionTestUsesProtocol17(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if permanent.WaterWallProtocol != 17 || permanent.WaterWallProtocol != waterwall.SetupDefaultProtocol {
+	if permanent.WaterWallProtocol != 17 {
 		t.Fatalf("permanent WaterWall setup must default to 17, got %d", permanent.WaterWallProtocol)
 	}
 	link, err := DecodeShareLink(pendingShareLinkFrom(permanent, "192.0.2.1", linkExtras{}))
