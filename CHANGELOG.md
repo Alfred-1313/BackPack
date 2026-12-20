@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.80
+
+- Choose a signed stable BackPack release in Maintenance and switch to a previous or newer build using the existing restore points and service health checks.
+- After installation, copy a release token or a ready-to-run command to install the same signed release on Kharej.
+
 ## v2.0.79
 
 - Put `sudo backpack -update` at the top of the management command guide.

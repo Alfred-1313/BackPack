@@ -54,6 +54,23 @@ func exitCLI(r cli.Result) {
 //   - Menu mode:    `backpack`  (no arguments)
 //     Opens the interactive management CLI on the VPS.
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "release" {
+		if len(os.Args) != 4 || os.Args[2] != "apply" {
+			fmt.Fprintln(os.Stderr, "Usage: sudo backpack release apply '<release token>'")
+			os.Exit(2)
+		}
+		if os.Geteuid() != 0 {
+			fmt.Fprintln(os.Stderr, "Run this command with sudo.")
+			os.Exit(1)
+		}
+		err := manage.RunTerminalRelease(os.Stdout, os.Args[3])
+		manage.FinishDeferredRestarts()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "mtproxy" {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		err := mtproxy.Command(ctx, os.Args[2:], os.Stdin, os.Stdout)

@@ -325,7 +325,9 @@ export const relays       = () => get('/api/relays');
 /* ---- CLI: 8 Update ------------------------------------------------------- */
 export const updateCheck  = (refresh = false, signal) => get(refresh ? '/api/update?refresh=1' : '/api/update', signal);
 export const updateStart  = () => post('/api/update', undefined);
-export const updateStatus = signal => get('/api/update/status', signal);
+export const updateStatus = (signal, release = false) => get(release ? '/api/update/status?release=1' : '/api/update/status', signal);
+export const updateReleases = (page, signal) => get('/api/update/releases?page=' + page, signal);
+export const installRelease = version => post('/api/update/release', { version });
 export const restorePoints = () => get('/api/restorepoints');
 export const channel      = () => get('/api/channel');
 /* The handler takes the channel by name and answers with the name it set;

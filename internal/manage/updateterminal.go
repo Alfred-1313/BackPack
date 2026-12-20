@@ -16,8 +16,24 @@ import (
 // RunTerminalUpdate runs the ordinary updater with terminal progress when stdout
 // supports it. Redirected output keeps the existing chronological log.
 func RunTerminalUpdate(out *os.File) error {
+	return runTerminalUpdate(out, applyUpdate)
+}
+
+// RunTerminalRelease applies the same pin generated in the authenticated panel.
+func RunTerminalRelease(out *os.File, token string) error {
+	pin, err := parseReleaseToken(token)
+	if err != nil {
+		return err
+	}
+	var installed releasePin
+	return runTerminalUpdate(out, func(report updateReporter) (bool, error) {
+		return applyRelease(pin, &installed, report)
+	})
+}
+
+func runTerminalUpdate(out *os.File, apply func(updateReporter) (bool, error)) error {
 	if !ctIsTerminal(out) || os.Getenv("NO_COLOR") != "" {
-		_, err := ApplyUpdate(func(line string) { fmt.Fprintln(out, line) })
+		_, err := apply(updateReporter{log: func(line string) { fmt.Fprintln(out, line) }})
 		return err
 	}
 	width := func() int {
@@ -27,7 +43,7 @@ func RunTerminalUpdate(out *os.File) error {
 		}
 		return max(1, min(68, int(size.Col)-1))
 	}
-	return showTerminalUpdate(out, width, applyUpdate)
+	return showTerminalUpdate(out, width, apply)
 }
 
 type terminalUpdate struct {
