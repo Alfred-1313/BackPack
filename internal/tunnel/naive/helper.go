@@ -16,6 +16,7 @@ import (
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/singboxcore"
+	"github.com/backpack/backpack/internal/utils/subproc"
 	"github.com/backpack/backpack/internal/xraycore"
 	"github.com/sirupsen/logrus"
 )
@@ -200,17 +201,12 @@ func startManagedWithConfig(parent context.Context, binary, mode, addr string, e
 		if label == "Xray" {
 			args = []string{"run", "-test", "-c", file}
 		}
-		cmd := exec.CommandContext(checkCtx, binary, args...)
-		configureProcess(cmd)
-		cmd.Cancel = func() error { return killProcess(cmd.Process) }
+		cmd := exec.Command(binary, args...)
 		cmd.Env = env
 		// Use actual file descriptors so failures remain diagnosable without
 		// copy pipes that descendants could retain after the leader exits.
 		cmd.Stdout, cmd.Stderr = output, output
-		err = cmd.Run()
-		if cmd.Process != nil {
-			_ = killProcess(cmd.Process)
-		}
+		err = subproc.Run(checkCtx, cmd, 2*time.Second)
 		stop()
 		if err != nil {
 			cancel()
@@ -240,20 +236,18 @@ func startManagedWithConfig(parent context.Context, binary, mode, addr string, e
 				args = []string{"-C", file}
 			}
 			cmd := exec.Command(binary, args...)
-			configureProcess(cmd)
 			cmd.Env = env
 			cmd.Stdout, cmd.Stderr = output, output
-			if err := cmd.Start(); err != nil {
+			proc, err := subproc.Start(cmd)
+			if err != nil {
 				log.Warnf("%s %s helper could not start: %v; retrying in one second", label, mode, err)
 				if !sleep(ctx, time.Second) {
 					return
 				}
 				continue
 			}
-			exited := make(chan error, 1)
-			go func() { exited <- cmd.Wait(); close(exited) }()
-			if err := waitReady(ctx, addr, mode, exited); err != nil {
-				stopChild(cmd, exited)
+			if err := waitReady(ctx, addr, mode, proc.Done(), proc.Wait); err != nil {
+				_ = proc.Stop(2 * time.Second)
 				if ctx.Err() != nil {
 					ready <- ctx.Err()
 					return
@@ -269,15 +263,13 @@ func startManagedWithConfig(parent context.Context, binary, mode, addr string, e
 				first = false
 				ready <- nil
 			}
-			log.Infof("%s %s helper started (PID %d)", label, mode, cmd.Process.Pid)
+			log.Infof("%s %s helper started (PID %d)", label, mode, proc.PID())
 			select {
 			case <-ctx.Done():
-				stopChild(cmd, exited)
+				_ = proc.Stop(2 * time.Second)
 				return
-			case <-exited:
+			case <-proc.Done():
 				reportReadiness(ctx, false)
-				// Also remove descendants after the leader has exited.
-				_ = killProcess(cmd.Process)
 				if ctx.Err() != nil {
 					return
 				}
@@ -304,18 +296,7 @@ func startManagedWithConfig(parent context.Context, binary, mode, addr string, e
 	}
 }
 
-func stopChild(cmd *exec.Cmd, exited <-chan error) {
-	_ = terminateProcess(cmd.Process)
-	select {
-	case <-exited:
-	case <-time.After(2 * time.Second):
-		_ = killProcess(cmd.Process)
-		<-exited
-	}
-	_ = killProcess(cmd.Process)
-}
-
-func waitReady(ctx context.Context, addr, mode string, exited <-chan error) error {
+func waitReady(ctx context.Context, addr, mode string, exited <-chan struct{}, exitErr func() error) error {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
@@ -330,9 +311,9 @@ func waitReady(ctx context.Context, addr, mode string, exited <-chan error) erro
 	until := time.Now().Add(10 * time.Second)
 	for time.Now().Before(until) {
 		select {
-		case err := <-exited:
+		case <-exited:
 			// Put no helper output or credentials in the tunnel log.
-			return fmt.Errorf("%s %s helper exited before readiness: %v", helperLabel(mode), mode, err)
+			return fmt.Errorf("%s %s helper exited before readiness: %v", helperLabel(mode), mode, exitErr())
 		case <-ctx.Done():
 			return ctx.Err()
 		default:

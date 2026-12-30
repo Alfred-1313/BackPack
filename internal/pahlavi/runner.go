@@ -16,6 +16,7 @@ import (
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
+	"github.com/backpack/backpack/internal/utils/subproc"
 )
 
 const Label = "Pahlavi"
@@ -194,13 +195,11 @@ func Run(ctx context.Context, name string, c config.PahlaviConfig) error {
 		return err
 	}
 	defer release()
-	cmd := exec.CommandContext(ctx, "python3", "-u", filepath.Join(dir, "Pahlavi.py"))
+	cmd := exec.Command("python3", "-u", filepath.Join(dir, "Pahlavi.py"))
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = append(os.Environ(), fmt.Sprintf("PAHLAVI_POOL=%d", c.Pool), "PYTHONDONTWRITEBYTECODE=1")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 4 * time.Second
-	err = cmd.Run()
+	err = subproc.Run(ctx, cmd, 4*time.Second)
 	if ctx.Err() != nil {
 		return nil
 	}

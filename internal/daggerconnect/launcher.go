@@ -1,7 +1,7 @@
 package daggerconnect
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,6 +22,54 @@ import (
 	"github.com/backpack/backpack/internal/peerprobe"
 	"github.com/backpack/backpack/internal/utils/subproc"
 )
+
+const maxLicenseLogPending = 16 * 1024
+
+type licenseRedactor struct {
+	out     io.Writer
+	secret  []byte
+	pending []byte
+}
+
+func (r *licenseRedactor) Write(p []byte) (int, error) {
+	r.pending = append(r.pending, p...)
+	if i := bytes.LastIndexByte(r.pending, '\n'); i >= 0 {
+		if _, err := r.out.Write(r.redact(r.pending[:i+1])); err != nil {
+			return 0, err
+		}
+		r.pending = append(r.pending[:0], r.pending[i+1:]...)
+		if len(r.pending) == 0 && cap(r.pending) > maxLicenseLogPending {
+			r.pending = nil
+		}
+		return len(p), nil
+	}
+	if len(r.pending) > maxLicenseLogPending {
+		keep := min(len(r.secret), len(r.pending))
+		flush := len(r.pending) - keep
+		if flush > 0 {
+			if _, err := r.out.Write(r.redact(r.pending[:flush])); err != nil {
+				return 0, err
+			}
+			r.pending = append(r.pending[:0], r.pending[flush:]...)
+		}
+	}
+	return len(p), nil
+}
+
+func (r *licenseRedactor) Flush() {
+	if len(r.pending) == 0 {
+		return
+	}
+	_, _ = r.out.Write(r.redact(r.pending))
+	r.pending = nil
+}
+
+func (r *licenseRedactor) redact(b []byte) []byte {
+	if len(r.secret) == 0 {
+		return b
+	}
+	return bytes.ReplaceAll(b, r.secret, []byte("[redacted]"))
+}
 
 const (
 	FreeVersion        = "v4.3.1-free"
@@ -228,23 +276,8 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		}
 		defer stopProbe()
 	}
-	rd, wr := io.Pipe()
-	defer rd.Close()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		reader := bufio.NewReader(rd)
-		for {
-			line, err := reader.ReadString('\n')
-			if line != "" {
-				fmt.Fprint(os.Stderr, strings.ReplaceAll(line, c.License, "[redacted]"))
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	cmd.Stdout, cmd.Stderr = wr, wr
+	redactor := &licenseRedactor{out: os.Stderr, secret: []byte(c.License)}
+	cmd.Stdout, cmd.Stderr = redactor, redactor
 	if c.Flavor == "tun" {
 		if _, err := net.InterfaceByName(TUNInterface(name)); err != nil {
 			defer func() {
@@ -255,8 +288,7 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		}
 	}
 	err = subproc.Run(ctx, cmd, 5*time.Second)
-	_ = wr.Close()
-	<-done
+	redactor.Flush()
 	if ctx.Err() != nil {
 		return nil
 	}

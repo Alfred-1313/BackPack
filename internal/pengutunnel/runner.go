@@ -17,10 +17,10 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/utils/subproc"
 )
 
 const Version = "v6.3.1"
@@ -249,12 +249,10 @@ func Run(ctx context.Context, name string, c config.PenguConfig) error {
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, core, "-config", f.Name())
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 4 * time.Second
+	cmd := exec.Command(core, "-config", f.Name())
 	log := &redactedLog{key: c.Key, license: license, cancel: cancel}
 	cmd.Stdout, cmd.Stderr = log, log
-	err = cmd.Run()
+	err = subproc.Run(runCtx, cmd, 4*time.Second)
 	log.flush()
 	if ctx.Err() != nil {
 		return nil

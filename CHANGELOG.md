@@ -2,6 +2,13 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.83
+
+- Migrate the remaining external helper core runners (`Matrix`, `Pahlavi`, `PenguTunnel`, `WaterWall`, `Naive`/`AnyTLS`/`Xray`/`GOST`, and `UDP Padder`) onto `internal/utils/subproc` so every subprocess uses a locked OS thread for Linux `Pdeathsig`, a dedicated process group, and full group teardown without premature thread-exit kills.
+- Replace `bufio.Scanner` in `UDP Padder` with a bounded line reader so oversized log lines cannot stall stdout draining or wedge the pipe.
+- Bound log redaction buffers in `udp2raw` (64 KiB) and `DaggerConnect` (16 KiB) while preserving secret redaction across chunk boundaries, and cap the Layer-3 FEC pending queue while resetting emptied slice headers.
+- Close failed Kharej Connection Test `join` instances immediately instead of leaving them tracked until session shutdown.
+
 ## v2.0.82
 
 - Supervise external helper cores (`udp2raw`, `C-Tunnel`, `WatTunnel`, `EZTunnel`, `Paqet`, `CP-Tunnel`, `DaggerConnect`, `Backhaul Premium`, and `EasyTier`) and Connection Test engine subprocesses in dedicated process groups with Linux `Pdeathsig` on a locked OS thread and full group teardown, preventing orphaned `udp2raw` processes from spinning at 100% CPU after an abrupt parent exit.

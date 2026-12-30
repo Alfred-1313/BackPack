@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/internal/metrics"
+	"github.com/backpack/backpack/internal/utils/subproc"
 	"github.com/backpack/backpack/internal/waterwall"
 	"golang.org/x/sys/unix"
 )
@@ -124,39 +124,29 @@ func (t *Tunnel) runWaterWall(ctx context.Context) error {
 		return err
 	}
 
-	child, cancel := context.WithCancel(ctx)
 	// TunDevice sets the host-wide rp_filter by default. A private mount
 	// namespace keeps /proc/sys read-only for the child and its commands.
 	script := `mount --bind /proc/sys /proc/sys
 mount -o remount,bind,ro /proc/sys
 exec "$1"`
-	cmd := exec.CommandContext(child, "unshare", "--mount", "--propagation", "private",
+	cmd := exec.Command("unshare", "--mount", "--propagation", "private",
 		"sh", "-ec", script, "waterwall", path)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), firewallEnv...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 4 * time.Second
-	if err := cmd.Start(); err != nil {
-		cancel()
+	proc, err := subproc.Start(cmd)
+	if err != nil {
 		return fmt.Errorf("start WaterWall core: %w", err)
 	}
-	ended := make(chan struct{})
-	var exitErr error
-	go func() {
-		exitErr = cmd.Wait()
-		close(ended)
-	}()
-	defer func() { cancel(); <-ended }()
+	defer func() { _ = proc.Stop(4 * time.Second) }()
 	deadline := time.NewTimer(10 * time.Second)
 	defer deadline.Stop()
 	for !linkExists(c.Iface) {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-ended:
-			return fmt.Errorf("WaterWall exited before creating %s: %v", c.Iface, exitErr)
+		case <-proc.Done():
+			return fmt.Errorf("WaterWall exited before creating %s: %v", c.Iface, proc.Wait())
 		case <-deadline.C:
 			return fmt.Errorf("WaterWall did not create %s", c.Iface)
 		case <-time.After(100 * time.Millisecond):
@@ -176,8 +166,8 @@ exec "$1"`
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-ended:
-			return fmt.Errorf("WaterWall test core exited: %v", exitErr)
+		case <-proc.Done():
+			return fmt.Errorf("WaterWall test core exited: %v", proc.Wait())
 		}
 	}
 	probe, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", net.JoinHostPort(hostPart(c.LocalIP), waterWallProbePort))

@@ -224,3 +224,28 @@ func TestFECSchemeValidation(t *testing.T) {
 		t.Error("a disabled scheme still wrapped the carrier")
 	}
 }
+
+func TestFECPendingQueueIsBounded(t *testing.T) {
+	c := &fecCarrier{}
+	addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1234}
+	total := maxFECPending + 25
+	for i := range total {
+		c.enqueuePending([]byte(fmt.Sprintf("pkt-%d", i)), addr)
+	}
+	if len(c.pending) != maxFECPending {
+		t.Fatalf("expected pending capped at %d, got %d", maxFECPending, len(c.pending))
+	}
+	buf := make([]byte, 64)
+	n, _, ok := c.takePending(buf)
+	if !ok || string(buf[:n]) != "pkt-25" {
+		t.Fatalf("expected oldest surviving packet pkt-25, got ok=%v data=%q", ok, string(buf[:n]))
+	}
+	for range maxFECPending - 1 {
+		if _, _, ok := c.takePending(buf); !ok {
+			t.Fatal("expected remaining queued packet")
+		}
+	}
+	if len(c.pending) != 0 {
+		t.Fatalf("expected empty pending slice after drain, got %d", len(c.pending))
+	}
+}

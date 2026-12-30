@@ -286,6 +286,8 @@ func applyFirewall(ctx context.Context, name string, c config.UDP2RawConfig) (fu
 	}, nil
 }
 
+const maxLogPending = 64 * 1024
+
 // The upstream startup banner includes the key at info level. Redact complete
 // lines so an arbitrary split between child-process writes cannot leak it.
 type redactedLog struct {
@@ -299,6 +301,16 @@ func (l *redactedLog) Write(p []byte) (int, error) {
 	l.pending = append(l.pending, p...)
 	i := bytes.LastIndexByte(l.pending, '\n')
 	if i < 0 {
+		if len(l.pending) > maxLogPending {
+			keep := min(len(l.secret), len(l.pending))
+			flush := len(l.pending) - keep
+			if flush > 0 {
+				if _, err := l.out.Write(bytes.ReplaceAll(l.pending[:flush], l.secret, []byte("[redacted]"))); err != nil {
+					return 0, err
+				}
+				l.pending = append(l.pending[:0], l.pending[flush:]...)
+			}
+		}
 		return len(p), nil
 	}
 	if l.line != nil {
@@ -310,6 +322,9 @@ func (l *redactedLog) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	l.pending = append(l.pending[:0], l.pending[i+1:]...)
+	if len(l.pending) == 0 && cap(l.pending) > maxLogPending {
+		l.pending = nil
+	}
 	return len(p), nil
 }
 
