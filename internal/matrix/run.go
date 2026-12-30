@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/utils/subproc"
 )
 
 func writeConfig(dir, iface string, c config.MatrixConfig) error {
@@ -82,20 +82,14 @@ func Run(ctx context.Context, name string, c config.MatrixConfig, log io.Writer)
 		return err
 	}
 	defer os.RemoveAll(state)
-	child, cancel := context.WithCancel(ctx)
-	defer cancel()
-	cmd := exec.CommandContext(child, path, "-D", "-d1", "-c", dir, "--pidfile="+filepath.Join(dir, "tinc.pid"))
+	cmd := exec.Command(path, "-D", "-d1", "-c", dir, "--pidfile="+filepath.Join(dir, "tinc.pid"))
 	cmd.Env = append(os.Environ(), "BACKPACK_MATRIX_STATE="+state)
 	cmd.Stdout, cmd.Stderr = log, log
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 3 * time.Second
-	if err := cmd.Start(); err != nil {
+	proc, err := subproc.Start(cmd)
+	if err != nil {
 		return err
 	}
-	done := make(chan struct{})
-	var exitErr error
-	go func() { exitErr = cmd.Wait(); close(done) }()
-	defer func() { cancel(); <-done }()
+	defer func() { _ = proc.Stop(3 * time.Second) }()
 	start, stop := context.WithTimeout(ctx, 12*time.Second)
 	defer stop()
 	poll := time.NewTicker(100 * time.Millisecond)
@@ -107,8 +101,8 @@ func Run(ctx context.Context, name string, c config.MatrixConfig, log io.Writer)
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-done:
-			return fmt.Errorf("tincd stopped before creating its interface: %v", exitErr)
+		case <-proc.Done():
+			return fmt.Errorf("tincd stopped before creating its interface: %v", proc.Wait())
 		case <-start.Done():
 			return errors.New("tincd did not create its network interface")
 		case <-poll.C:
@@ -133,8 +127,8 @@ func Run(ctx context.Context, name string, c config.MatrixConfig, log io.Writer)
 	select {
 	case <-ctx.Done():
 		return nil
-	case <-done:
-		return fmt.Errorf("tincd stopped: %v", exitErr)
+	case <-proc.Done():
+		return fmt.Errorf("tincd stopped: %v", proc.Wait())
 	}
 }
 

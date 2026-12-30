@@ -127,3 +127,25 @@ func TestCTReapWorkspacesSweepsUDP2RawOnlyWhenIdle(t *testing.T) {
 		t.Fatalf("expected 1 firewall sweep when idle, got %d", got)
 	}
 }
+
+func TestCTExtraWorkerClosesFailedJoinImmediately(t *testing.T) {
+	dir := t.TempDir()
+	w := &ctExtraWorker{
+		dir:       dir,
+		ports:     &ctExtraPorts{},
+		instances: make(map[string]*ctExtraInstance),
+	}
+	// Passing an invalid udp2raw payload fails join without lingering in w.instances.
+	_, err := w.perform(context.Background(), ConnTestLink{Host: "127.0.0.1"}, ctExtraJob{
+		Action: "join",
+		Name:   "bpct0123456789ab",
+		Mode:   "udp2raw-faketcp",
+		Token:  "not-json",
+	})
+	if err == nil {
+		t.Fatal("expected join error for invalid payload")
+	}
+	if len(w.instances) != 0 {
+		t.Fatalf("expected failed join not to remain in worker instances, got %d", len(w.instances))
+	}
+}

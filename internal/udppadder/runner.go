@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/backpack/backpack/internal/utils/subproc"
 	"golang.org/x/sys/unix"
 )
 
@@ -177,7 +179,7 @@ func validInterface(name string) bool {
 }
 
 type worker struct {
-	cmd   *exec.Cmd
+	proc  *subproc.Process
 	ready chan struct{}
 	done  chan struct{}
 	err   error
@@ -192,19 +194,16 @@ type Pair struct {
 func (p *Pair) Stop() {
 	p.closed.Do(func() {
 		defer p.lock.Close()
+		var wg sync.WaitGroup
 		for _, w := range p.workers {
-			_ = w.cmd.Process.Signal(syscall.SIGTERM)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		for _, w := range p.workers {
-			select {
-			case <-w.done:
-			case <-ctx.Done():
-				_ = w.cmd.Process.Kill()
+			wg.Add(1)
+			go func(w *worker) {
+				defer wg.Done()
+				_ = w.proc.Stop(3 * time.Second)
 				<-w.done
-			}
+			}(w)
 		}
+		wg.Wait()
 		if len(p.workers) == 0 {
 			return
 		}
@@ -292,22 +291,32 @@ func Start(ctx context.Context, endpoint string, dial bool) (_ *Pair, err error)
 		args := []string{"-oL", "-eL", filepath.Join(dir, helper.name), "-i", iface, "-p", rawPort}
 		args = append(args, helper.options...)
 		cmd := exec.Command("stdbuf", args...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
 			return nil, err
 		}
 		cmd.Stderr = cmd.Stdout
-		if err := cmd.Start(); err != nil {
+		proc, err := subproc.Start(cmd)
+		if err != nil {
 			return nil, err
 		}
-		w := &worker{cmd: cmd, ready: make(chan struct{}), done: make(chan struct{})}
+		w := &worker{proc: proc, ready: make(chan struct{}), done: make(chan struct{})}
 		p.workers = append(p.workers, w)
 		go func() {
-			s := bufio.NewScanner(stdout)
+			r := bufio.NewReaderSize(stdout, 16*1024)
 			ready, failed, installed := 0, false, false
-			for s.Scan() {
-				line := s.Text()
+			for {
+				part, isPrefix, err := r.ReadLine()
+				if err != nil {
+					break
+				}
+				for isPrefix {
+					_, isPrefix, err = r.ReadLine()
+					if err != nil {
+						break
+					}
+				}
+				line := string(part)
 				fmt.Fprintf(os.Stderr, "%s: %s\n", helper.name, line)
 				failed = failed || strings.Contains(line, "[nft] FAILED")
 				installed = installed || strings.Contains(line, "[nft] Rules added.")
@@ -318,8 +327,12 @@ func Start(ctx context.Context, endpoint string, dial bool) (_ *Pair, err error)
 					close(w.ready)
 					ready++
 				}
+				if err != nil {
+					break
+				}
 			}
-			w.err = cmd.Wait()
+			_, _ = io.Copy(io.Discard, r)
+			w.err = proc.Wait()
 			close(w.done)
 		}()
 		select {

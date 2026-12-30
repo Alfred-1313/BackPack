@@ -88,3 +88,29 @@ func TestParseInputDeleteRules(t *testing.T) {
 		t.Fatalf("unexpected exact match rules: %v", exactRules)
 	}
 }
+
+func TestUDP2RawRedactedLogBoundsMemoryWithoutNewline(t *testing.T) {
+	secret := "super-secret-udp2raw-key-12345678"
+	var out bytes.Buffer
+	log := redactedLog{out: &out, secret: []byte(secret)}
+	prefix := strings.Repeat("a", maxLogPending-10)
+	chunk := prefix + secret + strings.Repeat("b", 128*1024)
+	if n, err := log.Write([]byte(chunk)); err != nil || n != len(chunk) {
+		t.Fatalf("Write failed: %d %v", n, err)
+	}
+	if len(log.pending) > maxLogPending {
+		t.Fatalf("pending buffer exceeded bound: %d > %d", len(log.pending), maxLogPending)
+	}
+	if _, err := log.Write([]byte("\n")); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), secret) {
+		t.Fatal("secret leaked across bounded flush")
+	}
+	if !strings.Contains(out.String(), "[redacted]") {
+		t.Fatal("expected redacted marker in output")
+	}
+	if log.pending != nil {
+		t.Fatalf("expected oversized backing array to be released, got cap=%d len=%d", cap(log.pending), len(log.pending))
+	}
+}

@@ -372,10 +372,21 @@ func (w *ctExtraWorker) perform(ctx context.Context, link ConnTestLink, job ctEx
 		}
 		instance := &ctExtraInstance{dir: w.dir}
 		err := instance.join(ctx, link, job)
+		if err != nil {
+			if instance.name != "" || instance.helper != nil || instance.echo != nil {
+				cleanupCtx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+				closeErr := instance.close(cleanupCtx)
+				cancel()
+				if closeErr != nil && instance.name != "" {
+					w.instances[job.Name] = instance
+				}
+			}
+			return 0, err
+		}
 		if instance.name != "" {
 			w.instances[job.Name] = instance
 		}
-		return 0, err
+		return 0, nil
 	}
 	return 0, errors.New("invalid test operation")
 }

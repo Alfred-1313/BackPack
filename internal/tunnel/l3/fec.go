@@ -347,6 +347,8 @@ func (c *fecCarrier) ReadFrom(p []byte) (int, net.Addr, error) {
 	}
 }
 
+const maxFECPending = fecWindow * 16
+
 // takePending pops one rebuilt packet, if there is one.
 func (c *fecCarrier) takePending(p []byte) (int, net.Addr, bool) {
 	c.recvMu.Lock()
@@ -357,7 +359,21 @@ func (c *fecCarrier) takePending(p []byte) (int, net.Addr, bool) {
 	r := c.pending[0]
 	c.pending[0] = fecReady{}
 	c.pending = c.pending[1:]
+	if len(c.pending) == 0 {
+		c.pending = c.pending[:0]
+	}
 	return copy(p, r.data), r.addr, true
+}
+
+// enqueuePending appends a rebuilt or deferred packet while bounding memory.
+// The caller holds recvMu.
+func (c *fecCarrier) enqueuePending(payload []byte, addr net.Addr) {
+	if len(c.pending) >= maxFECPending {
+		c.pending[0] = fecReady{}
+		copy(c.pending, c.pending[1:])
+		c.pending = c.pending[:len(c.pending)-1]
+	}
+	c.pending = append(c.pending, fecReady{data: append([]byte(nil), payload...), addr: addr})
 }
 
 // absorb files a shard and, when a group can be completed, queues whatever it
@@ -443,7 +459,7 @@ func (c *fecCarrier) rebuild(g *fecGroup) {
 		}
 		if payload, ok := trimShard(work[i]); ok {
 			g.delivered[i] = true
-			c.pending = append(c.pending, fecReady{data: append([]byte(nil), payload...), addr: g.addr})
+			c.enqueuePending(payload, g.addr)
 		}
 	}
 }
@@ -654,7 +670,7 @@ func (c *fecBatchCarrier) ReadBatch(bufs [][]byte, sizes []int, froms []net.Addr
 func (c *fecBatchCarrier) queue(payload []byte, addr net.Addr) {
 	c.recvMu.Lock()
 	defer c.recvMu.Unlock()
-	c.pending = append(c.pending, fecReady{data: append([]byte(nil), payload...), addr: addr})
+	c.enqueuePending(payload, addr)
 }
 
 // drain moves rebuilt packets into bufs from slot out on, and returns the new
