@@ -15,12 +15,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/assetfetch"
 	"github.com/backpack/backpack/internal/peerprobe"
+	"github.com/backpack/backpack/internal/utils/subproc"
 )
 
 const (
@@ -194,10 +194,10 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 		return err
 	}
 	defer releaseGuard()
-	cmd := exec.CommandContext(ctx, binary, "-c", f.Name())
+	cmd := exec.Command(binary, "-c", f.Name())
 	cmd.Env = os.Environ()
 	if c.Free {
-		cmd = coreCommand(ctx, binary, "-c", f.Name())
+		cmd = coreCommand(context.Background(), binary, "-c", f.Name())
 	}
 	env := cmd.Env
 	if c.Flavor == "tun" {
@@ -211,7 +211,6 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 	cmd.Env = env
 	cmd.WaitDelay = 5 * time.Second
 	if c.Free {
-		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 		version := FreeVersion
 		if tag, ok := strings.CutPrefix(filepath.Base(filepath.Dir(binary)), "release-amd64-"); ok {
 			version = tag
@@ -255,7 +254,7 @@ func Run(ctx context.Context, name string, c config.DaggerConfig) error {
 			}()
 		}
 	}
-	err = cmd.Run()
+	err = subproc.Run(ctx, cmd, 5*time.Second)
 	_ = wr.Close()
 	<-done
 	if ctx.Err() != nil {

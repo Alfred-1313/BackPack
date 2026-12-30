@@ -12,10 +12,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/utils/subproc"
 )
 
 const Prefix = "ctunnel-"
@@ -177,11 +177,9 @@ func Run(ctx context.Context, name string, c config.CTunnelConfig) error {
 	}
 	state := filepath.Join("/run/ctunnel/l4", device(name))
 	defer os.RemoveAll(state)
-	cmd := exec.CommandContext(ctx, filepath.Join(versionDir(tag), engine), "-config", path)
+	cmd := exec.Command(filepath.Join(versionDir(tag), engine), "-config", path)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 4 * time.Second
-	if err := cmd.Run(); err != nil && ctx.Err() == nil {
+	if err := subproc.Run(ctx, cmd, 4*time.Second); err != nil && ctx.Err() == nil {
 		return fmt.Errorf("C-Tunnel engine stopped: %w", err)
 	}
 	return nil

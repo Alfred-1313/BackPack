@@ -19,12 +19,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
+	"github.com/backpack/backpack/internal/utils/subproc"
 )
 
 const (
@@ -701,51 +701,46 @@ func Run(ctx context.Context, name string, c config.CPTunnelConfig) error {
 		return err
 	}
 
-	startChild := func(bin string, args []string, env []string) (*exec.Cmd, error) {
-		cmd := exec.CommandContext(runCtx, bin, args...)
+	startChild := func(bin string, args []string, env []string) (*subproc.Process, error) {
+		cmd := exec.Command(bin, args...)
 		cmd.Env = env
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-		cmd.WaitDelay = 4 * time.Second
-		if err := cmd.Start(); err != nil {
-			return nil, err
-		}
-		return cmd, nil
+		return subproc.Start(cmd)
 	}
 
 	cpEnv := append(os.Environ(), "CP_TUNNEL_DIR="+work)
-	var cpCmd, xrayCmd *exec.Cmd
+	var cpProc, xrayProc *subproc.Process
 
 	if c.Side == "kharej" {
-		xrayCmd, err = startChild(xrayBin, []string{"run", "-c", xrayPath}, os.Environ())
+		xrayProc, err = startChild(xrayBin, []string{"run", "-c", xrayPath}, os.Environ())
 		if err != nil {
 			return fmt.Errorf("start CP-Tunnel Xray exit core: %w", err)
 		}
 		if err := waitTCPListen(runCtx, net.JoinHostPort("127.0.0.1", strconv.Itoa(int(corePort))), 6*time.Second); err != nil {
 			cancel()
-			_ = xrayCmd.Wait()
+			_ = xrayProc.Stop(4 * time.Second)
 			return fmt.Errorf("CP-Tunnel Xray exit core did not start: %w", err)
 		}
-		cpCmd, err = startChild(cpBin, []string{"serve"}, cpEnv)
+		cpProc, err = startChild(cpBin, []string{"serve"}, cpEnv)
 		if err != nil {
 			cancel()
-			_ = xrayCmd.Wait()
+			_ = xrayProc.Stop(4 * time.Second)
 			return fmt.Errorf("start CP-Tunnel exit relay: %w", err)
 		}
 	} else {
-		cpCmd, err = startChild(cpBin, []string{"serve"}, cpEnv)
+		cpProc, err = startChild(cpBin, []string{"serve"}, cpEnv)
 		if err != nil {
 			return fmt.Errorf("start CP-Tunnel upload relay: %w", err)
 		}
 		if err := waitTCPListen(runCtx, net.JoinHostPort("127.0.0.1", strconv.Itoa(int(localUploadPort))), 6*time.Second); err != nil {
 			cancel()
-			_ = cpCmd.Wait()
+			_ = cpProc.Stop(4 * time.Second)
 			return fmt.Errorf("CP-Tunnel upload relay did not start: %w", err)
 		}
-		xrayCmd, err = startChild(xrayBin, []string{"run", "-c", xrayPath}, os.Environ())
+		xrayProc, err = startChild(xrayBin, []string{"run", "-c", xrayPath}, os.Environ())
 		if err != nil {
 			cancel()
-			_ = cpCmd.Wait()
+			_ = cpProc.Stop(4 * time.Second)
 			return fmt.Errorf("start CP-Tunnel Xray upload client: %w", err)
 		}
 	}
@@ -794,7 +789,7 @@ func Run(ctx context.Context, name string, c config.CPTunnelConfig) error {
 
 	errCh := make(chan error, 2)
 	go func() {
-		err := cpCmd.Wait()
+		err := cpProc.Wait()
 		if err != nil {
 			errCh <- fmt.Errorf("CP-Tunnel relay stopped: %w", err)
 		} else {
@@ -802,7 +797,7 @@ func Run(ctx context.Context, name string, c config.CPTunnelConfig) error {
 		}
 	}()
 	go func() {
-		err := xrayCmd.Wait()
+		err := xrayProc.Wait()
 		if err != nil {
 			errCh <- fmt.Errorf("CP-Tunnel Xray helper stopped: %w", err)
 		} else {
@@ -817,6 +812,11 @@ func Run(ctx context.Context, name string, c config.CPTunnelConfig) error {
 	case firstErr = <-errCh:
 		cancel()
 	}
+	var stopWG sync.WaitGroup
+	stopWG.Add(2)
+	go func() { defer stopWG.Done(); _ = cpProc.Stop(4 * time.Second) }()
+	go func() { defer stopWG.Done(); _ = xrayProc.Stop(4 * time.Second) }()
+	stopWG.Wait()
 	<-errCh
 	bgWG.Wait()
 	if ctx.Err() != nil {

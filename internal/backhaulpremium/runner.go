@@ -17,11 +17,11 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/peerprobe"
+	"github.com/backpack/backpack/internal/utils/subproc"
 )
 
 const Version = "v2.0.3"
@@ -284,12 +284,10 @@ func Run(ctx context.Context, name string, c config.BackhaulConfig) error {
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, binary, "-c", file.Name())
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 5 * time.Second
+	cmd := exec.Command(binary, "-c", file.Name())
 	stream := &tokenRedactor{secret: c.Token, reject: cancel}
 	cmd.Stdout, cmd.Stderr = stream, stream
-	err = cmd.Run()
+	err = subproc.Run(runCtx, cmd, 5*time.Second)
 	if ctx.Err() != nil {
 		return nil
 	}

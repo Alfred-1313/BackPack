@@ -22,6 +22,7 @@ import (
 	"github.com/backpack/backpack/internal/peerprobe"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
 	"github.com/backpack/backpack/internal/utils/network"
+	"github.com/backpack/backpack/internal/utils/subproc"
 )
 
 const Label = "Paqet"
@@ -314,11 +315,9 @@ func Run(ctx context.Context, name string, c config.PaqetConfig) error {
 		defer stopProbe()
 	}
 	fmt.Printf("Paqet %s: %s on %s; KCP %s, MTU %d, %d connections\n", name, c.Side, path.Iface, c.Mode, c.MTU, c.Connections)
-	cmd := exec.CommandContext(ctx, filepath.Join(dir, helpers[0].name), "run", "-c", cfg)
+	cmd := exec.Command(filepath.Join(dir, helpers[0].name), "run", "-c", cfg)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 4 * time.Second
-	err = cmd.Run()
+	err = subproc.Run(ctx, cmd, 4*time.Second)
 	if ctx.Err() != nil {
 		return nil
 	}

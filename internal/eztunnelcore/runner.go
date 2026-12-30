@@ -14,13 +14,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/config"
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/tunnel/portmap"
+	"github.com/backpack/backpack/internal/utils/subproc"
 	"golang.org/x/crypto/blake2s"
 )
 
@@ -285,7 +285,7 @@ func Run(ctx context.Context, name string, c config.EZTunnelConfig) error {
 	if err := os.WriteFile(path, body, 0600); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, filepath.Join(versionDir(tag), engine), "--config", path)
+	cmd := exec.Command(filepath.Join(versionDir(tag), engine), "--config", path)
 	if err := os.MkdirAll(controlDir, 0700); err != nil {
 		return err
 	}
@@ -299,9 +299,7 @@ func Run(ctx context.Context, name string, c config.EZTunnelConfig) error {
 		defer func() { stop(); <-done }()
 	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 4 * time.Second
-	if err := cmd.Run(); err != nil && ctx.Err() == nil {
+	if err := subproc.Run(ctx, cmd, 4*time.Second); err != nil && ctx.Err() == nil {
 		return fmt.Errorf("EZTunnel %s stopped: %w", name, err)
 	}
 	return nil

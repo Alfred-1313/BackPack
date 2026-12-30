@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/backpack/backpack/config"
@@ -30,6 +31,11 @@ func (p *ctHelperProcess) startUDP2Raw(ctx context.Context, name string, c confi
 		return err
 	}
 	p.label, p.secret = udp2rawcore.Label, c.Token
+	p.cleanup = func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		_ = udp2rawcore.CleanupFirewall(cleanupCtx, name)
+	}
 	var err error
 	p.engine, err = startCTEngine(p.dir, name, body.String(), "TMPDIR="+p.dir)
 	if err != nil {

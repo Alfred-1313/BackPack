@@ -87,6 +87,8 @@ func (s *ConnTestIran) daggerSkip(mode string) string {
 type ctHelperProcess struct {
 	dir, label, secret      string
 	engine                  *ctEngine
+	closeOnce               sync.Once
+	cleanup                 func()
 	licenseExitCode         int
 	licenseCooldownExitCode int
 	licenseRejectionHint    string
@@ -115,13 +117,23 @@ func (p *ctHelperProcess) startupFailure() (bool, string) {
 }
 
 func (p *ctHelperProcess) close() {
-	if p.engine != nil {
-		ctStopAll([]*ctEngine{p.engine})
-		// The launcher can start the licensed core as a child. Reap its
-		// process group even if the Go wrapper has already returned.
-		_ = syscall.Kill(-p.engine.cmd.Process.Pid, syscall.SIGKILL)
+	if p == nil {
+		return
 	}
-	_ = os.RemoveAll(p.dir)
+	p.closeOnce.Do(func() {
+		if p.engine != nil {
+			ctStopAll([]*ctEngine{p.engine})
+			// The launcher can start the licensed core as a child. Reap its
+			// process group even if the Go wrapper has already returned.
+			if p.engine.cmd != nil && p.engine.cmd.Process != nil {
+				_ = syscall.Kill(-p.engine.cmd.Process.Pid, syscall.SIGKILL)
+			}
+		}
+		if p.cleanup != nil {
+			p.cleanup()
+		}
+		_ = os.RemoveAll(p.dir)
+	})
 }
 
 type ctDaggerJob struct {

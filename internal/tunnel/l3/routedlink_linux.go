@@ -10,12 +10,12 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/easytier"
 	"github.com/backpack/backpack/internal/tunnel/mssclamp"
+	"github.com/backpack/backpack/internal/utils/subproc"
 	"github.com/backpack/backpack/internal/vortexl2"
 )
 
@@ -206,22 +206,13 @@ func (t *Tunnel) runEasyTier(ctx context.Context) error {
 	} else {
 		args = append(args, "--listeners", endpoint)
 	}
-	child, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(child, path, args...)
+	cmd := exec.Command(path, args...)
 	cmd.Env = append(os.Environ(), "ET_NETWORK_SECRET="+c.Token)
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 3 * time.Second
-	if err := cmd.Start(); err != nil {
-		cancel()
+	proc, err := subproc.Start(cmd)
+	if err != nil {
 		return fmt.Errorf("l3: start EasyTier: %w", err)
 	}
-	ended := make(chan struct{})
-	var exitErr error
-	go func() {
-		exitErr = cmd.Wait()
-		close(ended)
-	}()
-	defer func() { cancel(); <-ended }()
+	defer func() { _ = proc.Stop(3 * time.Second) }()
 	startupTimeout := 12 * time.Second
 	if os.Getenv(app.ConnTestParentPipe) == "1" {
 		startupTimeout = easytier.TestInterfaceStartupTimeout
@@ -232,8 +223,8 @@ func (t *Tunnel) runEasyTier(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-ended:
-			return fmt.Errorf("l3: EasyTier exited before creating %s: %v", c.Iface, exitErr)
+		case <-proc.Done():
+			return fmt.Errorf("l3: EasyTier exited before creating %s: %v", c.Iface, proc.Wait())
 		case <-timeout.C:
 			return fmt.Errorf("l3: EasyTier did not create %s within %s", c.Iface, startupTimeout)
 		case <-time.After(100 * time.Millisecond):
@@ -249,5 +240,5 @@ func (t *Tunnel) runEasyTier(ctx context.Context) error {
 	link := &greLink{name: c.Iface, mssClamp: c.MSSClamp, mtu: mtu, log: t.log,
 		cleanup: func() {}} // EasyTier owns the TUN device
 	t.log.Infof("l3: EasyTier up on %s, mtu %d", c.Iface, mtu)
-	return t.watchRoutedLink(ctx, link, peer, "EasyTier "+strings.ToUpper(c.EasyTierProtocol), ended)
+	return t.watchRoutedLink(ctx, link, peer, "EasyTier "+strings.ToUpper(c.EasyTierProtocol), proc.Done())
 }
