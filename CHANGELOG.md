@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.85
+
+- Cache `unitmetrics.Read`, routed `systemctl show` queries, `GOST` nft reads, and live `MTProxy` nft reads for 3 seconds on the `/api/tunnels` hot path, and clear those caches on tunnel or MTProxy state changes, eliminating unnecessary per-second subprocess forks when the panel is open.
+- Bound `ss` probes in `listeningPeers` and `dialedRTT` with a 2-second timeout and prune stale `dialedCache` entries.
+- Supervise `hostToolProcess` scripts and `FollowLog` (`journalctl -f`) via `internal/utils/subproc` with Linux `Pdeathsig` on a locked OS thread and full process-group cleanup.
+
 ## v2.0.84
 
 - Calculate server Download and Upload rates from physical host interfaces only (excluding loopback, Docker/bridge, veth, TUN/TAP, WireGuard, Tailscale, GRE, and other virtual/tunnel NICs, with a safe fallback for container hosts), preventing double-counted speeds.

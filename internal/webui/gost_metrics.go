@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"path/filepath"
 	"strings"
@@ -14,8 +15,21 @@ import (
 )
 
 const gostTrafficTable = "inet backpack_gost"
+const gostTrafficCacheTTL = 3 * time.Second
 
-var gostTrafficMu sync.Mutex
+var (
+	gostTrafficMu       sync.Mutex
+	gostTrafficCacheKey string
+	gostTrafficCacheAt  time.Time
+	gostTrafficCache    map[string]gostReading
+)
+
+func invalidateGostTrafficCache() {
+	gostTrafficMu.Lock()
+	gostTrafficCacheAt = time.Time{}
+	gostTrafficCache = nil
+	gostTrafficMu.Unlock()
+}
 
 type gostReading struct {
 	config gostdirect.StatusConfig
@@ -52,6 +66,26 @@ func gostCounterRules(name string, c gostdirect.StatusConfig) []string {
 func readGostTraffic(inventory []routedTunnel) map[string]gostReading {
 	gostTrafficMu.Lock()
 	defer gostTrafficMu.Unlock()
+	var keyBuf strings.Builder
+	for _, t := range inventory {
+		if gostdirect.ModeVersion(t.info.Transport) == 0 {
+			continue
+		}
+		keyBuf.WriteString(t.info.Name)
+		keyBuf.WriteByte('|')
+		keyBuf.WriteString(t.info.Transport)
+		keyBuf.WriteByte(0)
+	}
+	key := keyBuf.String()
+	if !gostTrafficCacheAt.IsZero() && key == gostTrafficCacheKey && time.Since(gostTrafficCacheAt) < gostTrafficCacheTTL {
+		return maps.Clone(gostTrafficCache)
+	}
+	store := func(r map[string]gostReading) map[string]gostReading {
+		gostTrafficCacheKey = key
+		gostTrafficCacheAt = time.Now()
+		gostTrafficCache = maps.Clone(r)
+		return r
+	}
 	readings := map[string]gostReading{}
 	for _, t := range inventory {
 		if gostdirect.ModeVersion(t.info.Transport) == 0 {
@@ -68,14 +102,14 @@ func readGostTraffic(inventory []routedTunnel) map[string]gostReading {
 			r.err = err
 			readings[name] = r
 		}
-		return readings
+		return store(readings)
 	}
 	var script strings.Builder
 	if len(readings) == 0 {
 		if state.exists {
 			_, _ = mtProxyNFTCommand(ctx, "delete table "+gostTrafficTable+"\n", "-f", "-")
 		}
-		return readings
+		return store(readings)
 	}
 	if !state.exists {
 		fmt.Fprintf(&script, "add table %s\n", gostTrafficTable)
@@ -142,7 +176,7 @@ func readGostTraffic(inventory []routedTunnel) map[string]gostReading {
 			}
 		}
 	}
-	return readings
+	return store(readings)
 }
 
 func fillGostMetrics(info *TunnelInfo, r gostReading) {

@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"context"
 	"net"
 	"os/exec"
 	"sort"
@@ -42,6 +43,8 @@ var peerCache struct {
 // peerCacheTTL is how long one read of the peers is reused. Under the panel's
 // own poll interval, so every poll sees a fresh-enough answer.
 const peerCacheTTL = 3 * time.Second
+const ssQueryTimeout = 2 * time.Second
+const dialedCachePrune = 5 * time.Minute
 
 // listeningPeers returns, for each port, the remote peers established on it.
 func listeningPeers(ports []string) map[string][]peerConn {
@@ -69,8 +72,12 @@ func listeningPeers(ports []string) map[string][]peerConn {
 	for _, p := range list {
 		filter = append(filter, "sport = :"+p)
 	}
-	out, err := exec.Command("ss", "-Htin", "state", "established",
-		"( "+strings.Join(filter, " or ")+" )").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), ssQueryTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ss", "-Htin", "state", "established",
+		"( "+strings.Join(filter, " or ")+" )")
+	cmd.WaitDelay = 250 * time.Millisecond
+	out, err := cmd.Output()
 	if err != nil {
 		return nil
 	}
@@ -254,14 +261,24 @@ func dialedRTT(host, port string) int {
 		return c.rtt
 	}
 	rtt := -1
-	out, err := exec.Command("ss", "-Htin", "state", "established", "dst", net.JoinHostPort(host, port)).Output()
+	ctx, cancel := context.WithTimeout(context.Background(), ssQueryTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ss", "-Htin", "state", "established", "dst", net.JoinHostPort(host, port))
+	cmd.WaitDelay = 250 * time.Millisecond
+	out, err := cmd.Output()
 	if err == nil {
 		rtt = bestRTT(string(out))
 	}
+	now := time.Now()
 	if dialedCache.byKey == nil {
 		dialedCache.byKey = map[string]dialedEntry{}
 	}
-	dialedCache.byKey[key] = dialedEntry{at: time.Now(), rtt: rtt}
+	for k, e := range dialedCache.byKey {
+		if now.Sub(e.at) > dialedCachePrune {
+			delete(dialedCache.byKey, k)
+		}
+	}
+	dialedCache.byKey[key] = dialedEntry{at: now, rtt: rtt}
 	return rtt
 }
 

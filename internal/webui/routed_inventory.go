@@ -328,6 +328,24 @@ func collectRoutedTunnels(rows []TunnelInfo, routed []routedTunnel, query func(.
 	return rows
 }
 
+type cachedSystemctlResult struct {
+	out string
+	err error
+}
+
+var routedUnitQueryCache = core.NewTTLCache[cachedSystemctlResult](3*time.Second, time.Minute)
+
+func cachedRoutedSystemctl(args ...string) (string, error) {
+	if len(args) == 0 || args[0] != "show" {
+		return manage.Systemctl(args...)
+	}
+	res := routedUnitQueryCache.Get(strings.Join(args, "\x00"), func() cachedSystemctlResult {
+		out, err := manage.Systemctl(args...)
+		return cachedSystemctlResult{out: out, err: err}
+	})
+	return res.out, res.err
+}
+
 func routedUnitStates(units []string, query func(...string) (string, error)) map[string]string {
 	out, _ := query(append([]string{"show", "--property=Id,ActiveState", "--"}, units...)...)
 	states := make(map[string]string, len(units))

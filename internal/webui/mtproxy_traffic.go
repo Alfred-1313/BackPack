@@ -25,11 +25,22 @@ import (
 
 const mtProxyTable = "inet backpack_mtproxy"
 const mtProxyTrafficFile = app.ConfigDir + "/mtproxy-traffic.json"
+const mtProxyFillCacheTTL = 3 * time.Second
+
+var readMTProxyLiveNFT = readMTProxyNFT
 
 type mtProxyTraffic struct {
 	mu          sync.RWMutex
 	usage       map[string][]mtProxyUsage
+	nftState    mtProxyNFT
+	nftAt       time.Time
 	reconcileMu sync.Mutex
+}
+
+func (m *mtProxyTraffic) invalidateNFTCache() {
+	m.mu.Lock()
+	m.nftAt = time.Time{}
+	m.mu.Unlock()
 }
 
 type mtProxyUsage struct {
@@ -58,16 +69,27 @@ func (m *mtProxyTraffic) status(name string, draft mtProxyDraft, mode string) mt
 func (m *mtProxyTraffic) fill(rows []TunnelInfo) {
 	m.mu.RLock()
 	usage := m.usage
+	state := m.nftState
+	nftAt := m.nftAt
 	m.mu.RUnlock()
 	if len(usage) == 0 || len(rows) == 0 {
 		return
 	}
 
-	// The accounting worker owns reconciliation and disk persistence. Reading
-	// the kernel here gives every browser the same live counters without writes.
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
-	defer cancel()
-	state, _ := readMTProxyNFT(ctx)
+	// The accounting worker owns reconciliation and disk persistence. Cache the
+	// live nft read briefly so 1-second browser polls do not fork nft per tab.
+	if nftAt.IsZero() || time.Since(nftAt) >= mtProxyFillCacheTTL {
+		ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+		fresh, err := readMTProxyLiveNFT(ctx)
+		cancel()
+		if err == nil {
+			state = fresh
+			m.mu.Lock()
+			m.nftState = fresh
+			m.nftAt = time.Now()
+			m.mu.Unlock()
+		}
+	}
 	for i := range rows {
 		if proxies := usage[tunnelIdentity(rows[i])]; len(proxies) != 0 {
 			var total uint64
@@ -123,6 +145,7 @@ func (m *mtProxyTraffic) refresh(ctx context.Context) error {
 	}
 	m.mu.Lock()
 	m.usage = usage
+	m.nftAt = time.Time{}
 	m.mu.Unlock()
 	return nil
 }

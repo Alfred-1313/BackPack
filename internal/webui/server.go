@@ -837,7 +837,7 @@ func (s *server) readTunnelRows() []TunnelInfo {
 	if s.nodes != nil {
 		run = s.nodes.Runner()
 	}
-	rows := appendRoutedTunnels(gatherTunnels(run), readRoutedInventory(), manage.Systemctl, serviceSince)
+	rows := appendRoutedTunnels(gatherTunnels(run), readRoutedInventory(), cachedRoutedSystemctl, serviceSince)
 	s.mtProxyTraffic.fill(rows)
 	return rows
 }

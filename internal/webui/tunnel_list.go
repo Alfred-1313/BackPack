@@ -19,11 +19,19 @@ type tunnelList struct {
 	generation uint64
 }
 
+func invalidateTunnelReadCaches() {
+	unitMetricsCache.Forget()
+	routedUnitQueryCache.Forget()
+	tunnelHealthCache.Forget()
+	invalidateGostTrafficCache()
+}
+
 func (list *tunnelList) invalidate() {
 	list.mu.Lock()
-	defer list.mu.Unlock()
 	list.at = time.Time{}
 	list.generation++
+	list.mu.Unlock()
+	invalidateTunnelReadCaches()
 }
 
 func tunnelIdentity(t TunnelInfo) string {
