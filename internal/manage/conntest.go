@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1831,6 +1832,17 @@ func (s *ConnTestIran) Close() {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
+	var helpers []*ctHelperProcess
+	for _, c := range s.cases {
+		if c != nil && c.helper != nil {
+			helpers = append(helpers, c.helper)
+		}
+	}
+	s.mu.Unlock()
+	for _, h := range helpers {
+		h.close()
+	}
 	s.closeTestEngines()
 	if s.coord != nil {
 		s.coord.close()
@@ -2201,19 +2213,29 @@ func startCTEngine(dir, name, body string, extraEnv ...string) (*ctEngine, error
 	log := &ctEngineLog{file: f}
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.WaitDelay = 2 * time.Second
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		lifetime.Close()
-		f.Close()
-		return nil, fmt.Errorf("starting the %s engine: %w", name, err)
-	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
 	e := &ctEngine{name: name, cmd: cmd, log: logPath, done: make(chan struct{})}
+	started := make(chan error, 1)
 	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if err := cmd.Start(); err != nil {
+			lifetime.Close()
+			f.Close()
+			started <- err
+			return
+		}
+		pid := cmd.Process.Pid
+		started <- nil
 		e.waitErr = cmd.Wait()
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
 		lifetime.Close()
 		f.Close()
 		close(e.done)
 	}()
+	if err := <-started; err != nil {
+		return nil, fmt.Errorf("starting the %s engine: %w", name, err)
+	}
 	return e, nil
 }
 
@@ -2279,11 +2301,18 @@ func ctWaitTestInterface(ctx context.Context, e *ctEngine, spec l3Spec) string {
 // ctStopAll stops engines the way systemd would — asked first, so each takes
 // down its interface and firewall rules — and kills what is still there.
 func ctStopAll(engines []*ctEngine) {
+	killGroup := func(e *ctEngine) {
+		if e.cmd != nil && e.cmd.Process != nil {
+			_ = syscall.Kill(-e.cmd.Process.Pid, syscall.SIGKILL)
+		}
+	}
 	for _, e := range engines {
 		select {
 		case <-e.done:
 		default:
-			_ = e.cmd.Process.Signal(syscall.SIGTERM)
+			if e.cmd != nil && e.cmd.Process != nil {
+				_ = e.cmd.Process.Signal(syscall.SIGTERM)
+			}
 		}
 	}
 	deadline := time.NewTimer(connTestStopWait)
@@ -2293,20 +2322,21 @@ func ctStopAll(engines []*ctEngine) {
 		if expired {
 			select {
 			case <-e.done:
-				continue
 			default:
-				_ = syscall.Kill(-e.cmd.Process.Pid, syscall.SIGKILL)
+				killGroup(e)
 				<-e.done
-				continue
 			}
+			killGroup(e)
+			continue
 		}
 		select {
 		case <-e.done:
 		case <-deadline.C:
 			expired = true
-			_ = syscall.Kill(-e.cmd.Process.Pid, syscall.SIGKILL)
+			killGroup(e)
 			<-e.done
 		}
+		killGroup(e)
 	}
 }
 

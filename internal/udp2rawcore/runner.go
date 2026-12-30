@@ -15,14 +15,19 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/backpack/backpack/config"
+	"github.com/backpack/backpack/internal/app"
 	"github.com/backpack/backpack/internal/metrics"
+	"github.com/backpack/backpack/internal/utils/subproc"
 )
 
-const Prefix = "udp2raw-"
+const (
+	Prefix                        = "udp2raw-"
+	firewallCommentPrefix         = "backpack-udp2raw-"
+	connTestFirewallCommentPrefix = "backpack-udp2raw-ct-"
+)
 
 type Option struct {
 	ID    string `json:"id"`
@@ -110,6 +115,15 @@ func Build(c config.UDP2RawConfig) (string, error) {
 	return out.String(), nil
 }
 
+func firewallComment(name string) string {
+	prefix := firewallCommentPrefix
+	if os.Getenv(app.ConnTestParentPipe) == "1" || strings.HasPrefix(name, "bpct") {
+		prefix = connTestFirewallCommentPrefix
+	}
+	id := sha256.Sum256([]byte(name))
+	return fmt.Sprintf("%s%x", prefix, id[:8])
+}
+
 // firewallRule keeps the datagrams visible to the raw socket while stopping the
 // kernel from replying to them as normal TCP, UDP or ICMP traffic.
 func firewallRule(name string, c config.UDP2RawConfig) []string {
@@ -129,8 +143,108 @@ func firewallRule(name string, c config.UDP2RawConfig) []string {
 	case "faketcp":
 		args = append(args, "-p", "tcp", portFlag, strconv.Itoa(int(c.TunnelPort)))
 	}
-	id := sha256.Sum256([]byte(name))
-	return append(args, "-m", "comment", "--comment", fmt.Sprintf("backpack-udp2raw-%x", id[:8]), "-j", "DROP")
+	return append(args, "-m", "comment", "--comment", firewallComment(name), "-j", "DROP")
+}
+
+func splitIPTablesRule(line string) []string {
+	var tokens []string
+	var cur strings.Builder
+	inToken := false
+	inQuote := false
+	escaped := false
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		if escaped {
+			cur.WriteByte(ch)
+			inToken = true
+			escaped = false
+			continue
+		}
+		if inQuote {
+			if ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == '"' {
+				inQuote = false
+				continue
+			}
+			cur.WriteByte(ch)
+			inToken = true
+			continue
+		}
+		if ch == '"' {
+			inQuote = true
+			inToken = true
+			continue
+		}
+		if ch == ' ' || ch == '\t' {
+			if inToken {
+				tokens = append(tokens, cur.String())
+				cur.Reset()
+				inToken = false
+			}
+			continue
+		}
+		cur.WriteByte(ch)
+		inToken = true
+	}
+	if inToken {
+		tokens = append(tokens, cur.String())
+	}
+	return tokens
+}
+
+func parseInputDeleteRules(output, comment string, exact bool) [][]string {
+	var rules [][]string
+	for line := range strings.SplitSeq(output, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "-A INPUT ") {
+			continue
+		}
+		tokens := splitIPTablesRule(line)
+		matched := false
+		for i := 0; i+1 < len(tokens); i++ {
+			if tokens[i] != "--comment" {
+				continue
+			}
+			val := tokens[i+1]
+			if exact && val == comment || !exact && strings.HasPrefix(val, comment) {
+				matched = true
+				break
+			}
+		}
+		if matched && len(tokens) > 2 {
+			rules = append(rules, tokens[1:])
+		}
+	}
+	return rules
+}
+
+func deleteInputRulesByComment(ctx context.Context, comment string, exact bool) error {
+	if _, err := exec.LookPath("iptables"); err != nil {
+		return nil
+	}
+	out, err := exec.CommandContext(ctx, "iptables", "-w", "4", "-S", "INPUT").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("udp2raw firewall list: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	var errs error
+	for _, rule := range parseInputDeleteRules(string(out), comment, exact) {
+		errs = errors.Join(errs, iptables(ctx, "-D", rule))
+	}
+	return errs
+}
+
+// CleanupFirewall removes any INPUT rule created for the named tunnel.
+func CleanupFirewall(ctx context.Context, name string) error {
+	return deleteInputRulesByComment(ctx, firewallComment(name), true)
+}
+
+// CleanupConnTestFirewalls removes stale temporary Connection Test udp2raw
+// rules without touching production tunnel rules.
+func CleanupConnTestFirewalls(ctx context.Context) error {
+	return deleteInputRulesByComment(ctx, connTestFirewallCommentPrefix, false)
 }
 
 func CheckRuntime(c config.UDP2RawConfig) error {
@@ -234,11 +348,9 @@ func Run(ctx context.Context, name string, c config.UDP2RawConfig) (runErr error
 		}
 		defer metrics.ClearPeer()
 	}
-	cmd := exec.CommandContext(ctx, filepath.Join(versionDir(tag), engine), "--conf-file", file)
+	cmd := exec.Command(filepath.Join(versionDir(tag), engine), "--conf-file", file)
 	cmd.Stdout, cmd.Stderr = output, output
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 4 * time.Second
-	err = cmd.Run()
+	err = subproc.Run(ctx, cmd, 3*time.Second)
 	if len(output.pending) > 0 {
 		_, _ = output.Write([]byte("\n"))
 	}

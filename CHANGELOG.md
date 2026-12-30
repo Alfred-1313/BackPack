@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.82
+
+- Supervise external helper cores (`udp2raw`, `C-Tunnel`, `WatTunnel`, `EZTunnel`, `Paqet`, `CP-Tunnel`, `DaggerConnect`, `Backhaul Premium`, and `EasyTier`) and Connection Test engine subprocesses in dedicated process groups with Linux `Pdeathsig` on a locked OS thread and full group teardown, preventing orphaned `udp2raw` processes from spinning at 100% CPU after an abrupt parent exit.
+- Close active Connection Test helpers during `ConnTestIran.Close()`, make helper cleanup idempotent, scope temporary `udp2raw` firewall rules under `backpack-udp2raw-ct-`, and sweep stale temporary test rules when reaping dead workspaces while leaving production tunnel rules untouched.
+
 ## v2.0.81
 
 - Default new WaterWall Packet Tunnel setups to outer IP protocol 17. Keep the protocol editable and share the chosen value with the peer; existing tunnels and older setup links keep their effective protocol.

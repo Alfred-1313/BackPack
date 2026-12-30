@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,7 +10,12 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
+
+	"github.com/backpack/backpack/internal/udp2rawcore"
 )
+
+var ctReapUDP2RawFirewalls = udp2rawcore.CleanupConnTestFirewalls
 
 type ctWorkspace struct {
 	dir  string
@@ -87,6 +93,8 @@ func ctLockRegistry(base string, create bool) (*os.File, error) {
 
 func ctReapWorkspaces(base string) {
 	entries, _ := os.ReadDir(base)
+	reaped := 0
+	active := 0
 	for _, entry := range entries {
 		id, ok := strings.CutPrefix(entry.Name(), "run-")
 		if !ok || !entry.IsDir() {
@@ -102,8 +110,16 @@ func ctReapWorkspaces(base string) {
 		}
 		if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
 			_ = os.RemoveAll(path)
+			reaped++
+		} else {
+			active++
 		}
 		lock.Close()
+	}
+	if reaped > 0 && active == 0 && ctReapUDP2RawFirewalls != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		_ = ctReapUDP2RawFirewalls(ctx)
 	}
 }
 
