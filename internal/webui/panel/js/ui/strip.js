@@ -38,7 +38,8 @@ function push(key, v) {
   const a = hist[key];
   a.push(v);
   while (a.length > COLS) a.shift();
-  return Array.from({ length: COLS }, (_, i) => a[i] ?? v);
+  const pad = COLS - a.length;
+  return Array.from({ length: COLS }, (_, i) => i < pad ? 0 : a[i - pad]);
 }
 
 /* Under the meters: what is moving right now, and two figures that only grow.
@@ -50,14 +51,16 @@ function push(key, v) {
  * which nothing here knows, so a quiet tunnel still draws a readable line.
  */
 function rateTile(key, label, bytesPerSec) {
-  const hist = push(key, Number(bytesPerSec) || 0);
-  const peak = Math.max(...hist, 1);
-  const bars = hist.map((v, i) => {
-    const h = Math.max(4, (v / peak) * 100);
+  const val = Math.max(0, Number(bytesPerSec) || 0);
+  const series = push(key, val);
+  const peak = Math.max(...series, 0);
+  const scale = peak > 0 ? peak : 1;
+  const bars = series.map((v, i) => {
+    const h = peak > 0 ? Math.max(4, (v / scale) * 100) : 4;
     const cls = i === COLS - 1 ? 'now' : '';
     return `<i class="${cls}" style="--h:${h.toFixed(0)}%"></i>`;
   }).join('');
-  const [n, unit = ''] = speed(bytesPerSec || 0).split(' ');
+  const [n, unit = ''] = speed(val).split(' ');
   return `<div class="t4" data-m="${key}">
     <div class="head6">
       <span class="v"><span class="num">${esc(n)}</span><em>${esc(unit)}</em></span>
@@ -109,8 +112,10 @@ export function mountStrip() {
   const host = $('#strip');
   if (!host) return;
 
+  let lastStats = null;
   const paint = state => {
-    if (!state.stats) return;
+    if (!state.stats || state.stats === lastStats) return;
+    lastStats = state.stats;
     host.innerHTML = serverStrip(state.stats);
   };
   store.subscribe(paint);
