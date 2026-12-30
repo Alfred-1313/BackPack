@@ -6,9 +6,39 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/manage"
+	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/metrics"
 	"github.com/backpack/backpack/internal/unitmetrics"
 )
+
+var (
+	unitMetricsCache = core.NewTTLCache[map[string]unitmetrics.Sample](3*time.Second, time.Minute)
+	readUnitMetrics  = unitmetrics.Read
+)
+
+func readUnitMetricsCached(targets []unitmetrics.Target) map[string]unitmetrics.Sample {
+	if len(targets) == 0 {
+		return nil
+	}
+	var key strings.Builder
+	for _, t := range targets {
+		key.WriteString(t.Unit)
+		key.WriteByte('|')
+		key.WriteString(t.Port)
+		key.WriteByte('|')
+		key.WriteString(t.Peer)
+		key.WriteByte('|')
+		if t.Dial {
+			key.WriteByte('1')
+		} else {
+			key.WriteByte('0')
+		}
+		key.WriteByte(0)
+	}
+	return unitMetricsCache.Get(key.String(), func() map[string]unitmetrics.Sample {
+		return readUnitMetrics(targets)
+	})
+}
 
 // HelperReadings supplies the same observations to the non-interactive CLI.
 func HelperReadings(tunnels []manage.Tunnel, health map[string]manage.Health) map[string]TunnelInfo {
@@ -70,7 +100,7 @@ func addHelperMetrics(rows []TunnelInfo, tunnels []manage.Tunnel) {
 			targets = append(targets, unitmetrics.Target{Unit: t.Service, Port: row.TunnelPort, Peer: row.PeerIP, Dial: helperDials(t)})
 		}
 	}
-	samples := unitmetrics.Read(targets)
+	samples := readUnitMetricsCached(targets)
 	for i, t := range tunnels {
 		row := &rows[i]
 		if t.UsesExternalHelper() || t.Transport == "matrix" {
@@ -124,7 +154,7 @@ func addRoutedSamples(rows []TunnelInfo, routed []routedTunnel) {
 		}
 		targets = append(targets, unitmetrics.Target{Unit: routed[i].unit, Port: r.TunnelPort, Peer: r.PeerIP, Dial: (r.Role == "iran") == (r.Direction == "direct")})
 	}
-	samples := unitmetrics.Read(targets)
+	samples := readUnitMetricsCached(targets)
 	for i, t := range routed {
 		applyUnitSample(&rows[i], t.unit, samples[t.unit])
 	}

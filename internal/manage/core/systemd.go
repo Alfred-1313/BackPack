@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/backpack/backpack/internal/app"
+	"github.com/backpack/backpack/internal/utils/subproc"
 )
 
 // Systemctl runs a systemctl subcommand and returns combined output.
@@ -212,9 +213,9 @@ func FollowLog(service string) error {
 	cmd := exec.Command("journalctl", "-u", service, "-n", "200", "-f", "--no-pager")
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
-	if err := cmd.Start(); err != nil {
+	proc, err := subproc.StartWithPdeathsig(cmd, syscall.SIGTERM)
+	if err != nil {
 		return err
 	}
 
@@ -224,12 +225,12 @@ func FollowLog(service string) error {
 	go func() {
 		select {
 		case <-sig:
-			_ = cmd.Process.Kill()
+			_ = proc.Kill()
 		case <-done:
 		}
 	}()
 
-	err := cmd.Wait()
+	err = proc.Wait()
 	close(done)
 	signal.Stop(sig)
 	return err

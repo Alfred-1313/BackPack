@@ -665,6 +665,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			s.tunnelList.invalidate()
+			s.mtProxyTraffic.invalidateNFTCache()
 			writeJSON(w, draft.display(port))
 		case "sponsor":
 			tag := strings.ToLower(strings.TrimSpace(req.Sponsor))
@@ -724,6 +725,7 @@ func (s *server) handleMTProxy(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			s.tunnelList.invalidate()
+			s.mtProxyTraffic.invalidateNFTCache()
 			writeJSON(w, map[string]bool{"cleared": true})
 		default:
 			http.Error(w, "unknown MTProxy action", http.StatusBadRequest)

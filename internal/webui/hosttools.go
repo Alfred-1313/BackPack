@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/backpack/backpack/internal/utils/subproc"
 )
 
 const optimizerToken = "bp-ubuntu-optimize://1.aa65754d"
@@ -236,16 +238,11 @@ func hostToolCommand(ctx context.Context, dir string, out io.Writer, program str
 }
 
 func hostToolProcess(ctx context.Context, dir string, out io.Writer, program string, args ...string) error {
-	cmd := hostToolCommand(ctx, dir, out, program, args...)
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		}
-		return err
-	}
-	cmd.WaitDelay = 4 * time.Second
-	if err := cmd.Run(); err != nil {
+	cmd := exec.Command(program, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "TERM=xterm", "DEBIAN_FRONTEND=noninteractive")
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := subproc.Run(ctx, cmd, 4*time.Second); err != nil {
 		return fmt.Errorf("%s: %w", program, err)
 	}
 	return nil
