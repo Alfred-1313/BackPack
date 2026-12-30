@@ -203,8 +203,8 @@ exec "$1"`
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-ended:
-			return fmt.Errorf("WaterWall core exited: %v", exitErr)
+		case <-proc.Done():
+			return fmt.Errorf("WaterWall core exited: %v", proc.Wait())
 		case <-tick.C:
 		}
 	}
