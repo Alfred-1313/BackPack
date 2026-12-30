@@ -2,6 +2,12 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.84
+
+- Calculate server Download and Upload rates from physical host interfaces only (excluding loopback, Docker/bridge, veth, TUN/TAP, WireGuard, Tailscale, GRE, and other virtual/tunnel NICs, with a safe fallback for container hosts), preventing double-counted speeds.
+- Protect host rate sampling against `uint64` counter underflow on interface resets and against multi-tab rapid polling distortion, and warm the baseline when the panel starts.
+- Update the server strip Download/Upload bar history only when a new `/api/stats` reading arrives (instead of duplicating bars on every 1-second tunnel poll), right-align samples with leading zeros, and show `peak 0 b/s` when idle instead of `peak 8 b/s`.
+
 ## v2.0.83
 
 - Migrate the remaining external helper core runners (`Matrix`, `Pahlavi`, `PenguTunnel`, `WaterWall`, `Naive`/`AnyTLS`/`Xray`/`GOST`, and `UDP Padder`) onto `internal/utils/subproc` so every subprocess uses a locked OS thread for Linux `Pdeathsig`, a dedicated process group, and full group teardown without premature thread-exit kills.

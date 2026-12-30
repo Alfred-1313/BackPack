@@ -557,6 +557,7 @@ func runRateSampler(stop <-chan struct{}) {
 	sampleRates(manage.List, read)
 	sampleHelperRates()
 	sampleRoutedRates()
+	hostNet.sample()
 	t := time.NewTicker(rateSampleEvery)
 	defer t.Stop()
 	for {

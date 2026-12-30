@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -127,15 +128,135 @@ type SystemStats struct {
 	CongestionWanted string `json:"congestionWanted,omitempty"`
 }
 
-type netSample struct {
+const minNetSampleInterval = time.Second
+
+type ifaceBytes struct {
 	sent, recv uint64
-	at         time.Time
 }
 
-var (
-	lastNet netSample
-	netMu   sync.Mutex
-)
+var ignoredNetIfacePrefixes = []string{
+	"veth", "docker", "br-", "virbr", "cni", "flannel", "cali", "cilium",
+	"kube", "podman", "tun", "tap", "utun", "wg", "tailscale", "ts-",
+	"gre", "gretap", "erspan", "ip6tnl", "ip6gre", "sit", "ipip", "ip_vti",
+	"xfrm", "bp", "ifb", "dummy", "vxlan", "geneve", "nlmon", "teql",
+	"awdl", "llw", "anpi", "bridge",
+}
+
+func isVirtualSysNet(name string) bool {
+	target, err := os.Readlink("/sys/class/net/" + name)
+	return err == nil && strings.Contains(target, "/virtual/net/")
+}
+
+func isIgnoredNetIface(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if n == "" || n == "lo" || n == "lo0" {
+		return true
+	}
+	for _, prefix := range ignoredNetIfacePrefixes {
+		if strings.HasPrefix(n, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func selectHostNetCounters(counters []psnet.IOCountersStat, isVirtual func(string) bool) map[string]ifaceBytes {
+	selected := make(map[string]ifaceBytes)
+	for _, c := range counters {
+		if isIgnoredNetIface(c.Name) {
+			continue
+		}
+		if isVirtual != nil && isVirtual(c.Name) {
+			continue
+		}
+		selected[c.Name] = ifaceBytes{sent: c.BytesSent, recv: c.BytesRecv}
+	}
+	if len(selected) > 0 {
+		return selected
+	}
+	// Fallback for container environments where eth0/venet0 lives under /virtual/net/.
+	for _, c := range counters {
+		if isIgnoredNetIface(c.Name) {
+			continue
+		}
+		selected[c.Name] = ifaceBytes{sent: c.BytesSent, recv: c.BytesRecv}
+	}
+	return selected
+}
+
+type hostNetSampler struct {
+	mu          sync.Mutex
+	lastIfaces  map[string]ifaceBytes
+	lastAt      time.Time
+	lastUpBps   float64
+	lastDownBps float64
+	hasRate     bool
+	read        func() ([]psnet.IOCountersStat, error)
+	isVirtual   func(string) bool
+}
+
+func newHostNetSampler() *hostNetSampler {
+	return &hostNetSampler{
+		read:      func() ([]psnet.IOCountersStat, error) { return psnet.IOCounters(true) },
+		isVirtual: isVirtualSysNet,
+	}
+}
+
+func (h *hostNetSampler) sample() (float64, float64) {
+	return h.sampleAt(time.Now())
+}
+
+func (h *hostNetSampler) sampleAt(now time.Time) (float64, float64) {
+	counters, err := h.read()
+	if err != nil || len(counters) == 0 {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.hasRate {
+			return h.lastUpBps, h.lastDownBps
+		}
+		return 0, 0
+	}
+	cur := selectHostNetCounters(counters, h.isVirtual)
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.lastAt.IsZero() {
+		h.lastIfaces = cur
+		h.lastAt = now
+		return 0, 0
+	}
+	elapsed := now.Sub(h.lastAt)
+	if elapsed < minNetSampleInterval {
+		if h.hasRate {
+			return h.lastUpBps, h.lastDownBps
+		}
+		return 0, 0
+	}
+	var sentDelta, recvDelta uint64
+	for name, c := range cur {
+		prev, ok := h.lastIfaces[name]
+		if !ok {
+			continue
+		}
+		if c.sent >= prev.sent {
+			sentDelta += c.sent - prev.sent
+		}
+		if c.recv >= prev.recv {
+			recvDelta += c.recv - prev.recv
+		}
+	}
+	secs := elapsed.Seconds()
+	up := float64(sentDelta) / secs
+	down := float64(recvDelta) / secs
+	h.lastIfaces = cur
+	h.lastAt = now
+	h.lastUpBps = up
+	h.lastDownBps = down
+	h.hasRate = true
+	return up, down
+}
+
+var hostNet = newHostNetSampler()
 
 // --- identity (public addresses + geo) ---------------------------------------
 
@@ -333,27 +454,8 @@ func fillNetwork(s *SystemStats, tunnels []manage.Tunnel) {
 	s.TotalTraffic = sysstat.HumanBytes(in + out)
 	s.TotalRecvBytes, s.TotalSentBytes, s.TotalTrafficBytes = in, out, in+out
 
-	counters, err := psnet.IOCounters(false)
-	if err != nil || len(counters) == 0 {
-		return
-	}
-	cur := netSample{sent: counters[0].BytesSent, recv: counters[0].BytesRecv, at: time.Now()}
-
-	netMu.Lock()
-	prev := lastNet
-	lastNet = cur
-	netMu.Unlock()
-
-	if !prev.at.IsZero() {
-		secs := cur.at.Sub(prev.at).Seconds()
-		if secs > 0 {
-			s.UpBps = float64(cur.sent-prev.sent) / secs
-			s.DownBps = float64(cur.recv-prev.recv) / secs
-			s.UpSpeed = sysstat.HumanBytes(uint64(s.UpBps)) + "/s"
-			s.DownSpeed = sysstat.HumanBytes(uint64(s.DownBps)) + "/s"
-		}
-	}
-	if s.UpSpeed == "" {
-		s.UpSpeed, s.DownSpeed = "0 B/s", "0 B/s"
-	}
+	up, down := hostNet.sample()
+	s.UpBps, s.DownBps = up, down
+	s.UpSpeed = sysstat.HumanBytes(uint64(up)) + "/s"
+	s.DownSpeed = sysstat.HumanBytes(uint64(down)) + "/s"
 }
