@@ -38,9 +38,9 @@ export function mountPeerCheck(view, icons) {
         <h3>Status &amp; results</h3>
         <div class="ct-peer-status" role="status"><i></i><b id="peerState">Ready</b></div>
         <div id="peerSummary" class="tl-meta"></div>
-        <div class="tl-note" id="peerGuide">Start Receiver, then paste its code in Sender on the other server. The result appears here when the test ends.</div>
+        <div class="tl-note" id="peerGuide">Start Receiver, then run its command on the other server. The result appears here when the test ends.</div>
         <div class="ct-peer-code" hidden>
-          <div class="tl-note">Paste this one-time code in Sender on the other panel before the timer expires. Keep it private.</div>
+          <div class="tl-note">Run this command on the other server before the timer expires. Keep it private. The code also works in Sender on another panel.</div>
           <div class="ct-cmd"><code></code><button type="button" class="tl-btn" id="peerCopy">${icons.copy}<span>Copy</span></button></div>
         </div>
         <div id="peerReadings" hidden>
@@ -82,7 +82,7 @@ export function mountPeerCheck(view, icons) {
     el('#peerSummary').textContent = r.address ? `${r.protocol.toUpperCase()} · ${r.address}${running ? ` · ${seconds}s left` : ''}` :
       (ips.length ? 'Choose a role to begin.' : 'Receiving requires a public IPv4 assigned to this server.');
     el('#peerGuide').hidden = !!r.status;
-    if (code) el('code').textContent = code;
+    if (code) el('code').textContent = `sudo backpack peer-check send '${code}'`;
     if (!running || r.role !== 'receiver') el('code').textContent = '';
     el('.ct-peer-code').hidden = !el('code').textContent;
     el('#peerReadings').hidden = !r.count;

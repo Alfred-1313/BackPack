@@ -1,6 +1,7 @@
 package transportprobe
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -70,6 +71,33 @@ func TestPeerCheckTransfer(t *testing.T) {
 			}
 			if ctx.Err() != nil {
 				t.Fatal("stop failed")
+			}
+		})
+	}
+}
+
+func TestPeerCommand(t *testing.T) {
+	if err := PeerCommand(context.Background(), []string{"send", "invalid"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("accepted an invalid receiver code")
+	}
+	if os.Getenv("BP_ISOLATED_PEER_QA") != "1" {
+		t.Skip("requires isolated test network with 192.0.2.9 assigned")
+	}
+	for _, proto := range []string{"tcp", "udp"} {
+		t.Run(proto, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			var rx PeerCheck
+			code, err := rx.Receive(ctx, proto, "192.0.2.9", 0, 15, 3, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var output bytes.Buffer
+			if err := PeerCommand(ctx, []string{"send", code}, &output); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(output.String(), "3/3 verified") || rx.State().Received != 3 {
+				t.Fatalf("unexpected result: %q, receiver: %+v", output.String(), rx.State())
 			}
 		})
 	}

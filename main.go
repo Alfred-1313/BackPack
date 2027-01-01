@@ -116,6 +116,15 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "peer-check" {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		if err := transportprobe.PeerCommand(ctx, os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "gost-direct" && os.Args[2] == "join" {
 		fmt.Fprintln(os.Stderr, "Paste the GOST Direct setup token:")
 		input := bufio.NewScanner(os.Stdin)

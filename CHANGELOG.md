@@ -2,6 +2,11 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.87
+
+- Show a runnable `backpack peer-check send` command for the ordinary TCP/UDP Peer check, so a receiver code copied to the other server no longer fails as a shell command.
+- Report the result of that bounded check in the terminal. It verifies delivery with real source addresses and does not test forged IP sources.
+
 ## v2.0.86
 
 - Add BackPack SNI Spoofing and IP Spoofing to Direct setup, tunnel edits and paired IPv4 tunnel tests. Both ends use Setup discovery. The panel limits the IP carrier to automatic or locally assigned source addresses.
