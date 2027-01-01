@@ -87,7 +87,7 @@ func TestTheConnectionTestAcrossARealPath(t *testing.T) {
 				// pck, sni, xdi and the spoofing probes write below netfilter, where
 				// the filter here cannot always reach them; every other carrier
 				// is an ordinary socket the filter sees.
-				raw := r.Transport == "pck" || r.Kind == "spoof" ||
+				raw := r.Transport == "pck" || r.Kind == "spoof" || r.Transport == "spoof" ||
 					(r.Kind == "direct" && (r.Transport == "sni" || ctDirectCarrier(r.Transport) == "xdi"))
 				switch {
 				case path.filter == "" && r.Status != ctOK:
@@ -210,7 +210,7 @@ func TestTheConnectionTestAcrossAnIPv6OnlyPath(t *testing.T) {
 	for _, r := range rows {
 		// xDi, direct and reverse (xDiRvs), runs over ICMPv6; the other raw
 		// carriers require IPv4.
-		unsupported := r.Kind == "spoof" || r.Transport == "pck" || r.Transport == "sni" ||
+		unsupported := r.Kind == "spoof" || r.Transport == "spoof" || r.Transport == "pck" || r.Transport == "sni" ||
 			r.Transport == l3.CarrierGRETAP || r.Transport == l3.CarrierL2TPv3 || r.Transport == l3.CarrierWaterWall
 		if unsupported {
 			if r.Status != ctSkipped || !strings.Contains(r.Detail, "IPv6 is not supported") {

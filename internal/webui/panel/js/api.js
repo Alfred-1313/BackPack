@@ -339,13 +339,15 @@ export const setChannel   = beta =>
 /* ---- CLI: 0 Connection Test --------------------------------------------- */
 /* The Iran side of a test: start it, read how it is going, stop it. The kharej
    side is the one line the state carries in `command`. */
+export const peerCheck = form => form ? post('/api/conntest/peer', form) : get('/api/conntest/peer');
 export const connTest = () => get('/api/conntest');
 export const connTestHistory = () => get('/api/conntest/history');
 export const pingAll = () => get('/api/tunnels/ping-all');
 export const pingAllStart = () => post('/api/tunnels/ping-all', {});
 export const connTestStart = ({ host = '', preset = '', path = 'manual', ipv4 = '', ipv6 = '',
-  scope = 'all', measurement = 'bandwidth', batchSize = 0, reverse = [], direct = [] } = {}) => {
+  scope = 'all', measurement = 'bandwidth', batchSize = 0, reverse = [], direct = [], sniDomain, directProfile, directSource } = {}) => {
   const form = new URLSearchParams({ action: 'start', host, preset, path, ipv4, ipv6, scope, measurement, batchSize: String(batchSize) });
+  for (const [k,v] of Object.entries({sniDomain, directProfile, directSource})) if (v) form.set(k, v);
   reverse.forEach(id => form.append('reverse', id));
   direct.forEach(id => form.append('direct', id));
   return post('/api/conntest', form);

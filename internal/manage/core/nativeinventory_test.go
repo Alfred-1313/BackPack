@@ -25,7 +25,7 @@ func TestEveryNativeTransportKeepsItsInventoryEntry(t *testing.T) {
 			}
 		}
 	}
-	for _, carrier := range []string{"gre", "ip6gre", "gretap", "l2tpv3", "easytier", "waterwall-packet", "pck", "xdi", "sni"} {
+	for _, carrier := range []string{"gre", "ip6gre", "gretap", "l2tpv3", "easytier", "waterwall-packet", "pck", "xdi", "sni", "spoof"} {
 		var cfg config.Config
 		_, err := toml.Decode(fmt.Sprintf("[l3]\nmode=\"dial\"\ncarrier=\"%s\"\naddr=\"192.0.2.1:4500\"\n", carrier), &cfg)
 		if err != nil {

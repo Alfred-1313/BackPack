@@ -359,12 +359,17 @@ func readPeerJoinReply(tr *http.Transport, req *http.Request, origin string) (pe
 // checks in. Both ends are rendered by the regular Direct setup code.
 func StartDirectPeerSetup(ctx context.Context, form NewDirectTunnel) (SetupLinkInfo, error) {
 	switch form.Carrier {
-	case l3.CarrierGRETAP, l3.CarrierL2TPv3, l3.CarrierEasyTier, l3.CarrierWaterWall, l3.CarrierGRE, l3.CarrierIP6GRE, "pck", "xdi", "sni":
+	case l3.CarrierGRETAP, l3.CarrierL2TPv3, l3.CarrierEasyTier, l3.CarrierWaterWall, l3.CarrierGRE, l3.CarrierIP6GRE, "pck", "xdi", l3.CarrierSNI, l3.CarrierSpoof:
 	default:
 		return SetupLinkInfo{}, errors.New("this transport does not use automatic peer setup")
 	}
 	if form.Side != "iran" {
 		return SetupLinkInfo{}, errors.New("create the Setup command on Iran")
+	}
+	if PairedCarrier(form.Carrier) {
+		if err := preparePanelCarrier(&form); err != nil {
+			return SetupLinkInfo{}, err
+		}
 	}
 	if form.Carrier == l3.CarrierL2TPv3 {
 		if err := routedLinkRunnable(form.Carrier); err != nil {
@@ -453,6 +458,11 @@ func StartDirectPeerSetup(ctx context.Context, form NewDirectTunnel) (SetupLinkI
 	form.Name = spec.Name
 	ctx = describePeerSetup(ctx, "l3/"+form.Carrier, form.Ports, form.Preset)
 	setup := func(_ context.Context, host, peer string) (peerJoinResult, error) {
+		if form.Carrier == l3.CarrierSpoof {
+			if err := validateLocalProfile(form.Spoof); err != nil {
+				return peerJoinResult{}, err
+			}
+		}
 		if form.PeerAddr == "" && !form.EasyTierReverse {
 			form.PeerAddr = peer
 		}

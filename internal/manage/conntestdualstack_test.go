@@ -162,7 +162,7 @@ func TestIPv6RawCarriersAreSkippedBeforeStartingAnEngine(t *testing.T) {
 	for _, c := range s.cases {
 		// xDi, direct and reverse (xDiRvs), runs over ICMPv6; the other raw
 		// carriers require IPv4.
-		raw := c.kind == "spoof" || c.tr == "pck" || c.tr == "sni" ||
+		raw := c.kind == "spoof" || c.tr == "spoof" || c.tr == "pck" || c.tr == "sni" ||
 			c.tr == l3.CarrierGRETAP || c.tr == l3.CarrierL2TPv3 || c.tr == l3.CarrierWaterWall
 		if raw && !strings.Contains(c.skip, "IPv6 is not supported") {
 			t.Errorf("%s/%s not explicitly unsupported: %s", c.kind, c.tr, c.skip)

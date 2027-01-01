@@ -2,6 +2,13 @@
 
 All notable changes to Backpack are documented here.
 
+## v2.0.86
+
+- Add BackPack SNI Spoofing and IP Spoofing to Direct setup, tunnel edits and paired IPv4 tunnel tests. Both ends use Setup discovery. The panel limits the IP carrier to automatic or locally assigned source addresses.
+- Add a separate Peer check in Connection Test. Administrators can use a temporary receiver code for a bounded TCP or UDP exchange with verified replies, a loss threshold and a stop control. This measures ordinary delivery, not source spoofability.
+- Use matching packet profiles and SNI names in Setup and Connection Test. Keep legacy one-way diagnostics separate.
+- Includes the unreleased panel and runtime fixes listed in v2.0.82 through v2.0.85.
+
 ## v2.0.85
 
 - Cache `unitmetrics.Read`, routed `systemctl show` queries, `GOST` nft reads, and live `MTProxy` nft reads for 3 seconds on the `/api/tunnels` hot path, and clear those caches on tunnel or MTProxy state changes, eliminating unnecessary per-second subprocess forks when the panel is open.

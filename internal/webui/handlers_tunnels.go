@@ -74,12 +74,13 @@ func (s *server) handleTunnelOptions(w http.ResponseWriter, r *http.Request) {
 		"backhaulAnyTLSSNI":        backhaulpremium.DefaultAnyTLSSNI,
 		"mtProxyReverse":           mtProxyReverseCarriers,
 		"spoofProfiles":            manage.SpoofProfiles(),
+		"sourceIPv4s":              manage.PanelSourceIPv4s(),
 		"pckFlags":                 manage.PckFlagCycles(),
 		"interfaces":               manage.RoutableInterfaces(),
 		"reverseSetupFamilies":     map[string][]string{"pck": manage.ReverseSetupFamilies("pck")},
 		"directSetupFamilies": map[string][]string{
 			"gre": manage.DirectSetupFamilies("gre"), "ip6gre": manage.DirectSetupFamilies("ip6gre"),
-			"xdi": manage.DirectSetupFamilies("xdi"), "sni": manage.DirectSetupFamilies("sni"),
+			"spoof": manage.DirectSetupFamilies("spoof"), "xdi": manage.DirectSetupFamilies("xdi"), "sni": manage.DirectSetupFamilies("sni"),
 			"easytier": manage.DirectSetupFamilies("easytier"),
 		},
 		// The stream transports' encryption: every mode, and which
@@ -308,6 +309,10 @@ func (s *server) handleTunnelEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t, ok := manage.Find(req.Name); ok && manage.IsDirectKind(t) {
+		if req.Direct.Spoof != nil || req.Direct.Carrier != nil && manage.PairedCarrier(*req.Direct.Carrier) && *req.Direct.Carrier != strings.TrimPrefix(t.Transport, "l3/") {
+			http.Error(w, "use Edit tunnel and paired Setup to change the carrier", http.StatusBadRequest)
+			return
+		}
 		if err := manage.EditDirectSettings(req.Name, req.Direct); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -595,7 +600,12 @@ func (s *server) handleDirectDefaults(w http.ResponseWriter, r *http.Request) {
 
 // handleDirectCreate builds a direct tunnel from the form.
 func (s *server) handleDirectCreate(w http.ResponseWriter, r *http.Request) {
-	serveCreate(w, r, manage.CreateDirectTunnel)
+	serveCreate(w, r, func(f manage.NewDirectTunnel) (string, bool, error) {
+		if manage.PairedCarrier(f.Carrier) {
+			return "", false, fmt.Errorf("use paired Setup for this carrier")
+		}
+		return manage.CreateDirectTunnel(f)
+	})
 }
 
 func (s *server) handleDirectPeerSetup(w http.ResponseWriter, r *http.Request) {

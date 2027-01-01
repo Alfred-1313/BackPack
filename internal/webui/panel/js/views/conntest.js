@@ -17,6 +17,7 @@ import * as api from '../api.js';
 import { toast, oops } from '../ui/toast.js';
 import { confirmBox } from '../ui/confirm.js';
 import { svg } from '../lib/icons.js';
+import { mountPeerCheck } from './peercheck.js';
 import { groupRow, historySummary } from '../lib/testhistory.js';
 
 const PRESETS = [
@@ -61,7 +62,20 @@ const protocolKinds = Object.keys(selectedProtocols);
 const protocolLabel = kind => KINDS.find(item => item.k === kind).label;
 const includesProtocols = (kind, root) => (scope === 'all' || scope === kind) && (kind === 'reverse' || root);
 
-function protocolChoices(kind, options) {
+function pairedFields(options, v) {
+  const has = id => options.some(o => o.id === id);
+  const selected = id => selectedProtocols.direct === null || selectedProtocols.direct.has(id);
+  return `${has('sni') ? `<label class="tl-f ct-field" data-paired="sni" ${selected('sni') ? '' : 'hidden'}>
+    <span>SNI hostname</span><input id="ctSNIDomain" maxlength="219" placeholder="BackPack default" autocomplete="off" spellcheck="false">
+  </label>` : ''}
+  ${has('spoof') ? `<div class="ct-paired-fields" data-paired="spoof" ${selected('spoof') ? '' : 'hidden'}>
+    <label class="tl-f ct-field"><span>Packet profile</span><select id="ctDirectProfile">${(v.spoofProfiles || []).map(p => `<option value="${esc(p.value)}">${esc(p.label)}</option>`).join('')}</select></label>
+    <label class="tl-f ct-field"><span>Local IPv4</span><select id="ctDirectSource"><option value="">Automatic</option>${(v.sourceIPv4s || []).map(ip => `<option>${esc(ip)}</option>`).join('')}</select></label>
+    <small class="tl-meta">Tests an IPv4 tunnel using this server’s own source address.</small>
+  </div>` : ''}`;
+}
+
+function protocolChoices(kind, options, v) {
   if (!options.length) return '';
   const selection = selectedProtocols[kind];
   const selected = selection === null ? options.length : options.filter(o => selection.has(o.id)).length;
@@ -82,6 +96,7 @@ function protocolChoices(kind, options) {
       return `<label><input type="checkbox" name="${kind}" value="${esc(o.id)}" ${selection === null || selection.has(o.id) ? 'checked' : ''}>
         <span>${esc(name)} ${transportKey(source)}</span></label>`;
     }).join('')}`).join('')}</div>
+    ${kind === 'direct' ? pairedFields(options, v) : ''}
   </details>`;
 }
 
@@ -150,7 +165,7 @@ function startPane(v) {
       <small id="ctBatchHelp">Leave blank to test all selected transports together. Enter 2 to finish and clean up two transports before starting the next two.</small>
     </label>
     <div id="ctProtocolGroups" class="ct-protocol-groups" data-scope="${scope}" ${scope === 'spoof' ? 'hidden' : ''}>
-      ${protocolKinds.map(kind => `<div id="ct-${kind}-choice" class="ct-protocol-group" ${includesProtocols(kind, v.root) ? '' : 'hidden'}>${protocolChoices(kind, v[kind + 'Options'] || [])}</div>`).join('')}
+      ${protocolKinds.map(kind => `<div id="ct-${kind}-choice" class="ct-protocol-group" ${includesProtocols(kind, v.root) ? '' : 'hidden'}>${protocolChoices(kind, v[kind + 'Options'] || [], v)}</div>`).join('')}
     </div>
     <div class="tl-f ct-field" id="ctMeasurementField" ${scope === 'spoof' ? 'hidden' : ''}>
       <span id="ctMeasurementLabel">Measurement</span>
@@ -158,7 +173,7 @@ function startPane(v) {
         `<button type="button" data-measurement="${id}" class="${id === measurement ? 'on' : ''}" aria-pressed="${id === measurement}">${name}</button>`).join('')}</div>
       <small>Ping only sends one 32-byte probe per second. Gaming sends ten per second for 30 seconds and measures jitter and worst RTT. Neither runs a speed test.</small>
     </div>
-    <p class="tl-meta" id="ctSpoofNote" ${scope === 'spoof' ? '' : 'hidden'}>Spoof checks probe delivery in both directions over IPv4.</p>
+    <p class="tl-meta" id="ctSpoofNote" ${scope === 'spoof' ? '' : 'hidden'}>This legacy check measures probe delivery only. For a tunnel, choose Direct and select an IP or SNI carrier.</p>
     <div class="tl-f ct-field"><span>IP paths to test</span>
       <div class="tl-seg" id="ctPathMode">${[['both','Both, sequentially'],['ipv4','IPv4'],['ipv6','IPv6'],['manual','One address']].map(([value,label]) =>
         `<button type="button" data-path="${value}" class="${pathMode === value ? 'on' : ''}" aria-pressed="${pathMode === value}">${label}</button>`).join('')}</div></div>
@@ -407,6 +422,12 @@ export function connTestView(ctx) {
   const view = $('#view');
   view.innerHTML = `<div class="tl-page ct">
     <div class="sech2 tl-head"><h2>Connection test</h2><span class="cnt" id="ctState">—</span><span class="sp"></span></div>
+    <div class="tl-seg ct-modes" role="group" aria-label="Connection test mode">
+      <button type="button" class="on" aria-pressed="true" data-test-mode="carriers">Transports</button>
+      <button type="button" aria-pressed="false" data-test-mode="peer">Peer check</button>
+    </div>
+    <div id="ctPeers" hidden></div>
+    <div id="ctCarriers">
     <p class="tl-sub">Which transports actually survive the route between this Iran server and a kharej — measured, not guessed.</p>
     <div id="ctSteps"></div>
     <div id="ctPaths" class="ct-paths" aria-label="IP path comparison"></div>
@@ -426,7 +447,9 @@ export function connTestView(ctx) {
       <div class="ct-rt"><b>Earlier tests</b><small id="ctHistSum">Loading…</small></div>
       <div class="ct-hbody" id="ctHistBody"></div>
     </section>
+    </div>
   </div>`;
+  const closePeers = mountPeerCheck(view, ICON);
   const steps = $('#ctSteps', view), stateEl = $('#ctState', view);
   const left = $('#ctLeft', view), rHead = $('#ctRHead', view), list = $('#ctList', view), rFoot = $('#ctRFoot', view);
   const setupLog = $('#ctSetupLog', view), setupLogList = $('#ctSetupLogRows', view);
@@ -659,6 +682,9 @@ export function connTestView(ctx) {
     const inputs = protocolInputs(group);
     const checked = inputs.filter(input => input.checked);
     selectedProtocols[group.dataset.kind] = checked.length === inputs.length ? null : new Set(checked.map(input => input.value));
+    group.querySelectorAll('[data-paired]').forEach(field => {
+      field.hidden = !checked.some(input => input.value === field.dataset.paired);
+    });
     group.querySelector('summary small').textContent = `${checked.length} / ${inputs.length} selected`;
   };
   view.addEventListener('input', event => {
@@ -670,7 +696,7 @@ export function connTestView(ctx) {
 
   view.addEventListener('click', async ev => {
     const b = ev.target.closest('button');
-    if (!b || !view.contains(b)) return;
+    if (!b || !view.contains(b) || b.closest('#ctPeers,.ct-modes')) return;
     if (b.dataset.route !== undefined) { selectedPath = Number(b.dataset.route); paint(last); return; }
     if (b.dataset.scope || b.dataset.measurement) {
       b.parentElement.querySelectorAll('button').forEach(x => {
@@ -731,6 +757,14 @@ export function connTestView(ctx) {
       if (scope !== 'spoof' && !batchInput.reportValidity()) return;
       const runBatchSize = scope === 'spoof' ? 0 : Number(batchInput.value || 0);
       const protocols = {};
+      if (includesProtocols('direct', last?.root)) {
+        const picked = id => selectedProtocols.direct === null || selectedProtocols.direct.has(id);
+        if (picked('sni')) protocols.sniDomain = $('#ctSNIDomain', view)?.value.trim();
+        if (picked('spoof')) {
+          protocols.directProfile = $('#ctDirectProfile', view)?.value;
+          protocols.directSource = $('#ctDirectSource', view)?.value;
+        }
+      }
       for (const kind of protocolKinds) {
         const group = protocolGroup(kind).querySelector('details');
         const selection = selectedProtocols[kind];
@@ -778,5 +812,5 @@ export function connTestView(ctx) {
 
   loadHistory();
   load().then(schedule);
-  ctx.setTeardown(() => { alive = false; clearTimeout(timer); clearInterval(tick); });
+  ctx.setTeardown(() => { closePeers(); alive = false; clearTimeout(timer); clearInterval(tick); });
 }

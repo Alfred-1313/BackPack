@@ -99,8 +99,10 @@ the Iran wizard. IPX and Dualway are offered only under Direct.
 - The routed Move On form has an editable `New Iran IPv4` field prefilled from
   discovery. A missing detected value requires user input there. Transfer after
   backup restore must also be covered when implementing the rule.
-- CLI-only IP Spoofing still has manual endpoint questions. It is not a
-  selectable Add Tunnel card and is outside the 21 affected panel modes above.
+- Since v2.0.86 the panel uses paired IPv4 Setup for SNI and IP Spoofing.
+  The SNI hostname is independent of the routing endpoint. The web wizard
+  only accepts one assigned source or the automatic local address. The peer
+  is learned when the other server redeems the Setup command.
 - HTTP Host and TLS names required by some modes are protocol identities, not
   endpoint-IP fields. Private tunnel address controls are also separate.
 

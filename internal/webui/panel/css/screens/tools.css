@@ -560,3 +560,29 @@ body[data-t="light"] .panel .tm-body{background:#fbfbfb}
 .ct-htab { width: 100%; border-collapse: collapse; text-align: left; }
 .ct-htab th, .ct-htab td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
 .ct-htab small { display: block; opacity: .65; }
+
+/* Direct carrier options and the two-panel peer check */
+.panel .ct .ct-modes,.panel .ct .ct-roles{max-width:342px;margin:12px 0 18px}
+.panel .ct .ct-roles button{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:7px;min-height:38px}
+.panel .ct .ct-roles button.on{background:var(--tx);color:var(--s1)}
+.panel .ct-roles svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6}
+.panel .ct .ct-paired-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.panel .ct .ct-paired-fields small{grid-column:1/-1}
+.panel .ct [data-paired]{margin:12px}
+.panel .ct .ct-field select{font:inherit;font-size:13px;border:1px solid var(--ln);border-radius:11px;width:100%;padding:11px 12px;color:var(--tx);background:var(--s1)}
+.panel .ct #ctPeers [hidden],.panel .ct [data-paired][hidden],.panel .ct #ctPeers[hidden],.panel .ct #ctCarriers[hidden]{display:none}
+.panel .ct-peer-form,.panel .ct-peer-form fieldset,.panel .ct-peer-result{display:flex;flex-direction:column;gap:17px;min-width:0}
+.panel .ct-peer-form fieldset{margin:0;padding:0;border:0}
+.panel #ctPeers h3{margin:0;font-size:17px}
+.panel #ctPeers input[type=range],.panel #ctPeers progress{width:100%;accent-color:var(--tx);padding:0}
+.panel #ctPeers small,.panel #ctPeers dt{font-size:12px;color:var(--mu)}
+.panel .ct-peer-status{display:flex;align-items:center;gap:10px;font-size:13px}
+.panel .ct-peer-status i{height:9px;width:9px;border-radius:50%;background:var(--dim)}
+.panel .ct-peer-status[data-state=live] i{background:var(--tx)}
+.panel .ct-peer-status[data-state=ok] i{background:var(--ok)}
+.panel .ct-peer-status[data-state=fail] i{background:var(--er)}
+.panel .ct-peer-code code{overflow-wrap:anywhere;white-space:normal;max-height:90px;overflow:auto}
+.panel #ctPeers dl>div{display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--ln)}
+.panel #ctPeers dd{margin:0;font-size:14px;font-variant-numeric:tabular-nums}
+.panel #ctPeers textarea{overflow-wrap:anywhere;resize:vertical}
+@media(max-width:520px){.panel .ct .ct-paired-fields{grid-template-columns:1fr}}

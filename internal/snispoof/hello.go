@@ -36,6 +36,9 @@ const helloSize = 517
 // brings the message up to helloSize.
 const maxSNI = 219
 
+// MaxNameLength is the hostname limit of the fixed-size hello.
+const MaxNameLength = maxSNI
+
 // The parts of the template that never change: everything before the client
 // random, the block between the session id and the server-name extension, and
 // the block between the server name and the key share. They are a capture of a

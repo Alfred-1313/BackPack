@@ -100,6 +100,9 @@ func (s *server) rebuildDestination(r *http.Request, req rebuildRequest, plan ma
 		})
 	case "direct":
 		setup, err = rebuildForm(req.Form, func(f manage.NewDirectTunnel) (manage.SetupLinkInfo, error) {
+			if manage.PairedCarrier(f.Carrier) {
+				return manage.SetupLinkInfo{}, errors.New("use paired Setup for this carrier")
+			}
 			f.Side = "iran"
 			return commit(func() (manage.SetupLinkInfo, error) {
 				if _, _, err := manage.CreateDirectTunnel(f); err != nil {

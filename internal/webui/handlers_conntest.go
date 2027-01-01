@@ -79,31 +79,33 @@ type conntestPath struct {
 }
 
 type conntestView struct {
-	HistoryWarning string                     `json:"historyWarning,omitempty"`
-	BatchSize      int                        `json:"batchSize,omitempty"`
-	Batch          int                        `json:"batch,omitempty"`
-	Batches        int                        `json:"batches,omitempty"`
-	Addresses      []manage.ConnTestAddress   `json:"addresses"`
-	DirectOptions  []manage.ConnTestTransport `json:"directOptions,omitempty"`
-	ReverseOptions []manage.ConnTestTransport `json:"reverseOptions,omitempty"`
-	Paths          []conntestPath             `json:"paths,omitempty"`
-	State          string                     `json:"state"`
-	Host           string                     `json:"host,omitempty"`
-	Preset         string                     `json:"preset,omitempty"`
-	Scope          string                     `json:"scope,omitempty"`
-	Measurement    string                     `json:"measurement,omitempty"`
-	Link           string                     `json:"link,omitempty"`
-	Command        string                     `json:"command,omitempty"`
-	Install        string                     `json:"install,omitempty"`
-	Kharej         string                     `json:"kharej,omitempty"`
-	Error          string                     `json:"error,omitempty"`
-	Started        int64                      `json:"started,omitempty"`
-	Deadline       int64                      `json:"deadline,omitempty"` // unix: when waiting gives up
-	Ran            int64                      `json:"ran,omitempty"`      // unix: when the kharej joined and the test began
-	Ends           int64                      `json:"ends,omitempty"`     // unix: about when the running test is judged
-	Finished       int64                      `json:"finished,omitempty"`
-	Rows           []conntestRow              `json:"rows,omitempty"`
-	Best           *manage.ConnTestBest       `json:"best,omitempty"`
+	HistoryWarning string                      `json:"historyWarning,omitempty"`
+	BatchSize      int                         `json:"batchSize,omitempty"`
+	Batch          int                         `json:"batch,omitempty"`
+	Batches        int                         `json:"batches,omitempty"`
+	Addresses      []manage.ConnTestAddress    `json:"addresses"`
+	SourceIPv4s    []string                    `json:"sourceIPv4s,omitempty"`
+	SpoofProfiles  []manage.SpoofProfileOption `json:"spoofProfiles,omitempty"`
+	DirectOptions  []manage.ConnTestTransport  `json:"directOptions,omitempty"`
+	ReverseOptions []manage.ConnTestTransport  `json:"reverseOptions,omitempty"`
+	Paths          []conntestPath              `json:"paths,omitempty"`
+	State          string                      `json:"state"`
+	Host           string                      `json:"host,omitempty"`
+	Preset         string                      `json:"preset,omitempty"`
+	Scope          string                      `json:"scope,omitempty"`
+	Measurement    string                      `json:"measurement,omitempty"`
+	Link           string                      `json:"link,omitempty"`
+	Command        string                      `json:"command,omitempty"`
+	Install        string                      `json:"install,omitempty"`
+	Kharej         string                      `json:"kharej,omitempty"`
+	Error          string                      `json:"error,omitempty"`
+	Started        int64                       `json:"started,omitempty"`
+	Deadline       int64                       `json:"deadline,omitempty"` // unix: when waiting gives up
+	Ran            int64                       `json:"ran,omitempty"`      // unix: when the kharej joined and the test began
+	Ends           int64                       `json:"ends,omitempty"`     // unix: about when the running test is judged
+	Finished       int64                       `json:"finished,omitempty"`
+	Rows           []conntestRow               `json:"rows,omitempty"`
+	Best           *manage.ConnTestBest        `json:"best,omitempty"`
 	// What the form starts from.
 	DefaultHost string `json:"defaultHost,omitempty"`
 	Root        bool   `json:"root"`
@@ -321,6 +323,8 @@ func (s *server) handleConnTest(w http.ResponseWriter, r *http.Request) {
 			v.ReverseOptions = manage.ConnTestTransportOptions("reverse")
 			if v.Root {
 				v.DirectOptions = manage.ConnTestTransportOptions("direct")
+				v.SourceIPv4s = manage.PanelSourceIPv4s()
+				v.SpoofProfiles = manage.SpoofProfiles()
 			}
 		}
 		if len(v.Addresses) > 0 {
@@ -345,6 +349,10 @@ func (s *server) handleConnTest(w http.ResponseWriter, r *http.Request) {
 			protocols := manage.ConnTestProtocols{Reverse: r.PostForm["reverse"], Direct: r.PostForm["direct"]}
 			options, err := manage.ConnTestSelection(scope, r.PostForm.Get("measurement"), protocols, os.Geteuid() == 0)
 			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if err := options.SetPairedTestOptions(r.PostForm.Get("sniDomain"), r.PostForm.Get("directProfile"), r.PostForm.Get("directSource")); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}

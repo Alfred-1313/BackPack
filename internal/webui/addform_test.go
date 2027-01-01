@@ -129,7 +129,18 @@ func checkSetupPayloadFields(t *testing.T) {
 // mirrored across (manage.MirrorForPeer), never typed; the form not offering
 // them is the point.
 var fromTheOtherSide = map[string]bool{
+	"spoofPeerIp": true, "spoof.peerIP": true, "spoof.peerSrcIP": true,
 	"fecData": true, "fecParity": true, "mssClamp": true,
+}
+
+// The paired panel accepts only a profile and one assigned source. Advanced
+// CLI options must not be posted by the shared Add / Edit wizard.
+var cliCarrierOptions = map[string]bool{
+	"spoof.uplink": true, "spoof.downlink": true,
+	"spoof.interface": true, "spoof.xdpIface": true, "spoof.sockBuf": true,
+	"spoof.mtu": true, "spoof.icmpReply": true, "spoof.ttlJitter": true,
+	"spoof.randomDSCP": true, "spoof.shufflePort": true, "spoof.portMin": true,
+	"spoof.portMax": true, "spoof.padding": true, "spoof.paddingMax": true, "spoof.fakeTLS": true,
 }
 
 // superseded are keys the server still accepts for older callers while the
@@ -169,12 +180,15 @@ func TestTheSetupFormMatchesWhatTheServerAccepts(t *testing.T) {
 
 	var invented, missing []string
 	for n := range names {
+		if cliCarrierOptions[n] || strings.HasPrefix(n, "spoof.peer") || n == "spoofPeerIp" {
+			t.Errorf("paired form exposes unsupported option %s", n)
+		}
 		if _, ok := accepts[n]; !ok {
 			invented = append(invented, n)
 		}
 	}
 	for n, owner := range accepts {
-		if !names[n] && !chosenInJS[n] && !fromTheOtherSide[n] && !superseded[n] && !notYetBuilt[n] {
+		if !names[n] && !chosenInJS[n] && !fromTheOtherSide[n] && !cliCarrierOptions[n] && !superseded[n] && !notYetBuilt[n] {
 			missing = append(missing, n+" ("+owner+")")
 		}
 	}
@@ -298,7 +312,7 @@ func TestTheFormSendsNumbersForTheFieldsGoDeclaresNumeric(t *testing.T) {
 	}
 
 	for name := range want {
-		if !declared[name] && !fromTheOtherSide[name] && setupPayloadFields[name] == "" {
+		if !declared[name] && !fromTheOtherSide[name] && !cliCarrierOptions[name] && setupPayloadFields[name] == "" {
 			t.Errorf("%s is a number in Go but the form posts it as a string", name)
 		}
 	}
