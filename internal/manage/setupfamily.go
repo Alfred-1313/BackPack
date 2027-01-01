@@ -22,7 +22,7 @@ func DirectSetupFamilies(mode string) []string {
 	switch mode {
 	case "ip6gre":
 		return ipv6SetupFamily
-	case "gre", "xdi", "sni", "easytier":
+	case "gre", "xdi", "easytier":
 		return dualSetupFamilies
 	default:
 		return ipv4SetupFamily

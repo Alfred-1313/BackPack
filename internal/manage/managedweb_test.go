@@ -242,7 +242,7 @@ func TestThePanelRefusesWhatItCannotBuildForHTTPS(t *testing.T) {
 }
 
 // The menus the panel draws: HTTPS as a family of its own, marked as built on
-// the Iran side. The spoofing carriers stay CLI-only.
+// the Iran side. Both paired carriers must be discoverable.
 func TestThePanelOffersEveryTransport(t *testing.T) {
 	var https *TransportFamily
 	seen := map[string]bool{}
@@ -266,14 +266,10 @@ func TestThePanelOffersEveryTransport(t *testing.T) {
 	for _, c := range PanelDirectCarriers() {
 		carriers[c["value"]] = true
 	}
-	for _, c := range []string{"xdi", "pck", "gre"} {
+	for _, c := range []string{"xdi", "pck", "gre", "sni", "spoof"} {
 		if !carriers[c] {
 			t.Errorf("the direct carrier %s is not offered", c)
 		}
 	}
-	for _, c := range []string{"spoof", "sni"} {
-		if carriers[c] {
-			t.Errorf("the direct carrier %s is offered; it is CLI-only", c)
-		}
-	}
+
 }

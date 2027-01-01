@@ -42,6 +42,7 @@ const cardNames = new Map([
 
 export function transportDisplay(id = '', label = id) {
   id = (id || '').replace(/^(?:l3|direct)\//, '').replace(/^native\//, 'native-');
+  if (id === 'sni' || id === 'spoof') return { name: id === 'sni' ? 'SNI Spoofing' : 'IP Spoofing', source: 'BackPack' };
   if (id === 'l2tpv3') return { name: 'L2TPv3 (IP)', source: 'VortexL2' };
   if (id === 'gretap') return { name: 'GRETAP', source: 'Gretap' };
   if (id.startsWith('udp2raw-') || id.startsWith('udp2raw/')) {

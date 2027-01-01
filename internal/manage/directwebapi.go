@@ -40,8 +40,7 @@ type NewDirectTunnel struct {
 	Side        string `json:"side"`
 	SetupFamily string `json:"setupFamily"`
 
-	// Carrier is how the packets travel: "xdi" or "pck" from the panel, and
-	// "sni" or "spoof" from a setup link or the CLI. Empty takes pck.
+	// Carrier is the native Direct carrier ID. Empty selects pck.
 	Carrier string `json:"carrier"`
 
 	Name  string `json:"name"`
@@ -151,18 +150,10 @@ func DirectCarriers() []map[string]string {
 			"desc": "inside ping (ICMP), for a path that filters UDP and TCP but lets ping through"},
 		{"value": "pck", "label": "PCK", "needsRoot": "1",
 			"desc": "forwards your ports over KCP in packets that look like an ordinary TCP flow, with no socket the firewall can touch"},
-		// cliOnly keeps a carrier out of the panel without taking it away.
-		//
-		// These two are the ones whose answers depend on the route rather than
-		// on the tunnel: which forged source a path will carry, which domain it
-		// already lets through. Getting them wrong produces a tunnel that comes
-		// up and moves nothing, and finding out costs a capture on the machine
-		// itself. That is CLI work, so the panel does not offer them — and the
-		// engine still runs a config that names one, whichever screen wrote it.
-		{"value": "spoof", "label": "IP Spoofing", "needsRoot": "1", "cliOnly": "1",
-			"desc": "raw packets with a forged source address — needs testing on your route"},
-		{"value": "sni", "label": "SNI Spoofing", "needsRoot": "1", "cliOnly": "1",
-			"desc": "PCK, plus a TLS hello naming a domain your route allows — the box in front reads that name and lets the rest through"},
+		{"value": "spoof", "label": "IP Spoofing", "needsRoot": "1",
+			"desc": "IPv4 tunnel between paired servers. The panel only uses addresses assigned to this server."},
+		{"value": "sni", "label": "SNI Spoofing", "needsRoot": "1",
+			"desc": "Direct tunnel with an initial TLS hello. The server name does not change the destination."},
 		// The kernel's own GRE. One entry for both of its links: gre or ip6gre
 		// follows from the other server's address. It is the one carrier here
 		// with no encryption at all, and its description says so first.
@@ -194,15 +185,9 @@ func offeredCarrier(name string) bool {
 	return false
 }
 
-// PanelDirectCarriers is DirectCarriers without the ones the panel does not
-// offer. The CLI reads the whole list; this is what /api/direct/options serves.
+// PanelDirectCarriers includes the native carriers and panel-managed links.
 func PanelDirectCarriers() []map[string]string {
-	out := make([]map[string]string, 0, len(DirectCarriers()))
-	for _, c := range DirectCarriers() {
-		if c["cliOnly"] == "" {
-			out = append(out, c)
-		}
-	}
+	out := DirectCarriers()
 	return append(out, map[string]string{
 		"value": l3.CarrierGRETAP, "label": "GRETAP", "needsRoot": "1", "kernel": "1",
 		"desc": "Ethernet over GRE between IPv4 endpoints · IP protocol 47 · unencrypted",
@@ -694,8 +679,7 @@ type DirectSettings struct {
 
 	// Carriers is what the carrier menu offers: the panel's own list, plus
 	// this tunnel's carrier when it is one the panel does not offer itself
-	// (sni and spoof are set up from the CLI), so the menu can show what the
-	// tunnel runs rather than a blank.
+	// to display the active carrier even after its removal.
 	Carriers []map[string]string `json:"carriers"`
 	// Unrunnable is why the tunnel cannot start as it stands, in the engine's
 	// words, or empty. Set for a carrier v2.0.0 removed; the form shows it
@@ -806,6 +790,10 @@ func directSettingsFrom(name string, l config.L3Config) DirectSettings {
 	family := carrierFamily(carrier)
 	var carriers []map[string]string
 	for _, c := range PanelDirectCarriers() {
+		// Profile and name changes are coordinated by the paired rebuild wizard.
+		if c["value"] != carrier && (PairedCarrier(carrier) || PairedCarrier(c["value"])) {
+			continue
+		}
 		// A removed carrier has no family of its own: it can be moved onto
 		// either of the other two kinds of tunnel, apart from GRE.
 		if family == "" {

@@ -389,7 +389,7 @@ export function addView(ctx, replaceName = '') {
       const addressHint = el('div', { class: 'hint' });
       const addressRow = el('div', { class: 'f3 full' },
         el('label', { for: 'setupAddressFamily', text: 'Tunnel IP family' }), addressChoice, addressHint);
-      const automaticDirect = () => chosen.direction === 'direct' && chosen.carrier !== 'spoof';
+      const automaticDirect = () => chosen.direction === 'direct';
       const setupFamilies = () => {
         const direct = chosen.direction === 'direct';
         const setup = direct ? directSetup() : reverseSetup();
@@ -807,11 +807,9 @@ export function addView(ctx, replaceName = '') {
             return [{ value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' },
               { value: 'both', label: 'TCP + UDP' }];
           case 'sp-profile':
-            return (opts.spoofProfiles || []).map(v => ({ value: v, label: v }));
-          case 'sp-uplink':
-          case 'sp-downlink':
-            return [{ value: '', label: 'Same as the packet profile' },
-              ...(opts.spoofProfiles || []).map(v => ({ value: v, label: v }))];
+            return (opts.spoofProfiles || []).map(({ value, label }) => ({ value, label }));
+          case 'sp-srcIPs':
+            return [{ value: '', label: 'Automatic' }, ...(opts.sourceIPv4s || []).map(value => ({ value, label: value }))];
           case 'pck-mode':
             return [{ value: '', label: 'From the preset' },
               ...(directOpts?.pckModes || []).map(v => ({ value: v, label: v }))];
@@ -1209,11 +1207,6 @@ export function addView(ctx, replaceName = '') {
           if (!wanted) pk.classList.remove('open');
         }
 
-        /* The forged source cannot be learned from the traffic, so the kharej
-           side of a spoof carrier has to be told where its peer is. */
-        const spoofField = root.querySelector('[name="spoofPeerIp"]')?.closest('.f3, div');
-        if (spoofField) spoofField.hidden = !(direct && chosen.carrier === 'spoof'
-                                              && chosen.side === 'client');
         if (!direct) { applyFields(); applyPresets(); }
         /* Direct has no applyPresets, so without this an untouched direct
            form sent no preset and the server took its default: Turbo, under a
@@ -2748,6 +2741,7 @@ export function addView(ctx, replaceName = '') {
             if (control?.classList.contains('sel4')) {
               const selected = choicesFor(control.id).find(option => option.value === input.value);
               if (selected) control.childNodes[0].textContent = selected.label;
+              else if (control.id === 'sp-srcIPs' && value) control.childNodes[0].textContent = 'Unavailable — select a local address';
             }
             if (input.name === 'tune.encryption' || input.name === 'tune.speed') transportRows();
           }
@@ -3231,6 +3225,8 @@ export function addView(ctx, replaceName = '') {
         if (chosen.direction === 'direct') {
           payload.side = chosen.side === 'server' ? 'iran' : 'kharej';
           payload.carrier = chosen.carrier;
+          if (chosen.carrier !== 'spoof') delete payload.spoof;
+          if (chosen.carrier !== 'sni') delete payload.sniDomain;
         } else {
           payload.role = chosen.side;
           payload.transport = chosen.transport;

@@ -4,6 +4,8 @@ import { transportDisplay, transportOption, tunnelCardBadges } from '../panel/js
 
 test('all tunnel cards use direction, transport/core, and performance in that order', () => {
   const rows = [
+    [{ direction: 'direct', transport: 'l3/spoof', preset: 'Turbo' }, 'Direct', 'IP Spoofing', 'BackPack', 'Turbo'],
+    [{ direction: 'direct', transport: 'l3/sni', preset: 'Turbo' }, 'Direct', 'SNI Spoofing', 'BackPack', 'Turbo'],
     [{ direction: 'direct', transport: 'omni-gre', carrier: 'GRE (IPv4)', preset: 'Aggressive' }, 'Direct', 'GRE (IPv4)', 'OmniTunnel', 'Aggressive'],
     [{ direction: 'reverse', transport: 'tcp', preset: 'Turbo' }, 'Reverse', 'TCP', 'BackPack', 'Turbo'],
     [{ direction: 'reverse', transport: 'xdi', preset: 'Turbo' }, 'Reverse', 'xDiRvs', 'BackPack', 'Turbo'],

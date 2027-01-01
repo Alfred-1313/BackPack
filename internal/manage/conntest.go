@@ -80,16 +80,14 @@ import (
 // connTestKind marks a test link. A setup link is "reverse" or "direct".
 const connTestKind = "test"
 
-// Which transports a test covers: every one the wizards offer. Spoof joins
-// the direct ones when the operator names a source to forge (see
-// ConnTestOptions.SpoofSrc); pck, on either side, and the reverse xdi
-// (xDiRvs) need root on both servers.
+// The paired IPv4 carrier is tested as a full Direct tunnel. SpoofSrc
+// controls the independent legacy one-way delivery check.
 var (
 	connTestReverse = []string{"tcp", "tcpmux", "stealth", "pck", "ws", "wss", "wsmux", "wssmux", "kcp", "quic", "udp", "udp-padder", "xdi", "naive", "anytls", "xhttp", "reality", "sudoku", "ledger", "tide", "chameleon", ctStripe}
-	// GRE follows the address family of the path. Spoof joins these as above.
+	// GRE follows the address family of the path.
 	connTestDirect = []string{
 		l3.CarrierPck, l3.CarrierXdi, ctXdiFEC, "sni", l3.CarrierGRE,
-		l3.CarrierGRETAP, l3.CarrierL2TPv3, l3.CarrierEasyTier, l3.CarrierWaterWall,
+		l3.CarrierGRETAP, l3.CarrierL2TPv3, l3.CarrierEasyTier, l3.CarrierWaterWall, l3.CarrierSpoof,
 	}
 )
 
@@ -539,12 +537,14 @@ type ConnTestOptions struct {
 	BatchSize  int             // zero tests all selected transports together
 	batchCases map[string]bool // exact cases for one scheduled group
 	// A suite reserves ports across paths while child listeners are starting.
-	ports     map[int]bool
-	scope     string
-	protocols ConnTestProtocols
-	Context   context.Context // optional cancellation, including startup
-	Host      string          // this server's address, as the kharej dials it
-	SNIDomain string          // what the sni carrier announces
+	ports         map[int]bool
+	scope         string
+	protocols     ConnTestProtocols
+	Context       context.Context // optional cancellation, including startup
+	Host          string          // this server's address, as the kharej dials it
+	SNIDomain     string          // what the sni carrier announces
+	DirectProfile string          // paired IPv4 tunnel, independent of the legacy probe
+	DirectSource  string
 	// RealityTarget is an explicit reachable TLS 1.3/H2 hostname:port used
 	// for the REALITY cover handshake. Empty selects a verified endpoint automatically.
 	RealityTarget string
@@ -707,10 +707,6 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 	}
 
 	if o.Direct {
-		sni := strings.TrimSpace(o.SNIDomain)
-		if sni == "" {
-			sni = "www.speedtest.net"
-		}
 		for i, tr := range connTestDirect {
 			if !o.selected("direct", tr) {
 				continue
@@ -781,8 +777,18 @@ func StartConnTestIran(o ConnTestOptions) (*ConnTestIran, string, error) {
 			switch carrier {
 			case l3.CarrierEasyTier:
 				c.l3.EasyTierNetwork = c.name
-			case "sni":
-				c.l3.SNIDomain = sni
+			case l3.CarrierSNI:
+				c.l3.SNIDomain = strings.ToLower(strings.TrimSpace(o.SNIDomain))
+			case l3.CarrierSpoof:
+				tune := &SpoofTune{Profile: o.DirectProfile, SrcIPs: o.DirectSource}
+				if err := validateLocalProfile(tune); err != nil {
+					c.failSetup(err)
+					continue
+				}
+				if err := tune.apply(&c.l3.Spoof); err != nil {
+					c.failSetup(err)
+					continue
+				}
 			}
 			if tr == ctXdiFEC {
 				// The scheme the wizard and the panel turn on.
@@ -3051,6 +3057,12 @@ func runConnTestKharejLink(ctx context.Context, link ConnTestLink, out io.Writer
 					local[c.Kind+"/"+c.Tr] = why
 					continue
 				}
+			}
+			if built.Tr == l3.CarrierSpoof {
+				// A staged case carries no host. Use the paired coordinator,
+				// and never accept a source override for the receiving host.
+				built.Host = link.Host
+				built.SpoofReturnSources = ""
 			}
 			form := MirrorForPeer(built)
 			form.Name = name

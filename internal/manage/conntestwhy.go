@@ -88,7 +88,7 @@ func ctNotOverTCP(c *connTestCase) bool {
 		return false // its own row says what a forged source meets
 	}
 	switch c.tr {
-	case "udp", "kcp", "quic", "xdi", "xdi+fec", "pck", "gre", "sni":
+	case "udp", "kcp", "quic", "xdi", "xdi+fec", "pck", "gre", "sni", "spoof":
 		return true
 	}
 	return c.kind == "direct"

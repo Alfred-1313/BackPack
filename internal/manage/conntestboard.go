@@ -42,7 +42,7 @@ var ctTransportNames = map[string]string{
 	matrix.ID:     matrix.Label, matrix.DirectID: matrix.Label, matrix.ReverseID: matrix.Label,
 	"tcp": "TCP", "tcpmux": "TCP MUX", "stealth": "Stealth", "pck": "PCK",
 	"ws": "WS", "wss": "WSS", "wsmux": "WS MUX", "wssmux": "WSS MUX",
-	"kcp": "KCP FEC", "quic": "QUIC", "udp": "UDP", "udp-padder": "UDP Padder", "xdi": "xDi", ctXdiFEC: "xDi + FEC", "sni": "SNI", "gre": "GRE",
+	"kcp": "KCP FEC", "quic": "QUIC", "udp": "UDP", "udp-padder": "UDP Padder", "xdi": "xDi", ctXdiFEC: "xDi + FEC", "sni": "SNI Spoofing", "spoof": "IP Spoofing", "gre": "GRE",
 	"waterwall-packet": fmt.Sprintf("Packet Tunnel / %d", waterwall.TestProtocol), "gretap": "GRETAP", "l2tpv3": "L2TPv3 (IP)", "easytier": easytier.Label + " / TCP",
 	"naive": "Naive / HTTP2", "anytls": "AnyTLS", "xhttp": "XHTTP / TLS", "reality": "REALITY / Vision", "gost": "GOST 3",
 	"sudoku": "Sudoku", "ledger": "Ledger", "tide": "Tide", "chameleon": "Chameleon", ctStripe: "TCP MUX + Stripe",

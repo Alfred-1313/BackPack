@@ -23,6 +23,7 @@ import (
 	"github.com/backpack/backpack/internal/manage"
 	"github.com/backpack/backpack/internal/manage/core"
 	"github.com/backpack/backpack/internal/node"
+	"github.com/backpack/backpack/internal/transportprobe"
 	"github.com/backpack/backpack/internal/utils/network"
 )
 
@@ -239,8 +240,9 @@ type server struct {
 	// one thing at a time in the background. Values rather than pointers so a
 	// server built as a literal in a test has them too. See handlers_conntest.go
 	// and handlers_manage.go.
-	conntest conntestRunner
-	pingAll  pingAllRunner
+	conntest  conntestRunner
+	peerCheck transportprobe.PeerCheck
+	pingAll   pingAllRunner
 	// terminals counts the open root shells; see terminal.go.
 	terminals terminalCount
 	hostTools hostToolJobs
@@ -436,6 +438,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/tunnel/rebuild", s.requireAdmin(s.handleTunnelRebuild))
 	// The direct half, on its own endpoints so the reverse ones are untouched.
 	mux.HandleFunc("/api/gost/direct", s.requireAdmin(s.handleGostDirect))
+	mux.HandleFunc("/api/conntest/peer", s.requireAdmin(s.handlePeerCheck))
 	mux.HandleFunc("/api/conntest/transport", s.requireAdmin(s.handleTransportProbe))
 	mux.HandleFunc("/api/omni", s.requireAdmin(s.handleOmni))
 	mux.HandleFunc("/api/dagger", s.requireAdmin(s.handleDagger))

@@ -404,13 +404,11 @@ function shapeForTransport(root, settings, tunnel) {
   show(byName('tune.connectionPool'), !server);
   show(byName('tune.aggressivePool'), !server);
 
-  // The forged-source settings belong to the spoof carrier, which is a direct
-  // tunnel's choice — never a reverse transport's.
+  // The paired wizard owns these fields. A legacy one-sided edit must not
+  // overwrite the other end's address or change a packet profile.
   root.querySelectorAll('[name^="spoof."], [data-name^="spoof."]').forEach(n => {
-    const row = n.closest('.f, .tg, .dr2b, .two > div') || n;
-    const on = direct && (settings.carrier || '') === 'spoof';
-    row.hidden = !on;
-    if (!on) n.setAttribute('data-off', '1'); else n.removeAttribute('data-off');
+    (n.closest('.f, .tg, .dr2b, .two > div') || n).hidden = true;
+    n.setAttribute('data-off', '1');
   });
 
   /* A drawer with nothing left in it is a drawer that opens onto nothing. */
